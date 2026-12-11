@@ -38,6 +38,19 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// </summary>
     public bool MatchAware { get; init; } = true;
 
+    /// <summary>
+    /// Soft inference from the opponent's card play: when it gave a trick away it usually threw its cheapest card, so
+    /// deals where it threw a 10 while holding a king are less likely (<see cref="PlayLikelihood"/>). Off by default until
+    /// the arena confirms it (arena: <c>infer=1</c>).
+    /// </summary>
+    public bool PlayInference { get; init; }
+
+    /// <summary>Play inference: softness of "throws the cheapest card" (points; larger = weaker evidence).</summary>
+    public double DiscardTemperature { get; init; } = 4.0;
+
+    /// <summary>Play inference: share of "any losing card" mixed in, so a strategic discard does not rule a deal out.</summary>
+    public const double DiscardFloor = 0.3;
+
     /// <summary>Opponent model: takes the offered card in round 1 with probability sigmoid(strength − this).</summary>
     public const double OpponentTakeThreshold = 5.25;
 
@@ -218,6 +231,40 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         return k;
     }
 
+    /// <summary>
+    /// How plausible the opponent's past plays are if it holds <paramref name="oppHand"/> now: each time it answered my
+    /// lead and gave the trick away, the chance that a typical player throws that card among its losing legal cards
+    /// (cheaper cards much more likely: softmax of −points / <paramref name="temperature"/>, mixed with "any" by
+    /// <see cref="DiscardFloor"/>). Its hand at that moment = the hand now + everything it played since.
+    /// </summary>
+    public static double PlayLikelihood(PlayerView v, IReadOnlyList<Card> oppHand, Suit? trump, double temperature)
+    {
+        var me = v.Seat;
+        // The opponent's plays in order, with the card it answered (null when it led).
+        var plays = new List<(Card Card, Card? Led)>();
+        foreach (var t in v.Tricks)
+        {
+            var lead = Card.Parse(t.Cards[0]);
+            plays.Add(t.Leader == me ? (Card.Parse(t.Cards[1]), lead) : (lead, null));
+        }
+        if (v.CurrentTrick.Count > 0 && v.Leader != me) plays.Add((Card.Parse(v.CurrentTrick[0]), null));
+
+        var hand = new List<Card>(oppHand);
+        var w = 1.0;
+        for (var i = plays.Count - 1; i >= 0; i--) // walk back: the hand before a play = the hand after it + its card
+        {
+            var (card, led) = plays[i];
+            hand.Add(card);
+            if (led is not { } l || CardValues.Beats(card, l, trump)) continue;
+            var losers = BeloteGame.LegalCards(hand, [l], trump).Where(c => !CardValues.Beats(c, l, trump)).ToList();
+            if (losers.Count < 2) continue;
+            var sum = losers.Sum(c => Math.Exp(-CardValues.Points(c, trump, v.Rules) / temperature));
+            var p = Math.Exp(-CardValues.Points(card, trump, v.Rules) / temperature) / sum;
+            w *= DiscardFloor / losers.Count + (1 - DiscardFloor) * p;
+        }
+        return w;
+    }
+
     /// <summary>The offered card of this hand: on the table, or named by the "take" event of whoever took it.</summary>
     private static Card? UpcardOf(PlayerView v)
     {
@@ -374,6 +421,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             }
             var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
             w *= Math.Pow(DeclarationTrust, mismatch);
+            if (PlayInference) w *= PlayLikelihood(v, oppHand, trump, DiscardTemperature);
 
             _dd.Setup(myHand, oppHand, trump, v.Rules);
             var inPlay = _dd.PointsInPlay() + (led is { } l ? CardValues.Points(l, trump, v.Rules) : 0);

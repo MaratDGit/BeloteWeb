@@ -11,7 +11,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
 {
     private static readonly Dictionary<string, string[]> Known = new()
     {
-        ["expert"] = ["play", "bid", "margin", "pass", "match"],
+        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp"],
         ["greedy"] = [],
         ["random"] = [],
     };
@@ -37,7 +37,8 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
 
     public IBot Create(ulong seed) => Name switch
     {
-        "expert" => new ExpertBot(seed, Int("play", 400), Int("bid", 120)) { BidMargin = Double("margin", 0.5), ModelPass = Int("pass", 1) != 0, MatchAware = Int("match", 1) != 0 },
+        "expert" => new ExpertBot(seed, Int("play", 400), Int("bid", 120)) { BidMargin = Double("margin", 0.5), ModelPass = Int("pass", 1) != 0, MatchAware = Int("match", 1) != 0,
+            PlayInference = Int("infer", 0) != 0, DiscardTemperature = Double("temp", 4.0) },
         _ => Bots.Create(Name, seed),
     };
 
