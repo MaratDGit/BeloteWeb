@@ -20,6 +20,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 {
     private SplitMix64 _rng = new(seed);
     private readonly DoubleDummySolver _dd = new();
+    private readonly InfoSetSearch _infoSet = new();
 
     public string Name => "expert";
 
@@ -50,6 +51,16 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
     /// <summary>Play inference: share of "any losing card" mixed in, so a strategic discard does not rule a deal out.</summary>
     public const double DiscardFloor = 0.3;
+
+    /// <summary>
+    /// With this many cards or fewer in my hand, play by <see cref="InfoSetSearch"/> over ALL possible opponent hands
+    /// (weighted like the samples) instead of solving sampled deals one by one — no "strategy fusion" in the endgame.
+    /// 0 = off (arena: <c>infoset=N</c>).
+    /// </summary>
+    public int InfoSetTricks { get; init; }
+
+    /// <summary>More possible opponent hands than this → the sampled search is used instead (time).</summary>
+    public int InfoSetMaxWorlds { get; init; } = 400;
 
     /// <summary>Opponent model: takes the offered card in round 1 with probability sigmoid(strength − this).</summary>
     public double OpponentTakeThreshold { get; init; } = 5.25;
@@ -394,6 +405,11 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var weightSum = 0.0;
         // The declaration window of the opponent is over: its 9 cards at the start of play gave exactly what it declared.
         var oppHadChance = v.Tricks.Count > 0 || (v.Leader == opp && v.CurrentTrick.Count > 0);
+
+        if (InfoSetTricks > 0 && myHand.Count <= InfoSetTricks
+            && EndgameByInfoSets(v, k, myHand, led, candidates, upcard, oppHadChance) is { } chosen)
+            return Id(chosen);
+
         for (var s = 0; s < playSamples; s++)
         {
             List<Card> oppHand = [];
@@ -435,6 +451,77 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         for (var i = 1; i < candidates.Count; i++)
             if (total[i] > total[best] + 1e-9) best = i;
         return Id(candidates[best]);
+    }
+
+    /// <summary>
+    /// Every opponent hand consistent with the hard evidence, weighted like the samples (bidding, declarations, play),
+    /// searched together by <see cref="InfoSetSearch"/>. Null when there are too many hands (or none): sample instead.
+    /// </summary>
+    private Card? EndgameByInfoSets(PlayerView v, Knowledge k, List<Card> myHand, Card? led, List<Card> candidates, Card? upcard,
+        bool oppHadChance)
+    {
+        var me = v.Seat;
+        var opp = 1 - me;
+        var trump = Trump(v);
+        var known = k.KnownOpp.ToList();
+        var need = v.OpponentCardCount - known.Count;
+        var pool = k.Unseen.Where(c => !k.KnownOpp.Contains(c) && k.Allowed(c, trump)).ToList();
+        if (need < 0 || pool.Count < need || Binomial(pool.Count, need) > InfoSetMaxWorlds) return null;
+
+        var worlds = new List<IReadOnlyList<Card>>();
+        var weights = new List<double>();
+        var combos = new List<int[]>();
+        var belotes = new List<int[]>();
+        var pick = new List<Card>(need);
+        void Enumerate(int from)
+        {
+            if (pick.Count == need)
+            {
+                var hand = known.Concat(pick).ToList();
+                var original = hand.Concat(k.OppPlayed).ToList();
+                var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
+                if (oppHadChance) w *= Math.Pow(DeclarationTrust, DeclarationMismatch(v, opp, original));
+                if (PlayInference) w *= PlayLikelihood(v, hand, trump, DiscardTemperature);
+                if (w <= 0) return;
+                worlds.Add(hand);
+                weights.Add(w);
+                combos.Add(CombosNow(v, hand, myHand));
+                belotes.Add(BeloteNow(v, myHand, hand));
+                return;
+            }
+            for (var i = from; i <= pool.Count - (need - pick.Count); i++)
+            {
+                pick.Add(pool[i]);
+                Enumerate(i + 1);
+                pick.RemoveAt(pick.Count - 1);
+            }
+        }
+        Enumerate(0);
+        if (worlds.Count == 0) return null;
+
+        var contractor = v.Contractor!.Value;
+        double Leaf(int world, int myPoints, int oppPoints, int myTricks, int oppTricks)
+        {
+            var cards = new int[2];
+            cards[me] = v.CardPointsTaken[me] + myPoints;
+            cards[opp] = v.CardPointsTaken[opp] + oppPoints;
+            var tricks = new int[2];
+            tricks[me] = v.TricksWon[me] + myTricks;
+            tricks[opp] = v.TricksWon[opp] + oppTricks;
+            return Utility(v, me, cards, tricks, combos[world], belotes[world], contractor);
+        }
+        var values = _infoSet.Evaluate(myHand, worlds, weights, led, candidates, trump, v.Rules, Leaf);
+        var best = 0;
+        for (var i = 1; i < candidates.Count; i++)
+            if (values[i] > values[best] + 1e-9) best = i;
+        return candidates[best];
+    }
+
+    private static double Binomial(int n, int k)
+    {
+        double r = 1;
+        for (var i = 1; i <= k; i++) r = r * (n - k + i) / i;
+        return r;
     }
 
     // ------------------------------------------------------------------ bidding

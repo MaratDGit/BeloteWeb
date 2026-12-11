@@ -206,7 +206,9 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
    Arena vs. expert (hands, 3000 pairs): **−0.07 ± 0.17** — no gain, so it stays off. The expert itself does not throw the
    cheapest card (it discards by exact search), so the model does not fit it; retry against human games later (with a
    `temp` fitted to how people discard); (b) exact enumeration of all deals instead of sampling when few unseen cards remain; (c) information-set
-   search in the last 3–4 tricks against strategy fusion; (d) tune `BidMargin` / the opponent bidding thresholds;
+   search in the last 3–4 tricks against strategy fusion; (d) ~~tune `BidMargin` / the opponent bidding thresholds~~ — done: arena keys `margin`, `take`, `choose`; each of
+   margin 0 / 1, take 4.75 / 5.75, choose 4.5 / 5.5 against the defaults (0.5, 5.25, 5.0), hands, 2000 pairs: all
+   between −0.12 and −0.03 ± 0.21 — the defaults sit on a flat optimum, kept;
    (e) decide declaring / showing by expected value (points vs. information given away).
 
 Settled (no longer open): Belote always stays with its announcer, also in a lost hand; "бой" only in the second round;

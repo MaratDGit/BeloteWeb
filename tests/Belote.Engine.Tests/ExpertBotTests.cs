@@ -111,6 +111,18 @@ public class ExpertBotTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Endgame_information_set_search_plays_whole_matches()
+    {
+        for (ulong seed = 1; seed <= 3; seed++)
+        {
+            var a = PlayMatch(seed, new ExpertBot(seed, 20, 8) { InfoSetTricks = 4 }, new ExpertBot(seed + 50, 20, 8));
+            var b = PlayMatch(seed, new ExpertBot(seed, 20, 8) { InfoSetTricks = 4 }, new ExpertBot(seed + 50, 20, 8));
+            Assert.Equal(MatchPhase.MatchOver, a.Phase);
+            Assert.Equal(a.Scores.ToArray(), b.Scores.ToArray()); // deterministic
+        }
+    }
+
+    [Fact]
     public void Inference_keeps_samples_consistent_with_voids()
     {
         // Find a hand where the opponent failed to follow suit, then check the bot never imagines that suit in its hand:
