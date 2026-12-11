@@ -44,6 +44,7 @@ tests/
   Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, scoring, clocks, whole bot matches
 tools/
   Belote.Arena/                  console: duplicate games between two bots (seats swapped per seed), stats, CSV
+.github/workflows/arena.yml      the arena on GitHub's servers (manual run, resumable)
 scripts/random-agent.mjs         example external agent: plays a full match over HTTP
 docs/                            rules-ru.md, architecture.md, agent-protocol.md
 ```
@@ -77,7 +78,10 @@ of the cards largely cancels out. Bot settings: `expert:play=N,bid=N,margin=X,pa
 `--threads`, `--target`, `--csv`, `--save PATH` (progress file, `*.arena.jsonl`: each finished pair is flushed at once;
 the same command again goes on where a crash / power cut stopped it, a larger `--pairs` extends a finished run; another
 run in the same file is refused). Long runs: always use `--save` and few `--threads` on the dev machine (it overheats
-under long full load); big runs belong on a CI runner / server. **Accept a bot change only when the arena shows it**: the 95% interval of "A − B, units per hand" above zero
+under long full load); big runs belong on GitHub: **Actions → Arena → Run workflow** (`.github/workflows/arena.yml`; inputs:
+bots, mode, pairs, seed; report on the run page, CSV + progress file as an artifact). The progress file is kept in the
+Actions cache per (bots, mode, seed): a run that stopped (6 h limit, cancel) goes on when started again with the same
+inputs. **Accept a bot change only when the arena shows it**: the 95% interval of "A − B, units per hand" above zero
 against the previous version.
 
 If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-match simulations in
@@ -192,7 +196,7 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
 ## Open tasks
 
 1. **Arena check of `MatchAware`** (done in code, not measured yet: the dev machine overheats under long CPU load — run
-   it on a CI runner / another machine; ~30–60 min at 4 threads):
+   it on GitHub — Actions → Arena with the default inputs — or another machine; ~30–60 min at 4 threads):
    `dotnet run -c Release --project tools/Belote.Arena -- "expert:play=100,bid=40" "expert:play=100,bid=40,match=0" --mode match --pairs 400 --threads 4 --save match-aware.arena.jsonl`
    Keep it if A's match win share is above 50% beyond the 95% interval; otherwise set `MatchAware = false` by default
    (or regenerate `MatchOdds.HandOutcomes` from full-strength bots and retry). Then update the strength numbers here.

@@ -1,0 +1,99 @@
+# Bot arena on GitHub's servers (see AGENTS.md, "Bot strength").
+# Run it from the Actions tab: "Arena" → "Run workflow", fill in the bots and options.
+# Progress is kept in the Actions cache (--save): if a run stops (time limit, cancel), run it again with exactly the same
+# inputs and it goes on where it stopped. The report is shown on the run's page; the CSV and the progress file are
+# attached as an artifact.
+name: Arena
+
+on:
+  workflow_dispatch:
+    inputs:
+      bot_a:
+        description: 'Bot A (the new version), e.g. expert:play=100,bid=40'
+        required: true
+        default: 'expert:play=100,bid=40'
+      bot_b:
+        description: 'Bot B (the old version), e.g. expert:play=100,bid=40,match=0'
+        required: true
+        default: 'expert:play=100,bid=40,match=0'
+      mode:
+        description: 'hands (units per hand) or match (whole matches, win share)'
+        required: true
+        type: choice
+        options: [match, hands]
+        default: match
+      pairs:
+        description: 'Number of seeds (each is played twice, seats swapped)'
+        required: true
+        default: '400'
+      seed:
+        description: 'First seed'
+        required: true
+        default: '1'
+
+permissions:
+  contents: read
+
+jobs:
+  arena:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340 # under GitHub's 6 h job limit, so the progress is still saved
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.4xx' # global.json: 10.0.400, latestFeature
+
+      - name: Build
+        run: dotnet build -c Release tools/Belote.Arena
+
+      - name: Run key
+        id: key
+        env:
+          RUN: ${{ inputs.bot_a }}|${{ inputs.bot_b }}|${{ inputs.mode }}|${{ inputs.seed }}
+        run: echo "key=arena-$(printf '%s' "$RUN" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore progress
+        uses: actions/cache/restore@v4
+        with:
+          path: progress.arena.jsonl
+          key: ${{ steps.key.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.key.outputs.key }}-
+
+      - name: Play
+        env:
+          BOT_A: ${{ inputs.bot_a }}
+          BOT_B: ${{ inputs.bot_b }}
+          MODE: ${{ inputs.mode }}
+          PAIRS: ${{ inputs.pairs }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll "$BOT_A" "$BOT_B" \
+            --mode "$MODE" --pairs "$PAIRS" --seed "$SEED" \
+            --save progress.arena.jsonl --csv hands.csv | tee report.txt
+          {
+            echo '## Arena'
+            echo
+            echo '```'
+            cat report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save progress
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: progress.arena.jsonl
+          key: ${{ steps.key.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-${{ inputs.mode }}-${{ github.run_id }}
+          path: |
+            report.txt
+            hands.csv
+            progress.arena.jsonl
+          if-no-files-found: ignore
