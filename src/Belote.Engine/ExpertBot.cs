@@ -52,10 +52,10 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public const double DiscardFloor = 0.3;
 
     /// <summary>Opponent model: takes the offered card in round 1 with probability sigmoid(strength − this).</summary>
-    public const double OpponentTakeThreshold = 5.25;
+    public double OpponentTakeThreshold { get; init; } = 5.25;
 
     /// <summary>Opponent model: names a trump (or "бой") in round 2 with probability sigmoid(best strength − this).</summary>
-    public const double OpponentChooseThreshold = 5.0;
+    public double OpponentChooseThreshold { get; init; } = 5.0;
 
     /// <summary>
     /// Weight of a deal per combination the opponent "should have" declared (or declared differently). Not zero: a
