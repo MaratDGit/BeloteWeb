@@ -14,14 +14,31 @@ public interface IBot
 
 public static class Bots
 {
+    /// <summary>
+    /// The next combination to declare so that, together, the declarations are worth the most (a card counts once:
+    /// four kings or the tierce J-Q-K, whichever gives more). Null when nothing is left worth declaring.
+    /// </summary>
+    public static string? BestDeclareAction(PlayerView view)
+    {
+        var declares = view.LegalActions.Where(a => a.Type == ActionTypes.Declare).ToList();
+        if (declares.Count == 0) return null;
+        var used = view.Declarations[view.Seat].SelectMany(c => c.Cards ?? []).Select(Card.Parse).ToHashSet();
+        var free = view.Hand.Select(Card.Parse).Where(c => !used.Contains(c));
+        var trump = GreedyBot.ParseTrump(view.Trump);
+        var best = Combinations.Best(free, view.Rules, view.Trump == LegalAction.NoTrumpCode, trump)
+            .Where(c => c.Value > 0).Select(c => c.Id).ToHashSet();
+        return declares.FirstOrDefault(a => best.Contains(a.Combination!.Id))?.Id;
+    }
+
     public static IBot Create(string name, ulong seed) => name.ToLowerInvariant() switch
     {
         "random" => new RandomBot(seed),
         "greedy" => new GreedyBot(),
-        _ => throw new ArgumentException($"Unknown bot '{name}'. Known: random, greedy."),
+        "expert" => new ExpertBot(seed),
+        _ => throw new ArgumentException($"Unknown bot '{name}'. Known: expert, greedy, random."),
     };
 
-    public static readonly IReadOnlyList<string> Names = ["random", "greedy"];
+    public static readonly IReadOnlyList<string> Names = ["expert", "greedy", "random"];
 }
 
 /// <summary>Picks any legal action (seeded, so test runs repeat).</summary>
@@ -52,8 +69,8 @@ public sealed class GreedyBot : IBot
         if (actions.Count == 0) throw new InvalidOperationException("No legal actions.");
         var hand = view.Hand.Select(Card.Parse).ToList();
 
-        var declare = actions.FirstOrDefault(a => a.Type == ActionTypes.Declare);
-        if (declare is not null) return declare.Id;
+        if (Bots.BestDeclareAction(view) is { } declare) return declare;
+        if (actions.Any(a => a.Type == ActionTypes.Show)) return ActionTypes.Show;
 
         if (view.Phase == nameof(MatchPhase.Bidding)) return Bid(view, hand, actions);
         return Play(view, hand, actions);
@@ -61,6 +78,14 @@ public sealed class GreedyBot : IBot
 
     private static int TrumpStrength(List<Card> hand, Suit suit) =>
         hand.Where(c => c.Suit == suit).Sum(c => c.Rank switch { Rank.Jack => 4, Rank.Nine => 3, Rank.Ace => 2, _ => 1 });
+
+    /// <summary>Strength for a "choose" option: the trump suit, or aces / tens for "бой" ("NT").</summary>
+    private static int OptionStrength(List<Card> hand, string code) => code == LegalAction.NoTrumpCode
+        ? hand.Sum(c => c.Rank switch { Rank.Ace => 3, Rank.Ten => 1, _ => 0 })
+        : TrumpStrength(hand, Card.ParseSuit(code));
+
+    public static Suit? ParseTrump(string? code) =>
+        code is null || code == LegalAction.NoTrumpCode ? null : Card.ParseSuit(code);
 
     private static string Bid(PlayerView view, List<Card> hand, IReadOnlyList<LegalAction> actions)
     {
@@ -74,17 +99,17 @@ public sealed class GreedyBot : IBot
         }
         var choices = actions.Where(a => a.Type == ActionTypes.Choose).ToList();
         var best = choices
-            .OrderByDescending(a => TrumpStrength(a.TakeUpcard == true ? [.. hand, Card.Parse(view.Upcard!)] : hand, Card.ParseSuit(a.Suit!)))
+            .OrderByDescending(a => OptionStrength(a.TakeUpcard == true ? [.. hand, Card.Parse(view.Upcard!)] : hand, a.Suit!))
             .FirstOrDefault();
         var passAction = actions.FirstOrDefault(a => a.Type == ActionTypes.Pass);
         if (best is null) return passAction!.Id;
-        var score = TrumpStrength(best.TakeUpcard == true ? [.. hand, Card.Parse(view.Upcard!)] : hand, Card.ParseSuit(best.Suit!));
+        var score = OptionStrength(best.TakeUpcard == true ? [.. hand, Card.Parse(view.Upcard!)] : hand, best.Suit!);
         return passAction is not null && score < 6 ? passAction.Id : best.Id;
     }
 
     private static string Play(PlayerView view, List<Card> hand, IReadOnlyList<LegalAction> actions)
     {
-        var trump = Card.ParseSuit(view.Trump!);
+        var trump = ParseTrump(view.Trump);
         var plays = actions.Where(a => a.Type == ActionTypes.Play).ToList();
         // Prefer the Belote variant of the same card.
         LegalAction Pick(Card c) => plays.FirstOrDefault(a => a.Card == c.Code && a.Belote == true) ?? plays.First(a => a.Card == c.Code);

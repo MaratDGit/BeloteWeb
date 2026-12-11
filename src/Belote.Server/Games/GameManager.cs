@@ -5,12 +5,21 @@ using Belote.Engine;
 namespace Belote.Server.Games;
 
 /// <summary>In-memory registry of sessions (lost on restart; persistence is on the roadmap, see AGENTS.md).</summary>
-public sealed class GameManager(TimeProvider time, ILogger<GameManager> log)
+public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, IConfiguration? config = null)
 {
+    /// <summary>
+    /// Accept a seed chosen by the client (<c>Games:AllowClientSeed</c>, off by default). The deal follows from the seed
+    /// alone and the engine is open, so a chosen seed means knowing every card: only for tests and debugging.
+    /// </summary>
+    public bool AllowClientSeed { get; init; } = config?.GetValue<bool>("Games:AllowClientSeed") ?? false;
+
+    /// <summary>A fresh unpredictable seed (match deals, built-in bots).</summary>
+    public static ulong NewSeed() => BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
+
     private readonly ConcurrentDictionary<string, GameSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Delay before a built-in bot moves, so a human can follow the game.</summary>
-    public TimeSpan BotDelay { get; set; } = TimeSpan.FromMilliseconds(700);
+    public TimeSpan BotDelay { get; set; } = TimeSpan.FromMilliseconds(900);
 
     public IEnumerable<GameSession> All => _sessions.Values;
 
@@ -19,7 +28,12 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log)
     public GameSession Create(RuleSet? rules, ulong? seed)
     {
         var id = NewId();
-        var actualSeed = seed ?? BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
+        if (seed is not null && !AllowClientSeed)
+        {
+            log.LogInformation("Client seed ignored (Games:AllowClientSeed is off)");
+            seed = null;
+        }
+        var actualSeed = seed ?? NewSeed();
         var session = new GameSession(id, BeloteGame.NewMatch(actualSeed, rules), time);
         session.Changed += DriveBots;
         _sessions[id] = session;
@@ -48,6 +62,8 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log)
         var seat = session.Seats[toAct.Value];
         if (seat.Bot is null) return;
         var version = session.State.Version;
+        // Changed fires for joins / connections too: think only once per position.
+        if (!seat.TryScheduleBot(version)) return;
         _ = Task.Run(async () =>
         {
             await Task.Delay(BotDelay, time);

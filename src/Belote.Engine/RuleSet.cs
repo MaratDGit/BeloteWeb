@@ -1,20 +1,20 @@
 namespace Belote.Engine;
 
 /// <summary>
-/// All tunable rules. Defaults follow docs/rules-ru.md; where that text is ambiguous the choice is marked
-/// "OPEN QUESTION" (see AGENTS.md → Open questions). The rules are part of the match state, so a saved / replayed
+/// All tunable rules. Defaults follow docs/rules-ru.md and the user's answers (AGENTS.md → "Rules as implemented");
+/// what is still unclear is marked "OPEN QUESTION". The rules are part of the match state, so a saved / replayed
 /// match always uses the rules it was started with.
+/// Card / combination values are in full points (162 per hand); results are converted by <see cref="ScoreUnit"/>.
 /// </summary>
 public sealed record RuleSet
 {
-    /// <summary>The match ends when a player reaches this score after a hand (501 / 1001; 51 / 101 with ScoreUnit 10).</summary>
-    public int TargetScore { get; init; } = 501;
+    /// <summary>The match ends when a player reaches this score after a hand, in result units (51 / 101 in tens).</summary>
+    public int TargetScore { get; init; } = 51;
 
     /// <summary>
-    /// 1 = full points (162 per hand). 10 = "small" points: every hand result is divided by 10 and rounded half up
-    /// (162 → 16). OPEN QUESTION: the text shows both ("162 (16)", "501 (51)").
+    /// 10 = the table is kept in tens: 162 → 16, a tierce 20 → 2 (rounded half up). 1 = full points (then use 501 / 1001).
     /// </summary>
-    public int ScoreUnit { get; init; } = 1;
+    public int ScoreUnit { get; init; } = 10;
 
     /// <summary>Cards dealt to each player before the trump is offered.</summary>
     public int InitialHandSize { get; init; } = 6;
@@ -26,31 +26,40 @@ public sealed record RuleSet
     public int OtherExtraCards { get; init; } = 3;
 
     /// <summary>
-    /// OPEN QUESTION: when a player names another trump WITHOUT taking the offered card — extra cards for that player
-    /// (the offered card stays out of play; the other player gets <see cref="OtherExtraCards"/>).
+    /// When a player names another trump WITHOUT taking the offered card: extra cards for that player (the offered card
+    /// stays out of play; the other player gets <see cref="OtherExtraCards"/>). 9 + 9 cards are played, 6 stay in the stock.
     /// </summary>
     public int ChooserWithoutUpcardExtraCards { get; init; } = 3;
 
-    /// <summary>Value of a non-trump ace. The text says 11 in the table and "A - 19" in a note (OPEN QUESTION).</summary>
+    /// <summary>"Бой" (no trump) may be named in the second bidding round besides the three other suits.</summary>
+    public bool AllowNoTrump { get; init; } = true;
+
+    /// <summary>Value of a non-trump ace in a game with a trump suit.</summary>
     public int NonTrumpAceValue { get; init; } = 11;
 
-    /// <summary>Bonus for the last trick.</summary>
+    /// <summary>Value of an ace in "бой" (no trump). With 19 the deck still totals 152 (+10 last trick = 162).</summary>
+    public int NoTrumpAceValue { get; init; } = 19;
+
+    /// <summary>Bonus for the last trick (full points).</summary>
     public int LastTrickBonus { get; init; } = 10;
 
-    /// <summary>Bonus to the opponent of a player who took no tricks ("Капут", two players).</summary>
+    /// <summary>
+    /// "Капут": the opponent of a player who took no tricks gets this many RESULT units for the cards — 21 instead of
+    /// 16 (combinations and Belote still added). OPEN QUESTION (user: "пусть будет только 21", may change).
+    /// </summary>
     public int CapotBonus { get; init; } = 21;
 
+    /// <summary>True = Capot adds <see cref="CapotBonus"/> to the hand total (16 + 21) instead of replacing it.</summary>
+    public bool CapotAddsToTotal { get; init; }
+
     /// <summary>
-    /// "From 162 the opponent's card points are subtracted": the hand total used when the contractor wins.
-    /// 162 = all 24 cards + last trick, although only the dealt cards are played (OPEN QUESTION).
-    /// Null = use the points actually played in this hand.
+    /// The hand total (162 = 16 in tens) the winner of the hand counts from: a contractor who wins gets
+    /// total − opponent's card points; a contractor who loses gets 0 and the opponent gets the whole total.
+    /// Null = the card points actually played in this hand.
     /// </summary>
     public int? HandTotal { get; init; } = 162;
 
-    /// <summary>
-    /// Four-of-a-kind values by rank. Default = the first list of the text (J 200, 9 140, A 110, 10/K/Q 100).
-    /// The text also gives A 190, 10/K/Q/J 100, 9 0 (OPEN QUESTION).
-    /// </summary>
+    /// <summary>Four-of-a-kind values in a game with a trump suit: J 200, 9 140, A 110, 10/K/Q 100.</summary>
     public IReadOnlyDictionary<Rank, int> FourOfAKindValues { get; init; } = new Dictionary<Rank, int>
     {
         [Rank.Jack] = 200,
@@ -59,6 +68,17 @@ public sealed record RuleSet
         [Rank.Ten] = 100,
         [Rank.King] = 100,
         [Rank.Queen] = 100,
+    };
+
+    /// <summary>Four-of-a-kind values in "бой" (no trump): A 190, 10/K/Q/J 100, 9 0.</summary>
+    public IReadOnlyDictionary<Rank, int> FourOfAKindValuesNoTrump { get; init; } = new Dictionary<Rank, int>
+    {
+        [Rank.Ace] = 190,
+        [Rank.Ten] = 100,
+        [Rank.King] = 100,
+        [Rank.Queen] = 100,
+        [Rank.Jack] = 100,
+        [Rank.Nine] = 0,
     };
 
     public int TierceValue { get; init; } = 20;
@@ -84,4 +104,11 @@ public sealed record RuleSet
     public int ReconnectSeconds { get; init; } = 240;
 
     public static RuleSet Default { get; } = new();
+
+    /// <summary>Full-point table (162 per hand, play to 501) — the same rules without the tens.</summary>
+    public static RuleSet FullPoints { get; } = new() { ScoreUnit = 1, TargetScore = 501 };
+
+    /// <summary>Converts full points to result units (tens: half up).</summary>
+    public int ToUnits(int points) =>
+        ScoreUnit <= 1 ? points : (int)Math.Round(points / (double)ScoreUnit, MidpointRounding.AwayFromZero);
 }

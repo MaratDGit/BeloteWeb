@@ -6,10 +6,12 @@ public static class ActionTypes
     public const string Take = "take";
     /// <summary>Do not take / do not name a trump. Id "pass".</summary>
     public const string Pass = "pass";
-    /// <summary>Name another trump; id "choose:H" or "choose:H+take" (also take the offered card).</summary>
+    /// <summary>Name another trump; id "choose:H" or "choose:H+take" (also take the offered card); "choose:NT" = "бой" (no trump).</summary>
     public const string Choose = "choose";
     /// <summary>Announce a combination during the first trick; id "declare:tierce-H-K".</summary>
     public const string Declare = "declare";
+    /// <summary>Show the declared combinations during the second trick; id "show". Not shown = does not count.</summary>
+    public const string Show = "show";
     /// <summary>Play a card; id "play:QH" or "play:QH+belote" (announce Belote with the first of K+Q of trump).</summary>
     public const string Play = "play";
 }
@@ -30,9 +32,17 @@ public sealed record LegalAction(
     public static LegalAction TakeAction() => new(ActionTypes.Take, ActionTypes.Take);
     public static LegalAction PassAction() => new(ActionTypes.Pass, ActionTypes.Pass);
 
-    public static LegalAction ChooseAction(Suit suit, bool take) =>
-        new($"choose:{Engine.Card.SuitCode(suit)}{(take ? "+take" : "")}", ActionTypes.Choose,
-            Suit: Engine.Card.SuitCode(suit), TakeUpcard: take);
+    /// <summary>Code of the no-trump game ("бой") where a suit code is expected.</summary>
+    public const string NoTrumpCode = "NT";
+
+    /// <summary>Name a trump suit, or "бой" when <paramref name="suit"/> is null.</summary>
+    public static LegalAction ChooseAction(Suit? suit, bool take)
+    {
+        var code = suit is { } s ? Engine.Card.SuitCode(s) : NoTrumpCode;
+        return new($"choose:{code}{(take ? "+take" : "")}", ActionTypes.Choose, Suit: code, TakeUpcard: take);
+    }
+
+    public static LegalAction ShowAction() => new(ActionTypes.Show, ActionTypes.Show);
 
     public static LegalAction DeclareAction(Combination c) =>
         new($"declare:{c.Id}", ActionTypes.Declare, Combination: CombinationInfo.From(c, showCards: true));

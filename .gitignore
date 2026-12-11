@@ -8,3 +8,4 @@ src/Belote.Web/dist/
 TestResults/
 *.log
 .claude/settings.local.json
+*.arena.jsonl

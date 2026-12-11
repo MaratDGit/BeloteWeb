@@ -6,7 +6,7 @@ namespace Belote.Engine.Tests;
 
 public class ScoringTests
 {
-    private static readonly RuleSet Rules = RuleSet.Default;
+    private static readonly RuleSet Rules = RuleSet.FullPoints;
 
     [Fact]
     public void Contractor_wins_gets_162_minus_opponent_cards()
@@ -20,13 +20,13 @@ public class ScoringTests
     }
 
     [Fact]
-    public void Contractor_not_ahead_loses_everything_to_opponent_tie_included()
+    public void Contractor_not_ahead_gets_nothing_and_opponent_gets_full_total_tie_included()
     {
         var h = FinishedHand(0, Suit.Hearts, (0, 40), (1, 30), (1, 20)); // 40 vs 60
         var r = BeloteGame.ScoreHand(h, Rules, [10, 20]);
         Assert.False(r.ContractorWon);
-        Assert.Equal(new[] { 0, 100 }, r.HandScore.ToArray());
-        Assert.Equal(new[] { 10, 120 }, r.TotalAfter.ToArray());
+        Assert.Equal(new[] { 0, 162 }, r.HandScore.ToArray());
+        Assert.Equal(new[] { 10, 182 }, r.TotalAfter.ToArray());
 
         var tie = FinishedHand(0, Suit.Hearts, (0, 40), (1, 30)); // 40 vs 40
         Assert.False(BeloteGame.ScoreHand(tie, Rules, Zero).ContractorWon);
@@ -41,10 +41,10 @@ public class ScoringTests
             Declared = [[tierce], []],
             DeclarationWinner = 0,
         };
-        // 40 + 20 = 60 vs 60 → contractor loses, combination goes to the opponent.
+        // 40 + 20 = 60 vs 60 → contractor loses, the combination goes to the opponent with the full total.
         var r = BeloteGame.ScoreHand(h, Rules, Zero);
         Assert.False(r.ContractorWon);
-        Assert.Equal(new[] { 0, 120 }, r.HandScore.ToArray());
+        Assert.Equal(new[] { 0, 162 + 20 }, r.HandScore.ToArray());
     }
 
     [Fact]
@@ -53,24 +53,59 @@ public class ScoringTests
         var h = FinishedHand(0, Suit.Hearts, (0, 10), (1, 80)) with { BeloteSeat = 0 };
         var r = BeloteGame.ScoreHand(h, Rules, Zero);
         Assert.False(r.ContractorWon);
-        Assert.Equal(new[] { 20, 100 }, r.HandScore.ToArray());
+        Assert.Equal(new[] { 20, 162 }, r.HandScore.ToArray());
     }
 
     [Fact]
-    public void Capot_gives_21_to_the_opponent()
+    public void Capot_can_add_to_the_total()
     {
         var h = FinishedHand(0, Suit.Hearts, (0, 60), (0, 40));
-        var r = BeloteGame.ScoreHand(h, Rules, Zero);
+        var r = BeloteGame.ScoreHand(h, Rules with { CapotAddsToTotal = true }, Zero);
         Assert.True(r.ContractorWon);
         Assert.Equal(new[] { 162 + 21, 0 }, r.HandScore.ToArray());
     }
 
     [Fact]
-    public void Score_unit_10_divides_and_rounds_half_up()
+    public void Tens_by_default_winner_gets_16_minus_opponent_tens()
     {
-        var h = FinishedHand(0, Suit.Hearts, (0, 50), (1, 30), (0, 40), (1, 25)); // 90 vs 65 → 97 / 65
-        var r = BeloteGame.ScoreHand(h, Rules with { ScoreUnit = 10 }, Zero);
-        Assert.Equal(new[] { 10, 7 }, r.HandScore.ToArray());
+        var h = FinishedHand(0, Suit.Hearts, (0, 50), (1, 30), (0, 40), (1, 25)); // 90 vs 65 → 7 tens for the opponent
+        var r = BeloteGame.ScoreHand(h, RuleSet.Default, Zero);
+        Assert.Equal(new[] { 9, 7 }, r.HandScore.ToArray());
+    }
+
+    [Fact]
+    public void Tens_lost_hand_gives_16_plus_combinations_of_both_and_belote_stays()
+    {
+        var hundred = Combinations.Find(Cs("9S 10S JS QS KS"), Rules).Single();
+        var h = FinishedHand(0, Suit.Hearts, (0, 10), (1, 80)) with
+        {
+            Declared = [[hundred], []],
+            DeclarationWinner = 0,
+            BeloteSeat = 0,
+        };
+        // 10 + 100 + 20 = 130 vs 80 + 10 = 90 → the contractor WINS here; make the opponent stronger:
+        h = h with { Tricks = [.. h.Tricks, new Trick(0, [], 1, 60)] }; // 130 vs 150
+        var r = BeloteGame.ScoreHand(h, RuleSet.Default, Zero);
+        Assert.False(r.ContractorWon);
+        Assert.Equal(new[] { 2, 16 + 10 }, r.HandScore.ToArray());
+    }
+
+    [Fact]
+    public void Tens_capot_gives_21_instead_of_16_plus_combinations()
+    {
+        var tierce = Combinations.Find(Cs("JH QH KH"), Rules).Single();
+        var h = FinishedHand(0, Suit.Hearts, (0, 60), (0, 40)) with { Declared = [[tierce], []], DeclarationWinner = 0 };
+        var r = BeloteGame.ScoreHand(h, RuleSet.Default, Zero);
+        Assert.Equal(new[] { 21 + 2, 0 }, r.HandScore.ToArray());
+    }
+
+    [Fact]
+    public void Tens_contractor_capotted_opponent_gets_21()
+    {
+        var h = FinishedHand(0, Suit.Hearts, (1, 60), (1, 40));
+        var r = BeloteGame.ScoreHand(h, RuleSet.Default, Zero);
+        Assert.False(r.ContractorWon);
+        Assert.Equal(new[] { 0, 21 }, r.HandScore.ToArray());
     }
 
     [Fact]
@@ -79,5 +114,8 @@ public class ScoringTests
         var h = FinishedHand(0, Suit.Hearts, (0, 50), (1, 30), (0, 40), (1, 32));
         var r = BeloteGame.ScoreHand(h, Rules with { HandTotal = null }, Zero);
         Assert.Equal(new[] { 90, 72 }, r.HandScore.ToArray());
+
+        var lost = FinishedHand(0, Suit.Hearts, (0, 20), (1, 30)); // 20 vs 40
+        Assert.Equal(new[] { 0, 60 }, BeloteGame.ScoreHand(lost, Rules with { HandTotal = null }, Zero).HandScore.ToArray());
     }
 }

@@ -26,6 +26,19 @@ public sealed class Seat
     public int Connections { get; set; }
     public DateTimeOffset LastSeen { get; set; }
 
+    private int _botScheduledVersion = -1;
+
+    /// <summary>True for the first call with a given match version: the bot thinks once per position.</summary>
+    public bool TryScheduleBot(int version)
+    {
+        while (true)
+        {
+            var seen = Volatile.Read(ref _botScheduledVersion);
+            if (seen >= version) return false;
+            if (Interlocked.CompareExchange(ref _botScheduledVersion, version, seen) == seen) return true;
+        }
+    }
+
     public static string NewToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
         .Replace('+', '-').Replace('/', '_').TrimEnd('=');
 }

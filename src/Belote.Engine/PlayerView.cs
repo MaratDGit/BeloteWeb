@@ -22,6 +22,7 @@ public sealed record PlayerView
     /// <summary>The offered card while it is still on the table (bidding, or not taken).</summary>
     public string? Upcard { get; init; }
     public bool UpcardTaken { get; init; }
+    /// <summary>Trump suit code, "NT" = "бой" (no trump), null = not chosen yet.</summary>
     public string? Trump { get; init; }
     public int? Contractor { get; init; }
 
@@ -32,17 +33,27 @@ public sealed record PlayerView
     /// <summary>Card points taken so far (public: every played card is seen by both).</summary>
     public required IReadOnlyList<int> CardPointsTaken { get; init; }
 
-    /// <summary>Declarations per seat. The opponent's cards are hidden until the first trick is complete and only the winner's are shown.</summary>
+    /// <summary>Declarations per seat. The opponent's cards are hidden until they are shown (action "show" in the second trick).</summary>
     public required IReadOnlyList<IReadOnlyList<CombinationInfo>> Declarations { get; init; }
+    /// <summary>Who has shown their declarations.</summary>
+    public required IReadOnlyList<bool> Shown { get; init; }
     public int? DeclarationWinner { get; init; }
     public bool DeclarationsResolved { get; init; }
     public int? BeloteSeat { get; init; }
 
     public required IReadOnlyList<int> Scores { get; init; }
     public required int TargetScore { get; init; }
+    /// <summary>The rules of this match (card values, scoring) — public, agents need them to evaluate moves.</summary>
+    public required RuleSet Rules { get; init; }
     public required IReadOnlyList<HandResultView> History { get; init; }
     public int? Winner { get; init; }
     public string? EndReason { get; init; }
+
+    /// <summary>All completed tricks of the current hand, in order (public: both players saw every card).</summary>
+    public required IReadOnlyList<TrickView> Tricks { get; init; }
+
+    /// <summary>What was said at the table during this hand, in order (bidding, declarations, showing, Belote / Rebelote).</summary>
+    public required IReadOnlyList<EventView> Events { get; init; }
 
     /// <summary>Actions this seat may take now (empty when it is not its turn). Send back one <c>id</c>.</summary>
     public required IReadOnlyList<LegalAction> LegalActions { get; init; }
@@ -60,7 +71,7 @@ public sealed record PlayerView
         var last = h.Tricks.Length > 0 ? h.Tricks[^1] : null;
 
         IReadOnlyList<CombinationInfo> Decl(int s) => h.Declared[s]
-            .Select(c => CombinationInfo.From(c, showCards: s == seat || (h.DeclarationsResolved && h.DeclarationWinner == s)))
+            .Select(c => CombinationInfo.From(c, showCards: s == seat || h.Shown[s]))
             .ToArray();
 
         return new PlayerView
@@ -79,7 +90,7 @@ public sealed record PlayerView
             StockCount = h.Stock.Length,
             Upcard = h.UpcardTaken ? null : h.Upcard.Code,
             UpcardTaken = h.UpcardTaken,
-            Trump = h.Trump is { } tr ? Card.SuitCode(tr) : null,
+            Trump = h.NoTrump ? LegalAction.NoTrumpCode : h.Trump is { } tr ? Card.SuitCode(tr) : null,
             Contractor = h.Contractor,
             Leader = h.Leader,
             CurrentTrick = h.CurrentTrick.Select(c => c.Code).ToArray(),
@@ -87,17 +98,32 @@ public sealed record PlayerView
             TricksWon = tricksWon,
             CardPointsTaken = points,
             Declarations = [Decl(0), Decl(1)],
+            Shown = h.Shown,
             DeclarationWinner = h.DeclarationWinner,
             DeclarationsResolved = h.DeclarationsResolved,
             BeloteSeat = h.BeloteSeat,
             Scores = state.Scores,
             TargetScore = state.Rules.TargetScore,
+            Rules = state.Rules,
             History = state.History.Select(HandResultView.From).ToArray(),
             Winner = state.Winner,
             EndReason = state.EndReason,
+            Tricks = h.Tricks.Select(TrickView.From).ToArray(),
+            Events = h.Events.Select(e => EventView.From(e, seat)).ToArray(),
             LegalActions = BeloteGame.LegalActions(state, seat),
         };
     }
+}
+
+public sealed record EventView(int Seat, string Type, string? Suit, bool? TakeUpcard, IReadOnlyList<CombinationInfo>? Combinations, string? Card)
+{
+    /// <summary>A declaration's cards are visible to the opponent only in the "show" event.</summary>
+    public static EventView From(GameEvent e, int observer) => new(
+        e.Seat, e.Type, e.Suit, e.TakeUpcard,
+        e.Combinations.IsDefaultOrEmpty
+            ? null
+            : e.Combinations.Select(c => CombinationInfo.From(c, showCards: e.Seat == observer || e.Type == GameEventTypes.Show)).ToArray(),
+        e.Card?.Code);
 }
 
 public sealed record TrickView(int Leader, IReadOnlyList<string> Cards, int Winner, int Points)
@@ -112,7 +138,7 @@ public sealed record HandResultView(
     IReadOnlyList<CombinationInfo> ScoredCombinations, TrickView? LastTrick)
 {
     public static HandResultView From(HandResult r) => new(
-        r.Number, r.Dealer, r.Contractor, Card.SuitCode(r.Trump), r.ContractorWon,
+        r.Number, r.Dealer, r.Contractor, r.Trump is { } t ? Card.SuitCode(t) : LegalAction.NoTrumpCode, r.ContractorWon,
         r.CardPoints, r.CombinationPoints, r.BelotePoints, r.TricksWon, r.HandScore, r.TotalAfter,
         r.ScoredCombinations.Select(c => CombinationInfo.From(c, showCards: true)).ToArray(),
         r.LastTrick is null ? null : TrickView.From(r.LastTrick));

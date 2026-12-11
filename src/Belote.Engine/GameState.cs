@@ -26,7 +26,7 @@ public sealed record HandResult(
     int Number,
     int Dealer,
     int Contractor,
-    Suit Trump,
+    Suit? Trump,
     bool ContractorWon,
     ImmutableArray<int> CardPoints,
     ImmutableArray<int> CombinationPoints,
@@ -56,7 +56,10 @@ public sealed record HandState
     /// <summary>Seat to act during bidding.</summary>
     public int BidTurn { get; init; }
 
+    /// <summary>The trump suit; null before it is chosen and in "бой" (see <see cref="NoTrump"/>).</summary>
     public Suit? Trump { get; init; }
+    /// <summary>"Бой" was named: no trump suit, ace 19, own four-of-a-kind values, no Belote.</summary>
+    public bool NoTrump { get; init; }
     /// <summary>The player who took / named the trump ("взявший козырь").</summary>
     public int? Contractor { get; init; }
 
@@ -64,15 +67,40 @@ public sealed record HandState
     public int Leader { get; init; }
     public ImmutableArray<Card> CurrentTrick { get; init; } = [];
 
-    /// <summary>Combinations announced during the first trick, per seat.</summary>
+    /// <summary>Combinations announced during the first trick, per seat (the opponent sees only their kind).</summary>
     public ImmutableArray<ImmutableArray<Combination>> Declared { get; init; } = [[], []];
-    /// <summary>Seat whose declarations count (set when the first trick is complete), null = nobody / not yet.</summary>
+    /// <summary>Who showed their declared combinations during the second trick (action "show").</summary>
+    public ImmutableArray<bool> Shown { get; init; } = [false, false];
+    /// <summary>Seat whose declarations count (set when the second trick is complete), null = nobody / not yet.</summary>
     public int? DeclarationWinner { get; init; }
     public bool DeclarationsResolved { get; init; }
 
     /// <summary>Seat that announced Belote (K+Q of trump).</summary>
     public int? BeloteSeat { get; init; }
+
+    /// <summary>Everything said at the table during this hand, in order (bidding, declarations, showing, Belote).</summary>
+    public ImmutableArray<GameEvent> Events { get; init; } = [];
 }
+
+public static class GameEventTypes
+{
+    public const string Take = "take";
+    public const string Pass = "pass";
+    public const string Choose = "choose";
+    public const string Declare = "declare";
+    public const string Show = "show";
+    public const string Belote = "belote";
+    public const string Rebelote = "rebelote";
+}
+
+/// <summary>A public announcement. Declared combinations are shown to the opponent by kind only until "show".</summary>
+public sealed record GameEvent(
+    int Seat,
+    string Type,
+    string? Suit = null,
+    bool? TakeUpcard = null,
+    ImmutableArray<Combination> Combinations = default,
+    Card? Card = null);
 
 public sealed record MatchState
 {

@@ -26,17 +26,24 @@ src/
     BeloteGame.cs                NewMatch, Deal, LegalActions, LegalCards, Apply, Forfeit, ScoreHand
     PlayerView.cs                the observation of one seat (hidden info removed) + legal actions
     TurnClock.cs                 move time + reserve, pure (time passed in)
-    Bots.cs                      IBot, RandomBot, GreedyBot — decide from PlayerView only
+    Bots.cs                      IBot, RandomBot, GreedyBot, Bots.Create — decide from PlayerView only
+    ExpertBot.cs                 strong bot: card counting + inference + sampled deals + exact search (see below)
+    DoubleDummySolver.cs         exact minimax over all move sequences of the rest of a hand (both hands known)
+    MatchOdds.cs                 chance to win the match from a score (DP over a measured hand-outcome distribution)
   Belote.Server/                 ASP.NET Core minimal API, serves the built web client from wwwroot
     Games/GameSession.cs         one server-authoritative match: seats, tokens, lock, clock, revision, long-poll wait
     Games/GameManager.cs         in-memory sessions, bot driver, GameClockService (1 s tick)
     Endpoints/GameEndpoints.cs   /api/* HTTP + WebSocket (same for browsers and agents)
   Belote.Web/                    Vite + React 19 + TypeScript (no rules in the client)
     src/api.ts                   types mirroring the server JSON, API calls, seat tickets in localStorage
-    src/cards.ts                 Russian labels for cards / actions / combinations
-    src/App.tsx                  lobby;  src/GameView.tsx  table over the seat WebSocket
+    src/cards.ts                 Russian labels for cards / actions / combinations / speech bubbles (eventText)
+    src/PlayingCard.tsx          card face / back, pure CSS
+    src/App.tsx                  lobby;  src/GameView.tsx  table over the seat WebSocket (bubbles, held trick, clocks)
+    src/index.css                felt table design + all animations (deal-in, fly-from-*, collect-*, bubble-*, flip-in)
 tests/
   Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, scoring, clocks, whole bot matches
+tools/
+  Belote.Arena/                  console: duplicate games between two bots (seats swapped per seed), stats, CSV
 scripts/random-agent.mjs         example external agent: plays a full match over HTTP
 docs/                            rules-ru.md, architecture.md, agent-protocol.md
 ```
@@ -47,11 +54,11 @@ Prerequisites: .NET 10 SDK, Node 22+. No database yet (games live in memory).
 
 Dev (two terminals):
 ```
-dotnet run --project src/Belote.Server                # http://localhost:5301
+dotnet run --project src/Belote.Server                # http://localhost:1859
 cd src/Belote.Web && npm install && npm run dev        # http://localhost:5173 (proxies /api incl. WebSocket)
 ```
 Single port: `cd src/Belote.Web && npm run build` (outputs to `src/Belote.Server/wwwroot`), run the server, open
-http://localhost:5301. Agent smoke test (server running): `node scripts/random-agent.mjs http://localhost:5301 greedy`.
+http://localhost:1859. Agent smoke test (server running): `node scripts/random-agent.mjs http://localhost:1859 greedy`.
 
 Checks before finishing any change:
 ```
@@ -59,6 +66,20 @@ dotnet build
 dotnet test
 cd src/Belote.Web && npx tsc -b && npm run build
 ```
+Bot strength (arena, always `-c Release`):
+```
+dotnet run -c Release --project tools/Belote.Arena -- expert greedy --pairs 500
+dotnet run -c Release --project tools/Belote.Arena -- expert "expert:play=100,bid=60,margin=0.3" --mode match --pairs 200
+```
+Every seed is played twice with the bots' seats swapped (the engine deals hand N from the match seed alone), so the luck
+of the cards largely cancels out. Bot settings: `expert:play=N,bid=N,margin=X,pass=0|1,match=0|1`. Modes: `hands`
+(one hand per game, default; result in units per hand) and `match` (whole matches; win share and Elo). `--seed`,
+`--threads`, `--target`, `--csv`, `--save PATH` (progress file, `*.arena.jsonl`: each finished pair is flushed at once;
+the same command again goes on where a crash / power cut stopped it, a larger `--pairs` extends a finished run; another
+run in the same file is refused). Long runs: always use `--save` and few `--threads` on the dev machine (it overheats
+under long full load); big runs belong on a CI runner / server. **Accept a bot change only when the arena shows it**: the 95% interval of "A − B, units per hand" above zero
+against the previous version.
+
 If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-match simulations in
 `MatchSimulationTests` must keep passing: they check invariants for hundreds of bot games).
 
@@ -67,7 +88,9 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
 1. **The engine is pure and deterministic.** `state + (seat, actionId) → new state`. Randomness only from the seed in
    the state (`SplitMix64`, never `System.Random`), time only passed in (`TurnClock`). No IO, no logging, no DI.
 2. **The server is the authority.** Clients send only action ids; `GameSession.Submit` re-validates with
-   `BeloteGame.Apply`. Never trust or accept a card / state from a client.
+   `BeloteGame.Apply`. Never trust or accept a card / state from a client — nor a seed: the deal follows from the seed,
+   so a client seed is ignored unless `Games:AllowClientSeed` (appsettings, off) is set for tests; built-in bots get
+   their own random seed (`GameManager.NewSeed`), never one derived from the match seed.
 3. **No hidden information leaves the server.** Clients get `PlayerView.For(state, seat)` only (own hand, counts of
    the opponent's hand and stock). Add new fields to `PlayerView` thinking about what the seat may legally know; there is
    a test that the opponent's cards never appear in the JSON.
@@ -77,44 +100,112 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
 5. Rules that are ambiguous go into `RuleSet` (with a default and a comment), never as hidden constants.
 6. The UI contains no game rules: it renders `legalActions`.
 
+## Built-in bots (`Bots.Create`: expert | greedy | random; the server default is expert)
+
+`ExpertBot` decides from its `PlayerView` only — no hidden information — exactly like an external agent:
+1. Counting: unseen cards = 24 − own hand − played cards − the out-of-play offered card; they are in the opponent's hand
+   or the stock (sizes known).
+2. Hard inference from `view.tricks` / `view.events`: did not follow suit → void; did not trump → no trumps; did not
+   overtrump → no trump above the led one; took the offered card (`take` event carries it) → holds it; declared a
+   combination (its id gives the exact cards) → holds them; Belote → holds the other of K/Q.
+3. Soft inference (sample weights): bidding words (pass / take / choose) vs. the trump strength of the imagined hand.
+   Declarations, almost hard (`DeclarationTrust` 0.04 per difference, up to 24 redraws per sample): once the opponent's
+   declare window is over, its starting 9 cards (hand + played) must give exactly the combinations it declared.
+   No declaration + 10 and J of a suit played → it did not hold 9 or Q of that suit with them; a declared tierce
+   10-J-Q → no 9 / K of that suit (it would be a fifty); the same for every run and four of a kind.
+4. Sampling: `playSamples` (400) deals consistent with 2., weighted by 3.; in each the rest of the hand is solved exactly
+   by `DoubleDummySolver` (all move sequences, memoized minimax; ~1 ms for a full 9+9 hand) and turned into the real hand
+   score with `BeloteGame.ComputeScore` (contractor threshold, combinations, Belote, tens). Best average wins.
+   The solver optimizes (card points, then tricks) — `SolveOutcome` = `points * 16 + tricks`. The hand score only grows
+   with that order (threshold, rounding, capot incl. a 0-point 9-on-9 trick that saves one), so per deal this equals
+   minimax on the real score (`SolverObjectiveTests`). Any score that is monotone in it (e.g. match win chance) can be
+   plugged into `Utility` without changing the solver.
+5. Bidding: every option (take / choose suit or "бой", with / without the card) is played out over `bidSamples` (120)
+   sampled deals the same way; passing is valued by what follows it (`ModelPass`: the opponent takes / chooses with
+   a sigmoid model of its trump strength, or I choose later in round 2), plus `BidMargin`. `ModelPass = false` = the
+   old "pass is worth 0" (not yet measured in the arena).
+6. Match awareness (`MatchAware`, default on): a hand result is worth the chance to win the match after it
+   (`MatchOdds.WinChance(myScore, oppScore, iDealNext, target)`, exact DP over all scores below the target with a hand
+   outcome distribution measured between expert bots), times `MatchOdds.UnitsPerChance` (~84 for 51) so margins keep
+   their unit scale. Used in play (`Utility`) and bidding (`ContractValue`). Arena: `expert:match=0` = old behaviour.
+   **Not yet confirmed by the arena** (open task 1).
+Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
+always announces Belote. Inference over overlapping combinations takes the closest of all ways to declare
+(`Combinations.Choices`).
+Strength (tests): with full settings it beat GreedyBot 26 of 30 matches at ~0.1 s per move. Arena baseline (500 pairs,
+hands mode, 16 threads): expert − greedy **+4.2 ± 0.6** units per hand; expert − `expert:play=50,bid=20` **+0.5 ± 0.5**
+(more samples alone gain little — the next gains must come from the method). `ExpertBotTests` checks the
+solver against plain minimax over the engine's `LegalCards`. The server runs each bot once per position (`Seat.TryScheduleBot`)
+and the bot locks itself (the solver is not thread-safe).
+
+Ideas for later: information-set search instead of independent deals (the "strategy fusion" weakness of sampling), an
+opponent model learned from human games, soft inference from the opponent's card play (see open task 3).
+
+## Public events
+
+`view.events` = what was said at the table in this hand, in order: `take` (with the card), `pass`, `choose` (suit /
+`NT`, with the card if taken), `declare` (the opponent sees kind / suit / high card, cards only after `show`), `show`,
+`belote`, `rebelote`. The UI turns the latest event of each player into a speech bubble; bots use them for inference.
+`view.tricks` = all completed tricks of the hand.
+
 ## Rules as implemented (defaults in `RuleSet`)
 
-- Deck 24 cards (9..A). First dealer from the seed; the dealer alternates every hand (`RotateDealer`).
+The user's answers to the first open questions are in `docs/rules-ru.md` (bottom).
+
+- Deck 24 cards (9..A). First dealer from the seed; the dealer alternates every hand.
 - Deal 6 + 6 (elder first), then one face-up card is offered. The elder (dealer's opponent) acts first and leads trick 1.
 - Round 1: elder `take` / `pass`, then dealer `take` / `pass`. Taker gets the card + 2, the other 3 (9 cards each,
   6 stay in the stock and are not played). Offered jack: if the elder passes the dealer must take.
-- Round 2 (both passed): elder `choose:<other suit>` with or without the offered card, or `pass`; then the dealer must
-  choose. Without the offered card: chooser gets 3, the other 3, the offered card is out of play.
-- Card values: trump J20 9 14 A11 10 10 K4 Q3; plain A11 10 10 K4 Q3 J2 9 0. Last trick +10.
-- Follow suit; trump led → must beat if possible; no suit → must trump (beat if possible); else any card.
-- Declarations only during trick 1 before playing your card. Four of a kind > any run; runs by length (max 5), then high
-  card, then trump run; full tie → the elder (declared first). The winner scores **all** of their declared combinations,
-  the other none. Resolved automatically when trick 1 is complete.
-- Belote (K+Q of trump): announced with the first of the two cards (`play:KH+belote`), +20, always kept by the announcer;
-  it also counts in the comparison below.
-- Hand scoring: contractor = who took / named the trump. If contractor's cards + combinations + belote > the opponent's:
-  contractor gets `HandTotal (162) − opponent's card points + own combinations`, the opponent keeps own cards + combinations.
-  Otherwise (tie included) the contractor gets 0 and the opponent gets both players' cards + combinations. Belote always
-  stays. A player with no tricks → opponent +21 (Capot). `ScoreUnit = 10` divides by 10, rounding half up.
-- Match: first to `TargetScore` (501) after a hand; equal scores over the target → another hand.
+- Round 2 (both passed): elder names one of the 3 other suits **or "бой" (no trump)**, with or without the offered card
+  (`choose:H`, `choose:NT+take`), or `pass`; then the dealer must choose. Without the offered card: 3 + 3, the card is out.
+- Card values with a trump suit: trump J20 9 14 A11 10 10 K4 Q3; plain A11 10 10 K4 Q3 J2 9 0.
+  **"Бой"**: no trump suit, all suits plain, **ace 19** (deck still 152), no Belote. Last trick +10 (total 162).
+- Follow suit; trump led → must beat if possible; no suit → must trump (beat if possible); else any card. In "бой": follow
+  suit, else any card.
+- Four of a kind: trump-suit game J200 9 140 A110 10/K/Q 100; "бой" A190 10/K/Q/J 100 9 0. Runs: tierce 20, "50", "100".
+- A card counts in one declared combination only (`Combinations.Available`): after four kings are declared the tierce
+  J-Q-K is no longer offered (10-J-Q may be, from a longer run); the player chooses by declaring first. Bots pick the most
+  valuable complete set (`Combinations.Best`; four kings + tierce 120 > hundred 100).
+- Declarations only during trick 1 before playing your card (`declare:<id>`, the opponent sees only the kind). In trick 2
+  each declarer may **show** them (`show`) before playing; not shown = does not count. After trick 2 the oldest SHOWN
+  combination wins (four > runs; longer; higher card; trump run; full tie → the elder) and its owner scores **all** their
+  declared combinations, the other none. So if the stronger declarer does not show, the other one's shown combinations count.
+- Belote (K+Q of trump): announced with the first of the two cards (`play:KH+belote`), +20, counts in the comparison and
+  always stays with the announcer.
+- **Scores in tens** (`ScoreUnit = 10`, target 51; 101 is a setting). Comparison in full points: contractor's cards +
+  combinations + Belote > the opponent's →
+  contractor gets `16 − opponent's card tens + own combinations`, the opponent keeps own card tens + combinations;
+  otherwise (tie included) the contractor gets **0** and the opponent gets **16 + the counted combinations** (also the
+  contractor's, if those were the ones that counted). Belote always stays (2 in tens). Tens round half up (65 → 7).
+  Capot (the other side took no tricks): the winner gets **21 instead of 16** (+ combinations, Belote stays);
+  `CapotAddsToTotal = true` gives 16 + 21. Sequence tie (equal length and high card, no trump run decides — always in
+  "бой") → the one declared earlier, i.e. by the player on move (the elder, who leads the first trick).
+- Match: first to 51 after a hand; equal scores over the target → another hand.
 - Clocks: 30 s per move (20–60 allowed), then a 240 s reserve per match; reserve gone → loss. No contact for 240 s → loss.
 
-## Open questions (ask the user; defaults chosen for now)
+## Open questions (answered for now, may change later — keep them configurable)
 
-1. Non-trump ace: 11 (table) or 19 (note "A - 19")? → `NonTrumpAceValue = 11`.
-2. Four-of-a-kind values: J200 9 140 A110 10/K/Q 100, or A190 10/K/Q/J 100 9 0? → first list (`FourOfAKindValues`).
-3. "162 (16)", "501 (51)": full points or tens? → full points, `ScoreUnit = 1`, target 501.
-4. Only 18 of 24 cards are played (9 each), yet the hand total is 162 (= all 24 cards + last trick). Is the contractor's
-   win really `162 − opponent's cards`, or the points actually played? → 162 (`HandTotal`; `null` = actually played).
-   Or is the deal different (e.g. all 24 cards dealt)?
-5. Round 2 without taking the offered card: how many cards does each get and what happens to the offered card? → 3 + 3,
-   the card is out of play.
-6. Declaration winner scores all their combinations or only the best one? → all.
-7. "Показать во второй руке": should showing be an explicit action, and can a player choose not to show? → automatic.
-8. Capot = no tricks or no points? → no tricks (`CapotMeansNoTricks`). Is +21 in full points or in tens?
-9. Does Belote count when comparing contractor vs. opponent? → yes, and it always stays with the announcer.
-10. Who deals the next hand — alternate, or the loser / winner of the hand? → alternate.
-11. What happens on move timeout: loss of the match, or an automatic move while the reserve lasts? → reserve, then loss.
+1. Capot: the user chose "only 21" (21 instead of 16, `CapotBonus = 21`, `CapotAddsToTotal = false`); may be revised.
+2. Rounding of tens: the opponent's card points round half up (65 → 7) and the contractor gets 16 − that, so a hand always
+   totals 16 (+ combinations / Belote). Confirmed by the user; may be revised (`RuleSet.ToUnits`, `ScoreHand`).
+
+## Open tasks
+
+1. **Arena check of `MatchAware`** (done in code, not measured yet: the dev machine overheats under long CPU load — run
+   it on a CI runner / another machine; ~30–60 min at 4 threads):
+   `dotnet run -c Release --project tools/Belote.Arena -- "expert:play=100,bid=40" "expert:play=100,bid=40,match=0" --mode match --pairs 400 --threads 4 --save match-aware.arena.jsonl`
+   Keep it if A's match win share is above 50% beyond the 95% interval; otherwise set `MatchAware = false` by default
+   (or regenerate `MatchOdds.HandOutcomes` from full-strength bots and retry). Then update the strength numbers here.
+2. **Arena check of `ModelPass`** (pass valued by what follows it), same way, hands mode:
+   `dotnet run -c Release --project tools/Belote.Arena -- "expert:play=100,bid=40" "expert:play=100,bid=40,pass=0" --pairs 500 --threads 4 --save model-pass.arena.jsonl`
+3. Next bot improvements, in order (each accepted only on an arena gain): (a) soft inference from the opponent's card
+   play — weight sampled deals by how sensible its past plays are in them (e.g. discarded a 10 rather than a K → probably
+   no K); (b) exact enumeration of all deals instead of sampling when few unseen cards remain; (c) information-set
+   search in the last 3–4 tricks against strategy fusion; (d) tune `BidMargin` / the opponent bidding thresholds;
+   (e) decide declaring / showing by expected value (points vs. information given away).
+
+Settled (no longer open): Belote always stays with its announcer, also in a lost hand; "бой" only in the second round;
+a sequence tie goes to the one declared earlier (the player on move).
 
 ## Conventions
 

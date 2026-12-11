@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { LegalAction, Observation, SeatTicket } from './api'
-import { END_REASON, SUIT_NAME, SUIT_SYMBOL, actionLabel, cardLabel, combinationLabel, isRed } from './cards'
+import type { EventView, HandResultView, LegalAction, Observation, PlayerView, SeatTicket, TrickView } from './api'
+import { END_REASON, SUIT_NAME, SUIT_SYMBOL, actionLabel, combinationLabel, eventText, isRedSuit } from './cards'
+import { PlayingCard } from './PlayingCard'
 
 /** Live game over the seat WebSocket (reconnects automatically; the server keeps the seat for 240 s). */
 function useGameSocket(ticket: SeatTicket) {
@@ -50,22 +51,119 @@ function useNow(ms = 250) {
   return now
 }
 
-function Card({ code, onClick, enabled, small }: { code: string; onClick?: () => void; enabled?: boolean; small?: boolean }) {
-  return (
-    <button
-      className={`card ${isRed(code) ? 'red' : ''} ${enabled ? 'playable' : ''} ${small ? 'small' : ''}`}
-      disabled={!enabled}
-      onClick={onClick}
-      title={code}
-    >
-      {cardLabel(code)}
-    </button>
-  )
+interface Bubble {
+  id: number
+  event: EventView
+}
+
+/** The latest thing each player said; old events (already there when the page opened) are not replayed. */
+function useBubbles(v: PlayerView | undefined) {
+  const [bubbles, setBubbles] = useState<(Bubble | undefined)[]>([undefined, undefined])
+  const seen = useRef<{ hand: number; count: number } | null>(null)
+  const counter = useRef(0)
+  useEffect(() => {
+    if (!v) return
+    if (seen.current === null) {
+      seen.current = { hand: v.handNumber, count: v.events.length }
+      return
+    }
+    if (seen.current.hand !== v.handNumber) seen.current = { hand: v.handNumber, count: 0 }
+    const fresh = v.events.slice(seen.current.count)
+    seen.current.count = v.events.length
+    if (fresh.length === 0) return
+    setBubbles((old) => {
+      const next = [...old]
+      for (const e of fresh) next[e.seat] = { id: ++counter.current, event: e }
+      return next
+    })
+  }, [v])
+  // Bubbles fade out on their own (CSS); drop them after that so they do not come back on re-render.
+  useEffect(() => {
+    const timers = bubbles.map((b, seat) =>
+      b ? setTimeout(() => setBubbles((old) => (old[seat]?.id === b.id ? old.map((x, i) => (i === seat ? undefined : x)) : old)), b.event.type === 'show' ? 6500 : 4200) : undefined,
+    )
+    return () => timers.forEach((t) => t && clearTimeout(t))
+  }, [bubbles])
+  return bubbles
+}
+
+/** Keeps a just-completed trick on the table for a moment (also the last trick of a hand). */
+function useHeldTrick(v: PlayerView | undefined) {
+  const [held, setHeld] = useState<{ trick: TrickView; result?: HandResultView } | null>(null)
+  const prev = useRef<{ hand: number; tricks: number } | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    if (!v) return
+    const p = prev.current
+    prev.current = { hand: v.handNumber, tricks: v.tricks.length }
+    if (!p) return
+    let next: { trick: TrickView; result?: HandResultView } | null = null
+    if (v.handNumber === p.hand && v.tricks.length > p.tricks && v.lastTrick) next = { trick: v.lastTrick }
+    else if (v.handNumber !== p.hand && v.history.length > 0) {
+      const result = v.history[v.history.length - 1]
+      if (result.lastTrick) next = { trick: result.lastTrick, result }
+    }
+    if (!next) return
+    setHeld(next)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setHeld(null), next.result ? 3200 : 1400)
+  }, [v])
+  return held
 }
 
 function seconds(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+function SpeechBubble({ bubble, side }: { bubble?: Bubble; side: 'top' | 'bottom' }) {
+  if (!bubble) return <div className={`speech-slot ${side}`} />
+  const e = bubble.event
+  const special = e.type === 'belote' || e.type === 'rebelote' || e.type === 'take' || e.type === 'choose'
+  return (
+    <div className={`speech-slot ${side}`}>
+      <div key={bubble.id} className={`speech ${special ? 'loud' : ''} ${e.type === 'show' ? 'long' : ''}`}>
+        <div className="speech-text">{eventText(e)}</div>
+        {e.type === 'show' && (
+          <div className="reveal">
+            {(e.combinations ?? []).flatMap((c) =>
+              (c.cards ?? []).map((card, i) => (
+                <PlayingCard key={c.id + card} code={card} size="sm" className="flip-in" style={{ animationDelay: `${i * 90}ms` }} />
+              )),
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Avatar({ name, active, moveLeft, moveSeconds, reserve, online }: {
+  name: string
+  active: boolean
+  moveLeft: number
+  moveSeconds: number
+  reserve: number
+  online: boolean
+}) {
+  const fraction = active ? Math.max(0, Math.min(1, moveLeft / (moveSeconds * 1000))) : 1
+  const inReserve = active && moveLeft <= 0
+  return (
+    <div className={`avatar ${active ? 'active' : ''} ${inReserve ? 'reserve' : ''}`}>
+      <div className="ring" style={{ ['--p' as string]: `${fraction * 360}deg` }}>
+        <div className="face-circle">{name.slice(0, 1).toUpperCase()}</div>
+      </div>
+      <div className="avatar-info">
+        <div className="avatar-name">
+          {name} {!online && <span className="offline">не в сети</span>}
+        </div>
+        <div className="avatar-clock">
+          {active ? (inReserve ? `запас ${seconds(reserve)}` : `ход ${seconds(moveLeft)}`) : `запас ${seconds(reserve)}`}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () => void }) {
@@ -77,178 +175,353 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
     lastRevision.current = obs.revision
     receivedAt.current = Date.now()
   }
+  const v = obs?.view
+  const bubbles = useBubbles(v)
+  const held = useHeldTrick(v)
+  const [showHistory, setShowHistory] = useState(false)
 
-  if (!obs) return <div className="panel">Подключение… {error}</div>
+  if (!obs || !v) return <div className="loading">Подключение… {error}</div>
 
-  const v = obs.view
   const me = v.seat
   const opp = 1 - me
   const name = (s: number) => obs.seats[s]?.name ?? (s === me ? 'Вы' : 'Соперник')
   const act = (a: LegalAction) => send({ type: 'action', actionId: a.id, expectedVersion: v.version })
   const plays = v.legalActions.filter((a) => a.type === 'play')
-  const others = v.legalActions.filter((a) => a.type !== 'play')
-  const playableCards = new Set(plays.filter((a) => !a.belote).map((a) => a.card))
+  const bidding = v.legalActions.filter((a) => a.type === 'take' || a.type === 'pass' || a.type === 'choose')
+  const extras = v.legalActions.filter((a) => a.type === 'declare' || a.type === 'show')
+  // Belote is always worth announcing: clicking K/Q of trump plays the "+belote" variant when it exists.
+  const playFor = (code: string) => plays.find((p) => p.card === code && p.belote) ?? plays.find((p) => p.card === code)
+  const playable = new Set(plays.map((a) => a.card))
 
-  const elapsed = now - receivedAt.current
   const clock = obs.clock
+  const elapsed = now - receivedAt.current
   const moveLeft = clock ? clock.moveLeftMs - elapsed : 0
   const reserve = (s: number) => {
     if (!clock) return 0
     const r = clock.reserveLeftMs[s]
-    return clock.seat === s && moveLeft < 0 ? r + moveLeft : r
+    return clock.seat === s && moveLeft < 0 ? Math.max(0, r + moveLeft) : r
   }
+
+  const trumpSuit = v.trump && v.trump !== 'NT' ? v.trump : undefined
+  const trick = held ? held.trick : { leader: v.leader, cards: v.currentTrick, winner: -1, points: 0 }
+  const trickBySeat: (string | undefined)[] = [undefined, undefined]
+  trick.cards.forEach((c, i) => (trickBySeat[(trick.leader + i) % 2] = c))
   const shareUrl = `${location.origin}/?game=${obs.gameId}`
+  const myTurn = v.yourTurn && obs.status === 'Playing'
+  const n = v.hand.length
 
   return (
-    <div className="game">
-      <div className="topbar">
-        <span>
+    <div className="game-page">
+      <header className="topbar">
+        <div className="brand">♠ Блот</div>
+        <div className="match-info">
           Игра <b>{obs.gameId}</b> · раздача {v.handNumber} · до {v.targetScore}
-        </span>
-        <span className={connected ? 'ok' : 'warn'}>{connected ? 'онлайн' : 'переподключение…'}</span>
-        <button onClick={() => send({ type: 'resign' })} disabled={obs.status !== 'Playing'}>
+        </div>
+        <span className={`net ${connected ? 'ok' : 'warn'}`}>{connected ? '● онлайн' : '● переподключение…'}</span>
+        <button className="ghost" onClick={() => setShowHistory((x) => !x)}>
+          Таблица
+        </button>
+        <button className="ghost" onClick={() => send({ type: 'resign' })} disabled={obs.status !== 'Playing'}>
           Сдаться
         </button>
-        <button onClick={onLeave}>В лобби</button>
-      </div>
+        <button className="ghost" onClick={onLeave}>
+          В лобби
+        </button>
+      </header>
 
-      {obs.status === 'Waiting' && (
-        <div className="panel">
-          Ждём второго игрока. Ссылка для соперника: <code>{shareUrl}</code>
-        </div>
-      )}
+      <div className="layout">
+        <main className="table">
+          {/* Opponent */}
+          <section className="seat opp">
+            <Avatar
+              name={name(opp)}
+              active={clock?.seat === opp}
+              moveLeft={moveLeft}
+              moveSeconds={clock?.moveSeconds ?? 30}
+              reserve={reserve(opp)}
+              online={obs.seats[opp]?.online ?? false}
+            />
+            <div className="badges">
+              {v.dealer === opp && <span className="badge">сдаёт</span>}
+              {v.contractor === opp && <span className="badge gold">взял козырь</span>}
+            </div>
+            <div className="opp-hand">
+              {Array.from({ length: v.opponentCardCount }, (_, i) => (
+                <PlayingCard
+                  key={`${v.handNumber}-${i}`}
+                  back
+                  size="sm"
+                  className="deal-in"
+                  style={{
+                    animationDelay: `${i * 50}ms`,
+                    transform: `rotate(${(i - (v.opponentCardCount - 1) / 2) * -4}deg)`,
+                  }}
+                />
+              ))}
+            </div>
+            <SpeechBubble bubble={bubbles[opp]} side="top" />
+          </section>
 
-      {obs.status === 'Finished' && (
-        <div className="panel result">
-          {v.winner === me ? 'Вы победили!' : 'Победил соперник.'} ({END_REASON[v.endReason ?? ''] ?? v.endReason}) — {v.scores[me]} :{' '}
-          {v.scores[opp]}
-        </div>
-      )}
+          {/* Center */}
+          <section className="center">
+            <div className="pile">
+              <div className="stock">
+                {v.stockCount > 0 && <PlayingCard back size="sm" />}
+                <span className="stock-count">{v.stockCount}</span>
+              </div>
+              {v.upcard && (
+                <div className={`upcard ${v.phase === 'Bidding' ? 'offered' : 'out'}`}>
+                  <PlayingCard code={v.upcard} size="md" />
+                  <span>{v.phase === 'Bidding' ? 'предложена' : 'не в игре'}</span>
+                </div>
+              )}
+            </div>
 
-      <div className="table">
-        <div className="side">
-          <div className="player">
-            <b>{name(opp)}</b> {v.dealer === opp && <span className="tag">сдаёт</span>}
-            {v.contractor === opp && <span className="tag">взял козырь</span>}
-            <div>Счёт: {v.scores[opp]}</div>
-            {clock && <div className={clock.seat === opp ? 'clock active' : 'clock'}>резерв {seconds(reserve(opp))}</div>}
-          </div>
-          <div className="backs">
-            {Array.from({ length: v.opponentCardCount }, (_, i) => (
-              <span key={i} className="back" />
-            ))}
-          </div>
-        </div>
+            <div className="trick-zone">
+              {[opp, me].map((s) =>
+                trickBySeat[s] ? (
+                  <PlayingCard
+                    key={`${v.handNumber}-${s}-${trickBySeat[s]}`}
+                    code={trickBySeat[s]}
+                    size="lg"
+                    trump={trickBySeat[s]!.endsWith(trumpSuit ?? '#')}
+                    className={`trick-card ${s === me ? 'from-me' : 'from-opp'} ${held && held.trick.winner === s ? 'winner' : ''} ${held ? (held.trick.winner === me ? 'collect-me' : 'collect-opp') : ''}`}
+                  />
+                ) : (
+                  <div key={s} className={`trick-slot ${s === me ? 'from-me' : 'from-opp'}`} />
+                ),
+              )}
+              {held?.result && (
+                <div className="hand-result">
+                  <div className="hr-title">Раздача {held.result.number}</div>
+                  <div className="hr-line">
+                    {name(held.result.contractor)} {held.result.contractorWon ? 'выиграл' : 'проиграл'} ({SUIT_SYMBOL[held.result.trump]})
+                  </div>
+                  <div className="hr-score">
+                    +{held.result.handScore[me]} : +{held.result.handScore[opp]}
+                  </div>
+                </div>
+              )}
+            </div>
 
-        <div className="center">
-          <div className="info">
-            {v.trump ? (
-              <span>
-                Козырь: <b className={v.trump === 'H' || v.trump === 'D' ? 'red' : ''}>{SUIT_SYMBOL[v.trump]}</b> ({SUIT_NAME[v.trump]})
-              </span>
-            ) : (
-              <span>Козырь не выбран</span>
-            )}
-            {v.upcard && (
-              <span>
-                Предложена: <Card code={v.upcard} small />
-              </span>
-            )}
-            <span>Колода: {v.stockCount}</span>
+            <div className="trump-box">
+              {v.trump ? (
+                <>
+                  <div className={`trump-symbol ${isRedSuit(v.trump) ? 'red' : ''} ${v.trump === 'NT' ? 'nt' : ''}`}>
+                    {SUIT_SYMBOL[v.trump]}
+                  </div>
+                  <div className="trump-label">{v.trump === 'NT' ? 'без козыря' : `козырь: ${SUIT_NAME[v.trump]}`}</div>
+                </>
+              ) : (
+                <div className="trump-label">козырь
+                  <br />
+                  выбирается
+                </div>
+              )}
+              <div className="tricks-count">
+                взятки {v.tricksWon[me]} : {v.tricksWon[opp]}
+              </div>
+              <div className="tricks-count">
+                очки {v.cardPointsTaken[me]} : {v.cardPointsTaken[opp]}
+              </div>
+            </div>
+          </section>
+
+          {/* Me */}
+          <section className="seat me">
+            <SpeechBubble bubble={bubbles[me]} side="bottom" />
+            <div className={`my-hand ${myTurn ? 'turn' : ''}`}>
+              {v.hand.map((c, i) => {
+                const canPlay = playable.has(c)
+                const p = playFor(c)
+                return (
+                  <PlayingCard
+                    key={`${v.handNumber}-${c}`}
+                    code={c}
+                    size="lg"
+                    playable={canPlay}
+                    dimmed={plays.length > 0 && !canPlay}
+                    trump={c.endsWith(trumpSuit ?? '#')}
+                    tag={p?.belote ? 'Блот' : undefined}
+                    className="deal-in hand-card"
+                    style={{
+                      animationDelay: `${i * 70}ms`,
+                      ['--rot' as string]: `${(i - (n - 1) / 2) * 3.5}deg`,
+                      ['--lift' as string]: `${Math.abs(i - (n - 1) / 2) * 3}px`,
+                    }}
+                    onClick={() => p && act(p)}
+                  />
+                )
+              })}
+            </div>
+            <div className="seat-bottom">
+              <Avatar
+                name={`${name(me)} (вы)`}
+                active={clock?.seat === me}
+                moveLeft={moveLeft}
+                moveSeconds={clock?.moveSeconds ?? 30}
+                reserve={reserve(me)}
+                online
+              />
+              <div className="badges">
+                {v.dealer === me && <span className="badge">вы сдаёте</span>}
+                {v.contractor === me && <span className="badge gold">вы взяли козырь</span>}
+              </div>
+              <div className="actions">
+                {bidding.length > 0 && <BiddingBar actions={bidding} onAct={act} />}
+                {extras.map((a) => (
+                  <button key={a.id} className={`action ${a.type === 'show' ? 'gold' : ''}`} onClick={() => act(a)}>
+                    {actionLabel(a)}
+                  </button>
+                ))}
+                {myTurn && plays.length > 0 && <span className="hint">Ваш ход — выберите карту</span>}
+                {!myTurn && obs.status === 'Playing' && <span className="hint muted">Ход соперника…</span>}
+              </div>
+            </div>
+            {error && <div className="error-toast">{error}</div>}
+          </section>
+        </main>
+
+        <aside className={`side ${showHistory ? 'open' : ''}`}>
+          <div className="scoreboard">
+            <div className="sb-row">
+              <span>{name(me)}</span>
+              <b>{v.scores[me]}</b>
+            </div>
+            <div className="sb-row">
+              <span>{name(opp)}</span>
+              <b>{v.scores[opp]}</b>
+            </div>
+            <div className="sb-bar">
+              <div style={{ width: `${Math.min(100, (v.scores[me] / v.targetScore) * 100)}%` }} className="me" />
+            </div>
+            <div className="sb-bar">
+              <div style={{ width: `${Math.min(100, (v.scores[opp] / v.targetScore) * 100)}%` }} className="opp" />
+            </div>
+            <div className="sb-target">игра до {v.targetScore}</div>
           </div>
-          <div className="trick">
-            {v.currentTrick.length === 0 && <span className="muted">{v.lastTrick ? 'Последняя взятка:' : 'Ход…'}</span>}
-            {(v.currentTrick.length > 0 ? v.currentTrick : (v.lastTrick?.cards ?? [])).map((c, i) => (
-              <Card key={i} code={c} />
-            ))}
-          </div>
-          <div className="info">
-            Взятки: вы {v.tricksWon[me]} ({v.cardPointsTaken[me]} оч.) · соперник {v.tricksWon[opp]} ({v.cardPointsTaken[opp]} оч.)
-            {v.beloteSeat !== undefined && <span> · Блот: {name(v.beloteSeat)}</span>}
-          </div>
+
           {[me, opp].map((s) =>
             v.declarations[s].length > 0 ? (
-              <div key={s} className="info">
-                {name(s)} объявил: {v.declarations[s].map(combinationLabel).join(', ')}
-                {v.declarationsResolved && (v.declarationWinner === s ? ' — засчитано' : ' — не засчитано')}
+              <div key={s} className="decl">
+                <div className="decl-title">{s === me ? 'Ваши комбинации' : `Комбинации: ${name(s)}`}</div>
+                {v.declarations[s].map((c) => (
+                  <div key={c.id} className="decl-line">
+                    {combinationLabel(c)}
+                  </div>
+                ))}
+                <div className="decl-status">
+                  {v.declarationsResolved
+                    ? v.declarationWinner === s
+                      ? '✓ засчитано'
+                      : '✗ не засчитано'
+                    : v.shown[s]
+                      ? 'показано'
+                      : 'объявлено'}
+                </div>
               </div>
             ) : null,
           )}
-          {clock && obs.status === 'Playing' && (
-            <div className="info">
-              Ход: <b>{clock.seat === me ? 'ваш' : name(opp)}</b> ·{' '}
-              {moveLeft > 0 ? `осталось ${seconds(moveLeft)}` : `идёт резерв`}
-            </div>
-          )}
-        </div>
+
+          <table className="history">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Коз.</th>
+                <th>{name(me)}</th>
+                <th>{name(opp)}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {v.history.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="muted">
+                    раздач ещё не было
+                  </td>
+                </tr>
+              )}
+              {v.history.map((h) => (
+                <tr key={h.number}>
+                  <td>{h.number}</td>
+                  <td className={isRedSuit(h.trump) ? 'red' : ''}>
+                    {SUIT_SYMBOL[h.trump]}
+                    {h.contractor === me ? '·' : ''}
+                  </td>
+                  <td>
+                    +{h.handScore[me]} <span className="muted">({h.totalAfter[me]})</span>
+                  </td>
+                  <td>
+                    +{h.handScore[opp]} <span className="muted">({h.totalAfter[opp]})</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="muted small">· — козырь брали вы</div>
+        </aside>
       </div>
 
-      <div className="me">
-        <div className="player">
-          <b>{name(me)} (вы)</b> {v.dealer === me && <span className="tag">сдаёте</span>}
-          {v.contractor === me && <span className="tag">взяли козырь</span>}
-          <span> · Счёт: {v.scores[me]}</span>
-          {clock && <span className={clock.seat === me ? 'clock active' : 'clock'}> · резерв {seconds(reserve(me))}</span>}
-        </div>
-        <div className="hand">
-          {v.hand.map((c) => (
-            <Card
-              key={c}
-              code={c}
-              enabled={playableCards.has(c)}
-              onClick={() => {
-                const a = plays.find((p) => p.card === c && !p.belote)
-                if (a) act(a)
-              }}
-            />
-          ))}
-        </div>
-        <div className="actions">
-          {others.map((a) => (
-            <button key={a.id} className="primary" onClick={() => act(a)}>
-              {actionLabel(a)}
+      {obs.status === 'Waiting' && (
+        <div className="overlay">
+          <div className="modal">
+            <h2>Ждём соперника</h2>
+            <p>Отправьте ссылку второму игроку:</p>
+            <code className="share">{shareUrl}</code>
+            <button className="primary" onClick={() => navigator.clipboard?.writeText(shareUrl)}>
+              Скопировать ссылку
             </button>
-          ))}
-          {plays
-            .filter((a) => a.belote)
+          </div>
+        </div>
+      )}
+
+      {obs.status === 'Finished' && !held && (
+        <div className="overlay">
+          <div className={`modal result ${v.winner === me ? 'win' : 'lose'}`}>
+            <div className="result-icon">{v.winner === me ? '🏆' : '♠'}</div>
+            <h2>{v.winner === me ? 'Вы победили!' : 'Победил соперник'}</h2>
+            <p className="big-score">
+              {v.scores[me]} : {v.scores[opp]}
+            </p>
+            <p className="muted">{END_REASON[v.endReason ?? ''] ?? v.endReason}</p>
+            <button className="primary" onClick={onLeave}>
+              Новая игра
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Bidding choices: take / pass, or a grid of suits (with / without the offered card) in the second round. */
+function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: LegalAction) => void }) {
+  const take = actions.find((a) => a.type === 'take')
+  const pass = actions.find((a) => a.type === 'pass')
+  const choose = actions.filter((a) => a.type === 'choose')
+  const suits = [...new Set(choose.map((a) => a.suit!))]
+  return (
+    <div className="bidding">
+      {take && (
+        <button className="action gold big" onClick={() => onAct(take)}>
+          Беру
+        </button>
+      )}
+      {suits.map((s) => (
+        <div key={s} className="choose-group">
+          <span className={`choose-suit ${isRedSuit(s) ? 'red' : ''}`}>{SUIT_SYMBOL[s]}</span>
+          {choose
+            .filter((a) => a.suit === s)
             .map((a) => (
-              <button key={a.id} className="primary" onClick={() => act(a)}>
-                Сыграть {actionLabel(a)}
+              <button key={a.id} className="action small" onClick={() => onAct(a)} title={a.takeUpcard ? 'с предложенной картой' : 'без предложенной карты'}>
+                {a.takeUpcard ? '+ карта' : 'без карты'}
               </button>
             ))}
         </div>
-        {error && <div className="warn">{error}</div>}
-      </div>
-
-      {v.history.length > 0 && (
-        <table className="scores">
-          <thead>
-            <tr>
-              <th>Раздача</th>
-              <th>Козырь</th>
-              <th>Взял</th>
-              <th>{name(me)}</th>
-              <th>{name(opp)}</th>
-              <th>Итого</th>
-            </tr>
-          </thead>
-          <tbody>
-            {v.history.map((h) => (
-              <tr key={h.number}>
-                <td>{h.number}</td>
-                <td>{SUIT_SYMBOL[h.trump]}</td>
-                <td>
-                  {name(h.contractor)} {h.contractorWon ? '✓' : '✗'}
-                </td>
-                <td>{h.handScore[me]}</td>
-                <td>{h.handScore[opp]}</td>
-                <td>
-                  {h.totalAfter[me]} : {h.totalAfter[opp]}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      ))}
+      {pass && (
+        <button className="action big" onClick={() => onAct(pass)}>
+          Пас
+        </button>
       )}
     </div>
   )

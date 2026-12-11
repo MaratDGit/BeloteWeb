@@ -47,14 +47,14 @@ public static class GameEndpoints
                 return Results.BadRequest(new { error = ex.Message });
             }
             var opponent = (req.Opponent ?? "bot").ToLowerInvariant();
-            var botName = req.Bot ?? "greedy";
+            var botName = req.Bot ?? "expert";
             if (opponent == "bot" && !Bots.Names.Contains(botName))
                 return Results.BadRequest(new { error = $"Unknown bot '{botName}'." });
 
             var session = games.Create(rules, req.Seed);
             var seat = session.Claim(Clean(req.Name) ?? "Игрок", Kind(req.Kind))!;
             if (opponent == "bot")
-                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, session.State.Seed ^ 0xB07));
+                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed()) /* not derived from the match seed */);
             return Results.Ok(new SeatTicket(session.Id, seat.Index, seat.Token!));
         });
 

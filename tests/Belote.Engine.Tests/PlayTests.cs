@@ -53,7 +53,7 @@ public class PlayTests
     }
 
     [Fact]
-    public void Declarations_only_in_first_trick_and_resolved_after_it()
+    public void Declarations_in_first_trick_shown_in_second_and_resolved_after_it()
     {
         var m = MatchWhere(x => x.Hand.Upcard.Rank != Rank.Jack
             && Combinations.Find(BeloteGame.Apply(x, x.Hand.Elder, "take").Hand.Hands[x.Hand.Elder], x.Rules).Count > 0);
@@ -70,12 +70,44 @@ public class PlayTests
 
         m = BeloteGame.Apply(m, elder, BeloteGame.LegalActions(m, elder).First(a => a.Type == ActionTypes.Play).Id);
         var dealer = 1 - elder;
-        m = BeloteGame.Apply(m, dealer, BeloteGame.LegalActions(m, dealer).Last(a => a.Type == ActionTypes.Play).Id);
+        m = BeloteGame.Apply(m, dealer, BeloteGame.LegalActions(m, dealer).Last(a => a.Type == ActionTypes.Play && a.Belote != true).Id);
+
+        // Second trick: not resolved yet, the declarer may show before playing.
+        Assert.False(m.Hand.DeclarationsResolved);
+        Assert.DoesNotContain(BeloteGame.LegalActions(m, m.ToAct!.Value), a => a.Type == ActionTypes.Declare);
+        m = PlayUntil(m, s => s.ToAct == elder);
+        Assert.Contains(BeloteGame.LegalActions(m, elder), a => a.Id == "show");
+        m = BeloteGame.Apply(m, elder, "show");
+        Assert.NotNull(PlayerView.For(m, dealer).Declarations[elder][0].Cards);
+        m = PlayUntil(m, s => s.Hand.Tricks.Length == 2);
 
         Assert.True(m.Hand.DeclarationsResolved);
-        Assert.DoesNotContain(BeloteGame.LegalActions(m, m.ToAct!.Value), a => a.Type == ActionTypes.Declare);
-        if (m.Hand.DeclarationWinner == elder)
-            Assert.NotNull(PlayerView.For(m, dealer).Declarations[elder][0].Cards);
+        if (m.Hand.Declared[dealer].Length == 0 || !m.Hand.Shown[dealer])
+            Assert.Equal(elder, m.Hand.DeclarationWinner);
+    }
+
+    [Fact]
+    public void Declaration_not_shown_does_not_count()
+    {
+        var m = MatchWhere(x => x.Hand.Upcard.Rank != Rank.Jack
+            && Combinations.Find(BeloteGame.Apply(x, x.Hand.Elder, "take").Hand.Hands[x.Hand.Elder], x.Rules).Count > 0);
+        m = BeloteGame.Apply(m, m.Hand.Elder, "take");
+        var elder = m.Hand.Elder;
+        m = BeloteGame.Apply(m, elder, BeloteGame.LegalActions(m, elder).First(a => a.Type == ActionTypes.Declare).Id);
+        m = PlayUntil(m, s => s.Hand.Tricks.Length == 2); // plays cards only, never "show"
+        Assert.True(m.Hand.DeclarationsResolved);
+        Assert.Null(m.Hand.DeclarationWinner);
+    }
+
+    /// <summary>Plays the first legal card (no declarations / showing / Belote) until the condition holds.</summary>
+    private static MatchState PlayUntil(MatchState m, Func<MatchState, bool> done)
+    {
+        while (!done(m))
+        {
+            var seat = m.ToAct!.Value;
+            m = BeloteGame.Apply(m, seat, BeloteGame.LegalActions(m, seat).First(a => a.Type == ActionTypes.Play && a.Belote != true).Id);
+        }
+        return m;
     }
 
     [Fact]

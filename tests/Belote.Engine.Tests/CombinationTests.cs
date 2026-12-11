@@ -38,6 +38,15 @@ public class CombinationTests
     }
 
     [Fact]
+    public void No_trump_four_of_a_kind_values()
+    {
+        Assert.Equal(190, Combinations.Find(Cs("AC AD AH AS"), RuleSet.Default, noTrump: true).Single().Value);
+        Assert.Equal(100, Combinations.Find(Cs("JC JD JH JS"), RuleSet.Default, noTrump: true).Single().Value);
+        Assert.Equal(0, Combinations.Find(Cs("9C 9D 9H 9S"), RuleSet.Default, noTrump: true).Single().Value);
+        Assert.Equal(110, Combinations.Find(Cs("AC AD AH AS"), RuleSet.Default).Single().Value);
+    }
+
+    [Fact]
     public void No_combination_with_gaps() => Assert.Empty(Find("9H JH QH 9S AS"));
 
     [Fact]
@@ -78,5 +87,36 @@ public class CombinationTests
         Assert.Equal(1, Combinations.Winner([[b], [a]], firstDeclarer: 0, Suit.Hearts)); // trump run wins
         Assert.Null(Combinations.Winner([[], []], 0, Suit.Hearts));
         Assert.Equal(1, Combinations.Winner([[], [a]], 0, Suit.Hearts));
+    }
+
+    [Fact]
+    public void A_card_counts_in_one_declared_combination_only()
+    {
+        var hand = Cs("KC KD KH KS JH QH 9S 10D AC");
+        Assert.Equal(["four-K", "tierce-H-K"], Find("KC KD KH KS JH QH 9S 10D AC").Select(c => c.Id).Order().ToArray());
+
+        var four = Combinations.Find(hand, RuleSet.Default).Single(c => c.Id == "four-K");
+        Assert.Empty(Combinations.Available(hand, [four], RuleSet.Default)); // the tierce lost its king
+        var tierce = Combinations.Find(hand, RuleSet.Default).Single(c => c.Id == "tierce-H-K");
+        Assert.Empty(Combinations.Available(hand, [tierce], RuleSet.Default)); // the four lost a king
+    }
+
+    [Fact]
+    public void Declaring_a_four_leaves_the_rest_of_a_run()
+    {
+        // 10-J-Q-K-A of hearts + four kings: the four takes KH, 10-J-Q is still a tierce.
+        var hand = Cs("10H JH QH KH AH KC KD KS 9C");
+        var four = Combinations.Find(hand, RuleSet.Default).Single(c => c.Id == "four-K");
+        Assert.Equal("tierce-H-Q", Assert.Single(Combinations.Available(hand, [four], RuleSet.Default)).Id);
+        Assert.Equal(2, Combinations.Choices(hand, RuleSet.Default).Count); // {hundred} or {four kings, tierce}
+        // four kings (100) + tierce (20) beat the hundred (100).
+        Assert.Equal(["four-K", "tierce-H-Q"], Combinations.Best(hand, RuleSet.Default).Select(c => c.Id).Order().ToArray());
+    }
+
+    [Fact]
+    public void Best_prefers_the_four_of_jacks_over_a_tierce()
+    {
+        var hand = Cs("JC JD JH JS 9H 10H 9C AD AS");
+        Assert.Equal(["four-J"], Combinations.Best(hand, RuleSet.Default).Select(c => c.Id).ToArray());
     }
 }

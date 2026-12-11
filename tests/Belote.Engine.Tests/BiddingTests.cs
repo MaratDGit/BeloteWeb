@@ -61,8 +61,9 @@ public class BiddingTests
         var actions = BeloteGame.LegalActions(m, m.Hand.Elder);
         var upSuit = Card.SuitCode(m.Hand.Upcard.Suit);
         Assert.DoesNotContain(actions, a => a.Suit == upSuit);
-        Assert.Equal(7, actions.Count); // 3 suits × (take / not) + pass
+        Assert.Equal(9, actions.Count); // (3 suits + "бой") × (take / not) + pass
         Assert.Contains(actions, a => a.Id == "pass");
+        Assert.Contains(actions, a => a.Id == "choose:NT+take");
     }
 
     [Fact]
@@ -73,7 +74,7 @@ public class BiddingTests
         m = BeloteGame.Apply(m, m.Hand.Dealer, "pass");
         m = BeloteGame.Apply(m, m.Hand.Elder, "pass");
         var actions = BeloteGame.LegalActions(m, m.Hand.Dealer);
-        Assert.Equal(6, actions.Count);
+        Assert.Equal(8, actions.Count);
         Assert.DoesNotContain(actions, a => a.Id == "pass");
     }
 
@@ -104,6 +105,23 @@ public class BiddingTests
         var after = BeloteGame.Apply(m, m.Hand.Dealer, choose.Id);
         Assert.Contains(m.Hand.Upcard, after.Hand.Hands[m.Hand.Dealer]);
         Assert.Equal(m.Hand.Dealer, after.Hand.Contractor);
+    }
+
+    [Fact]
+    public void No_trump_can_be_named_in_the_second_round()
+    {
+        var m = NonJack();
+        m = BeloteGame.Apply(m, m.Hand.Elder, "pass");
+        m = BeloteGame.Apply(m, m.Hand.Dealer, "pass");
+        var after = BeloteGame.Apply(m, m.Hand.Elder, "choose:NT");
+        Assert.True(after.Hand.NoTrump);
+        Assert.Null(after.Hand.Trump);
+        Assert.Equal("NT", PlayerView.For(after, 0).Trump);
+
+        var noNt = BeloteGame.NewMatch(m.Seed, RuleSet.Default with { AllowNoTrump = false });
+        noNt = BeloteGame.Apply(noNt, noNt.Hand.Elder, "pass");
+        noNt = BeloteGame.Apply(noNt, noNt.Hand.Dealer, "pass");
+        Assert.DoesNotContain(BeloteGame.LegalActions(noNt, noNt.Hand.Elder), a => a.Suit == "NT");
     }
 
     [Fact]

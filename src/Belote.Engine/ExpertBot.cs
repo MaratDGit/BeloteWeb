@@ -1,0 +1,592 @@
+namespace Belote.Engine;
+
+/// <summary>
+/// Strong bot. Decides from its <see cref="PlayerView"/> only (no peeking), like an external agent:
+/// <list type="number">
+/// <item><b>Counting</b>: every card it has not seen is either in the opponent's hand or in the stock.</item>
+/// <item><b>Inference</b> from the opponent's behaviour: did not follow suit → void; did not trump → no trumps; did not
+/// overtrump → no higher trump; took the offered card → holds it; declared a combination → holds those cards; Belote →
+/// holds the other of K/Q; passed / took / named a trump → weak / strong in that suit (soft); did not declare → probably
+/// has no combination (soft).</item>
+/// <item><b>Sampling</b>: many deals of the unseen cards consistent with all of that, weighted by how well they explain
+/// the opponent's bidding and declarations.</item>
+/// <item><b>Exact search</b>: in every sampled deal the rest of the hand is solved exactly over all possible move
+/// sequences (<see cref="DoubleDummySolver"/>), and the result is turned into the real hand score (contractor's threshold,
+/// combinations, Belote, tens). The move with the best average score wins.</item>
+/// </list>
+/// Bidding is decided the same way: each option is played out over sampled deals. Deterministic for a given seed.
+/// </summary>
+public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples = 120) : IBot
+{
+    private SplitMix64 _rng = new(seed);
+    private readonly DoubleDummySolver _dd = new();
+
+    public string Name => "expert";
+
+    /// <summary>Bidding: a contract is taken only if it is worth at least this many result units more than passing.</summary>
+    public double BidMargin { get; init; } = 0.5;
+
+    /// <summary>
+    /// Bidding: value "pass" by what follows it (the opponent may take or choose, or I choose later in round 2).
+    /// False = the old model, passing is worth 0 (kept for arena comparisons).
+    /// </summary>
+    public bool ModelPass { get; init; } = true;
+
+    /// <summary>
+    /// Play for the match, not only for the hand: a hand result is worth my chance to win the match after it
+    /// (<see cref="MatchOdds"/>), on the scale of result units. False = the old "units of this hand" (arena comparisons).
+    /// </summary>
+    public bool MatchAware { get; init; } = true;
+
+    /// <summary>Opponent model: takes the offered card in round 1 with probability sigmoid(strength − this).</summary>
+    public const double OpponentTakeThreshold = 5.25;
+
+    /// <summary>Opponent model: names a trump (or "бой") in round 2 with probability sigmoid(best strength − this).</summary>
+    public const double OpponentChooseThreshold = 5.0;
+
+    /// <summary>
+    /// Weight of a deal per combination the opponent "should have" declared (or declared differently). Not zero: a
+    /// player may keep a combination quiet on purpose.
+    /// </summary>
+    public const double DeclarationTrust = 0.04;
+
+    /// <summary>Redraws per sample looking for a deal that matches the declarations exactly.</summary>
+    private const int DeclarationRetries = 24;
+
+    public string ChooseAction(PlayerView view)
+    {
+        lock (_dd) return Decide(view); // the solver and the random generator are not thread-safe
+    }
+
+    private string Decide(PlayerView view)
+    {
+        var actions = view.LegalActions;
+        if (actions.Count == 0) throw new InvalidOperationException("No legal actions.");
+        if (actions.Count == 1) return actions[0].Id;
+
+        // Declaring only adds points (the opponent learns the cards, which it would see when shown anyway).
+        if (Bots.BestDeclareAction(view) is { } declare) return declare;
+
+        if (actions.Any(a => a.Type == ActionTypes.Show) && ShouldShow(view))
+            return ActionTypes.Show;
+
+        return view.Phase == nameof(MatchPhase.Bidding) ? Bid(view) : Play(view);
+    }
+
+    // ------------------------------------------------------------------ helpers on the view
+
+    private static Suit? Trump(PlayerView v) => GreedyBot.ParseTrump(v.Trump);
+
+    private static Combination FromInfo(CombinationInfo c)
+    {
+        var kind = Enum.Parse<CombinationKind>(c.Kind);
+        var high = Card.Parse(c.HighRank + "C").Rank;
+        Suit? suit = c.Suit is null ? null : Card.ParseSuit(c.Suit);
+        return new Combination(kind, high, suit, CardsOf(kind, high, suit, c.Length), c.Value);
+    }
+
+    /// <summary>The exact cards of an announced combination (its id gives kind, suit, high card and length).</summary>
+    private static Card[] CardsOf(CombinationKind kind, Rank high, Suit? suit, int length) =>
+        kind == CombinationKind.FourOfAKind
+            ? Deck.Suits.Select(s => new Card(high, s)).ToArray()
+            : Enumerable.Range((int)high - length + 1, length).Select(r => new Card((Rank)r, suit!.Value)).ToArray();
+
+    private bool ShouldShow(PlayerView v)
+    {
+        var trump = Trump(v);
+        var mine = v.Declarations[v.Seat].Select(FromInfo).ToList();
+        var theirs = v.Declarations[1 - v.Seat].Select(FromInfo).ToList();
+        if (mine.Count == 0) return false;
+        if (theirs.Count == 0) return true;
+        var myBest = mine.Aggregate((a, b) => Combinations.Compare(a, b, trump) >= 0 ? a : b);
+        var theirBest = theirs.Aggregate((a, b) => Combinations.Compare(a, b, trump) >= 0 ? a : b);
+        var cmp = Combinations.Compare(myBest, theirBest, trump);
+        // On a full tie the first declarer (the elder) wins. If mine loses anyway, keep the cards hidden.
+        return cmp > 0 || (cmp == 0 && v.Elder == v.Seat);
+    }
+
+    private static int Strength(IEnumerable<Card> hand, Suit? suit) => suit is { } s
+        ? hand.Where(c => c.Suit == s).Sum(c => c.Rank switch { Rank.Jack => 4, Rank.Nine => 3, Rank.Ace => 2, _ => 1 })
+        : hand.Sum(c => c.Rank switch { Rank.Ace => 3, Rank.Ten => 1, _ => 0 });
+
+    private static double Sigmoid(double x) => 1 / (1 + Math.Exp(-x));
+
+    /// <summary>How plausible the opponent's bidding words are for a hand (soft evidence; floor keeps it robust).</summary>
+    private static double BiddingLikelihood(PlayerView v, IReadOnlyList<Card> oppCards, Card? upcardOrNull, double scale)
+    {
+        if (upcardOrNull is not { } upcard) return 1.0;
+        var opp = 1 - v.Seat;
+        var w = 1.0;
+        var passes = 0;
+        foreach (var e in v.Events)
+        {
+            var passIndex = passes;
+            if (e.Type == GameEventTypes.Pass) passes++;
+            if (e.Seat != opp) continue;
+            switch (e.Type)
+            {
+                case GameEventTypes.Pass:
+                    var round1 = passIndex < 2; // round 1: elder, then dealer; the third pass is the elder in round 2
+                    var str = round1
+                        ? Strength([.. oppCards, upcard], upcard.Suit) * scale
+                        : Deck.Suits.Where(s => s != upcard.Suit).Max(s => (double)Strength(oppCards, s)) * scale;
+                    w *= 0.25 + 0.75 * Sigmoid(5.5 - str);
+                    break;
+                case GameEventTypes.Take:
+                    w *= 0.25 + 0.75 * Sigmoid(Strength([.. oppCards, upcard], upcard.Suit) * scale - 5);
+                    break;
+                case GameEventTypes.Choose:
+                    var suit = GreedyBot.ParseTrump(e.Suit);
+                    w *= 0.25 + 0.75 * Sigmoid(Strength(oppCards, suit) * scale - 4.5);
+                    break;
+            }
+        }
+        return w;
+    }
+
+    // ------------------------------------------------------------------ inference
+
+    private sealed class Knowledge
+    {
+        public readonly HashSet<Card> KnownOpp = [];
+        public readonly bool[] Void = new bool[4];
+        public bool NoTrumps;
+        public int TrumpCeiling = int.MaxValue; // no trump stronger than this
+        public readonly List<Card> Unseen = [];
+        public readonly List<Card> OppPlayed = [];
+
+        public bool Allowed(Card c, Suit? trump) =>
+            !Void[(int)c.Suit] && !(trump is { } t && c.Suit == t && (NoTrumps || CardValues.Strength(c, t) > TrumpCeiling));
+    }
+
+    private static Knowledge Infer(PlayerView v)
+    {
+        var k = new Knowledge();
+        var trump = Trump(v);
+        var me = v.Seat;
+        var played = new HashSet<Card>();
+
+        foreach (var t in v.Tricks)
+        {
+            var lead = Card.Parse(t.Cards[0]);
+            var resp = Card.Parse(t.Cards[1]);
+            played.Add(lead);
+            played.Add(resp);
+            if (t.Leader != me)
+            {
+                k.OppPlayed.Add(lead);
+                continue;
+            }
+            k.OppPlayed.Add(resp);
+            if (resp.Suit != lead.Suit)
+            {
+                k.Void[(int)lead.Suit] = true;
+                if (trump is { } tr && resp.Suit != tr) k.NoTrumps = true;
+            }
+            else if (lead.Suit == trump && !CardValues.Beats(resp, lead, trump))
+            {
+                k.TrumpCeiling = Math.Min(k.TrumpCeiling, CardValues.Strength(lead, trump));
+            }
+        }
+        foreach (var c in v.CurrentTrick.Select(Card.Parse))
+        {
+            played.Add(c);
+            if (v.Leader != me) k.OppPlayed.Add(c);
+        }
+
+        var opp = 1 - me;
+        foreach (var e in v.Events.Where(e => e.Seat == opp && e.TakeUpcard == true && e.Card is not null))
+            k.KnownOpp.Add(Card.Parse(e.Card!));
+        foreach (var e in v.Events.Where(e => e.Seat == opp))
+        {
+            if (e.Combinations is not null)
+                foreach (var c in e.Combinations)
+                    foreach (var card in FromInfo(c).Cards) k.KnownOpp.Add(card);
+            if (e.Type == GameEventTypes.Belote && e.Card is not null && trump is { } tr)
+            {
+                var played1 = Card.Parse(e.Card);
+                k.KnownOpp.Add(new Card(played1.Rank == Rank.King ? Rank.Queen : Rank.King, tr));
+            }
+        }
+
+        var mine = v.Hand.Select(Card.Parse).ToHashSet();
+        var visibleUpcard = v.Upcard is not null ? Card.Parse(v.Upcard) : (Card?)null;
+        foreach (var c in Deck.Standard24)
+            if (!mine.Contains(c) && !played.Contains(c) && c != visibleUpcard)
+                k.Unseen.Add(c);
+        k.KnownOpp.RemoveWhere(c => !k.Unseen.Contains(c));
+        return k;
+    }
+
+    /// <summary>The offered card of this hand: on the table, or named by the "take" event of whoever took it.</summary>
+    private static Card? UpcardOf(PlayerView v)
+    {
+        if (v.Upcard is not null) return Card.Parse(v.Upcard);
+        var taken = v.Events.FirstOrDefault(e => e.TakeUpcard == true && e.Card is not null);
+        return taken is null ? null : Card.Parse(taken.Card!);
+    }
+
+    /// <summary>One deal of the unseen cards consistent with the hard evidence. Returns the opponent's hand.</summary>
+    private List<Card> SampleOpponent(Knowledge k, int oppCount, Suit? trump)
+    {
+        var hand = k.KnownOpp.Take(oppCount).ToList();
+        var need = oppCount - hand.Count;
+        var pool = k.Unseen.Where(c => !k.KnownOpp.Contains(c) && k.Allowed(c, trump)).ToList();
+        if (pool.Count < need) pool = k.Unseen.Where(c => !k.KnownOpp.Contains(c)).ToList(); // contradictory evidence
+        for (var i = 0; i < need && i < pool.Count; i++)
+        {
+            var j = i + (int)_rng.NextBelow((ulong)(pool.Count - i));
+            (pool[i], pool[j]) = (pool[j], pool[i]);
+            hand.Add(pool[i]);
+        }
+        return hand;
+    }
+
+    /// <summary>
+    /// How many combinations differ between what the opponent declared and what this imagined starting hand holds.
+    /// The declare actions offer exactly the combinations of the hand (a run of four is "50", never a tierce), so:
+    /// no declaration + 10 and J of a suit played → Q and 9 of that suit were not both there (no tierce 9-10-J / 10-J-Q);
+    /// a tierce 10-J-Q declared → neither 9 nor K of that suit (that would be a fifty); the same for fours.
+    /// </summary>
+    private static int DeclarationMismatch(PlayerView v, int opp, IReadOnlyList<Card> startingHand) =>
+        DeclarationMismatch(startingHand, v.Declarations[opp], v.Rules, v.Trump == LegalAction.NoTrumpCode);
+
+    public static int DeclarationMismatch(IReadOnlyList<Card> startingHand, IEnumerable<CombinationInfo> declaredCombos, RuleSet rules, bool noTrump)
+    {
+        // Overlapping combinations: the player picks one way to declare — the closest way counts.
+        var declared = declaredCombos.Where(c => c.Value > 0).Select(c => c.Id).ToHashSet();
+        var best = int.MaxValue;
+        foreach (var choice in Combinations.Choices(startingHand, rules, noTrump))
+        {
+            var found = choice.Where(c => c.Value > 0).Select(c => c.Id).ToHashSet();
+            best = Math.Min(best, found.Count(id => !declared.Contains(id)) + declared.Count(id => !found.Contains(id)));
+        }
+        return best;
+    }
+
+    // ------------------------------------------------------------------ evaluation of a finished hand
+
+    /// <summary>
+    /// What a finished hand is worth to me, for given final card points and tricks, using the real scoring formula: my
+    /// result-unit advantage (me − opponent), or with <see cref="MatchAware"/> my chance to win the match after it, in
+    /// units (see <see cref="Worth"/>). Plus a tiny tie-break on raw points.
+    /// </summary>
+    private double Utility(PlayerView v, int me, int[] cards, int[] tricks, int[] combos, int[] belote, int contractor)
+    {
+        var (score, _) = BeloteGame.ComputeScore(cards, tricks, combos, belote, contractor, v.Rules);
+        return Worth(v, me, score) + 0.001 * (cards[me] - cards[1 - me]);
+    }
+
+    /// <summary>
+    /// Worth of a hand result (<paramref name="handScore"/> by seat). Hand mode: my units − the opponent's. Match aware:
+    /// the chance to win the match from the scores after this hand (the other player deals next), times
+    /// <see cref="MatchOdds.UnitsPerChance"/> so that at the start of a match it is about the same as units, plus the
+    /// units × 0.01 as a tie-break where the match is already decided either way. Both only grow with my units and fall
+    /// with the opponent's, so the exact solver stays exact (see <see cref="DoubleDummySolver"/>).
+    /// </summary>
+    private double Worth(PlayerView v, int me, IReadOnlyList<int> handScore)
+    {
+        var units = handScore[me] - handScore[1 - me];
+        if (!MatchAware) return units;
+        var target = v.Rules.TargetScore;
+        var iDealNext = v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me;
+        var chance = MatchOdds.WinChance(v.Scores[me] + handScore[me], v.Scores[1 - me] + handScore[1 - me], iDealNext, target);
+        return chance * MatchOdds.UnitsPerChance(target) + 0.01 * units;
+    }
+
+    private static int[] CombosNow(PlayerView v, IReadOnlyList<Card> oppHand, IReadOnlyList<Card> myHand)
+    {
+        var combos = new int[2];
+        var me = v.Seat;
+        if (v.DeclarationsResolved)
+        {
+            if (v.DeclarationWinner is { } w) combos[w] = v.Declarations[w].Sum(c => c.Value);
+            return combos;
+        }
+        var trump = Trump(v);
+        // Not resolved yet: assume both sides show what they declared (my declarations are known to me).
+        IReadOnlyList<Combination>[] decl = [[], []];
+        decl[me] = v.Declarations[me].Select(FromInfo).ToList();
+        decl[1 - me] = v.Declarations[1 - me].Select(FromInfo).ToList();
+        if (v.Tricks.Count == 0 && v.Phase == nameof(MatchPhase.Playing))
+        {
+            // Still in the first trick: the opponent may yet declare what it holds.
+            var oppSeat = 1 - me;
+            var oppMayDeclare = v.Leader == me ? v.CurrentTrick.Count == 1 || v.ToAct == oppSeat : v.CurrentTrick.Count == 0;
+            if (oppMayDeclare && decl[oppSeat].Count == 0)
+                decl[oppSeat] = Combinations.Best(oppHand, v.Rules, v.Trump == LegalAction.NoTrumpCode, trump);
+        }
+        if (Combinations.Winner(decl, v.Elder, trump) is { } winner)
+            combos[winner] = decl[winner].Sum(c => c.Value);
+        return combos;
+    }
+
+    private static int[] BeloteNow(PlayerView v, IReadOnlyList<Card> myHand, IReadOnlyList<Card> oppHand)
+    {
+        var belote = new int[2];
+        if (v.BeloteSeat is { } bs)
+        {
+            belote[bs] = v.Rules.BeloteValue;
+            return belote;
+        }
+        if (Trump(v) is not { } t) return belote;
+        var k = new Card(Rank.King, t);
+        var q = new Card(Rank.Queen, t);
+        if (myHand.Contains(k) && myHand.Contains(q)) belote[v.Seat] = v.Rules.BeloteValue;
+        else if (oppHand.Contains(k) && oppHand.Contains(q)) belote[1 - v.Seat] = v.Rules.BeloteValue;
+        return belote;
+    }
+
+    // ------------------------------------------------------------------ play
+
+    private string Play(PlayerView v)
+    {
+        var plays = v.LegalActions.Where(a => a.Type == ActionTypes.Play).ToList();
+        var candidates = plays.Select(a => Card.Parse(a.Card!)).Distinct().ToList();
+        string Id(Card c) => (plays.FirstOrDefault(a => a.Card == c.Code && a.Belote == true) ?? plays.First(a => a.Card == c.Code)).Id;
+        if (candidates.Count == 1) return Id(candidates[0]);
+
+        var me = v.Seat;
+        var opp = 1 - me;
+        var trump = Trump(v);
+        var myHand = v.Hand.Select(Card.Parse).ToList();
+        var k = Infer(v);
+        var led = v.CurrentTrick.Count == 1 ? Card.Parse(v.CurrentTrick[0]) : (Card?)null;
+        var contractor = v.Contractor!.Value;
+        var upcard = UpcardOf(v);
+
+        var total = new double[candidates.Count];
+        var weightSum = 0.0;
+        // The declaration window of the opponent is over: its 9 cards at the start of play gave exactly what it declared.
+        var oppHadChance = v.Tricks.Count > 0 || (v.Leader == opp && v.CurrentTrick.Count > 0);
+        for (var s = 0; s < playSamples; s++)
+        {
+            List<Card> oppHand = [];
+            List<Card> original = [];
+            var mismatch = int.MaxValue;
+            for (var attempt = 0; attempt < DeclarationRetries && mismatch > 0; attempt++)
+            {
+                var h = SampleOpponent(k, v.OpponentCardCount, trump);
+                var o = h.Concat(k.OppPlayed).ToList();
+                var m = oppHadChance ? DeclarationMismatch(v, opp, o) : 0;
+                if (m >= mismatch) continue;
+                (oppHand, original, mismatch) = (h, o, m);
+            }
+            var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
+            w *= Math.Pow(DeclarationTrust, mismatch);
+
+            _dd.Setup(myHand, oppHand, trump, v.Rules);
+            var inPlay = _dd.PointsInPlay() + (led is { } l ? CardValues.Points(l, trump, v.Rules) : 0);
+            var combos = CombosNow(v, oppHand, myHand);
+            var belote = BeloteNow(v, myHand, oppHand);
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                var outcome = led is { } ledCard ? _dd.OutcomeOfResponse(ledCard, candidates[i]) : _dd.OutcomeOfLead(candidates[i]);
+                var mine = DoubleDummySolver.PointsOf(outcome);
+                var myTricks = DoubleDummySolver.TricksOf(outcome);
+                var cards = new int[2];
+                cards[me] = v.CardPointsTaken[me] + mine;
+                cards[opp] = v.CardPointsTaken[opp] + inPlay - mine;
+                var tricks = new[] { v.TricksWon[0], v.TricksWon[1] };
+                tricks[me] += myTricks;
+                tricks[opp] += myHand.Count - myTricks; // one trick per card left in my hand, the current one included
+                total[i] += w * Utility(v, me, cards, tricks, combos, belote, contractor);
+            }
+            weightSum += w;
+        }
+
+        var best = 0;
+        for (var i = 1; i < candidates.Count; i++)
+            if (total[i] > total[best] + 1e-9) best = i;
+        return Id(candidates[best]);
+    }
+
+    // ------------------------------------------------------------------ bidding
+
+    /// <summary>Who plays which contract: trump suit (null = "бой") and whether the contractor takes the offered card.</summary>
+    private readonly record struct Contract(int Contractor, Suit? Trump, bool TakeUpcard);
+
+    /// <summary>
+    /// Every option, and "pass", is valued over the same sampled deals (weighted by the opponent's bidding so far), each
+    /// solved exactly. "Pass" is worth what follows it: the opponent may take the card (round 1) or name a trump
+    /// (round 2) by the opponent model; if it passes too, I choose later in round 2 — knowing then only what I know now
+    /// plus its pass, so that choice is the best option on average over the deals where it passed.
+    /// </summary>
+    private string Bid(PlayerView v)
+    {
+        var options = v.LegalActions.Where(a => a.Type is ActionTypes.Take or ActionTypes.Choose).ToList();
+        var pass = v.LegalActions.FirstOrDefault(a => a.Type == ActionTypes.Pass);
+        if (options.Count == 0) return pass!.Id;
+
+        var rules = v.Rules;
+        var me = v.Seat;
+        var opp = 1 - me;
+        var upcard = Card.Parse(v.Upcard!);
+        var my6 = v.Hand.Select(Card.Parse).ToList();
+        var unseen = Deck.Standard24.Where(c => !my6.Contains(c) && c != upcard).ToList();
+        var round1 = v.LegalActions.Any(a => a.Type == ActionTypes.Take);
+        var iAmElder = v.Elder == me;
+        var modelPass = ModelPass && pass is not null;
+
+        var now = options.Select(o => new Contract(me, o.Type == ActionTypes.Take ? upcard.Suit : GreedyBot.ParseTrump(o.Suit),
+            o.Type == ActionTypes.Take || o.TakeUpcard == true)).ToList();
+        // What I could name in round 2 after passing now.
+        var later = modelPass && round1 ? SecondRoundContracts(me, upcard.Suit, rules) : [];
+
+        var total = new double[now.Count];
+        var laterTotal = new double[later.Count];
+        double passNow = 0, laterPass = 0, weightSum = 0;
+        for (var s = 0; s < bidSamples; s++)
+        {
+            for (var i = unseen.Count - 1; i > 0; i--)
+            {
+                var j = (int)_rng.NextBelow((ulong)(i + 1));
+                (unseen[i], unseen[j]) = (unseen[j], unseen[i]);
+            }
+            var opp6 = unseen.Take(rules.InitialHandSize).ToList();
+            var stock = unseen.Skip(rules.InitialHandSize).ToList();
+            var w = BiddingLikelihood(v, opp6, upcard, 1.0);
+            weightSum += w;
+            double Value(Contract c) => ContractValue(v, my6, opp6, upcard, stock, c);
+
+            for (var i = 0; i < now.Count; i++) total[i] += w * Value(now[i]);
+            if (!modelPass) continue;
+
+            if (round1 && iAmElder)
+            {
+                // The dealer takes the card (must take a jack), or passes and round 2 starts with me.
+                var p = upcard.Rank == Rank.Jack ? 1.0 : Sigmoid(Strength([.. opp6, upcard], upcard.Suit) - OpponentTakeThreshold);
+                passNow += w * p * Value(new Contract(opp, upcard.Suit, true));
+                for (var j = 0; j < later.Count; j++) laterTotal[j] += w * (1 - p) * Value(later[j]);
+                laterPass += w * (1 - p) * OpponentChoiceValue(v, my6, opp6, upcard, stock); // I pass again, it must choose
+            }
+            else if (round1)
+            {
+                // I am the dealer, the elder passed: in round 2 it names a trump or passes, then I must choose.
+                var p = Sigmoid(BestChoice(opp6, upcard.Suit, rules).Strength - OpponentChooseThreshold);
+                passNow += w * p * OpponentChoiceValue(v, my6, opp6, upcard, stock);
+                for (var j = 0; j < later.Count; j++) laterTotal[j] += w * (1 - p) * Value(later[j]);
+            }
+            else
+            {
+                // Round 2, I am the elder: the dealer must choose.
+                passNow += w * OpponentChoiceValue(v, my6, opp6, upcard, stock);
+            }
+        }
+        if (weightSum <= 0) weightSum = 1;
+
+        var passValue = Worth(v, me, [0, 0]); // old model: passing changes nothing (0 units)
+        if (modelPass)
+        {
+            var laterBest = later.Count == 0 ? 0 : laterTotal.Max();
+            if (round1 && iAmElder) laterBest = Math.Max(laterBest, laterPass);
+            passValue = (passNow + laterBest) / weightSum;
+        }
+
+        var bestId = pass?.Id;
+        var bestValue = pass is null ? double.NegativeInfinity : passValue + BidMargin;
+        for (var i = 0; i < now.Count; i++)
+        {
+            var value = total[i] / weightSum;
+            if (value > bestValue)
+            {
+                bestValue = value;
+                bestId = options[i].Id;
+            }
+        }
+        return bestId ?? options[0].Id;
+    }
+
+    private static List<Contract> SecondRoundContracts(int contractor, Suit upcardSuit, RuleSet rules)
+    {
+        var list = new List<Contract>();
+        foreach (var suit in Deck.Suits.Where(s => s != upcardSuit))
+        {
+            list.Add(new Contract(contractor, suit, true));
+            list.Add(new Contract(contractor, suit, false));
+        }
+        if (rules.AllowNoTrump)
+        {
+            list.Add(new Contract(contractor, null, true));
+            list.Add(new Contract(contractor, null, false));
+        }
+        return list;
+    }
+
+    /// <summary>Opponent model for round 2: the suit (or "бой", null) that looks strongest in a 6-card hand.</summary>
+    private static (Suit? Trump, double Strength) BestChoice(IReadOnlyList<Card> hand, Suit upcardSuit, RuleSet rules)
+    {
+        IEnumerable<Suit?> choices = Deck.Suits.Where(s => s != upcardSuit).Select(s => (Suit?)s);
+        if (rules.AllowNoTrump) choices = choices.Append(null);
+        Suit? best = null;
+        var bestStrength = double.NegativeInfinity;
+        foreach (var c in choices)
+        {
+            var str = Strength(hand, c);
+            if (str > bestStrength)
+            {
+                bestStrength = str;
+                best = c;
+            }
+        }
+        return (best, bestStrength);
+    }
+
+    /// <summary>My value when the opponent names its strongest-looking trump, with or without the card, whichever suits it.</summary>
+    private double OpponentChoiceValue(PlayerView v, List<Card> my6, List<Card> opp6, Card upcard, List<Card> stock)
+    {
+        var opp = 1 - v.Seat;
+        var trump = BestChoice(opp6, upcard.Suit, v.Rules).Trump;
+        return Math.Min(
+            ContractValue(v, my6, opp6, upcard, stock, new Contract(opp, trump, true)),
+            ContractValue(v, my6, opp6, upcard, stock, new Contract(opp, trump, false)));
+    }
+
+    /// <summary>My result-unit advantage (me − opponent) for a contract in one fully known deal, solved exactly.</summary>
+    private double ContractValue(PlayerView v, List<Card> my6, List<Card> opp6, Card upcard, List<Card> stock, Contract contract)
+    {
+        var rules = v.Rules;
+        var me = v.Seat;
+        var opp = 1 - me;
+        var (contractor, trump, takeUpcard) = contract;
+
+        var hands = new List<Card>[2];
+        hands[me] = [.. my6];
+        hands[opp] = [.. opp6];
+        if (takeUpcard) hands[contractor].Add(upcard);
+        var extra = new int[2];
+        extra[contractor] = takeUpcard ? rules.TakerExtraCards : rules.ChooserWithoutUpcardExtraCards;
+        extra[1 - contractor] = rules.OtherExtraCards;
+        var next = 0;
+        foreach (var seat in new[] { v.Elder, v.Dealer }) // the engine deals the extra cards elder first
+            for (var x = 0; x < extra[seat]; x++)
+                hands[seat].Add(stock[next++]);
+
+        IReadOnlyList<Combination>[] decl =
+        [
+            Combinations.Best(hands[0], rules, trump is null, trump),
+            Combinations.Best(hands[1], rules, trump is null, trump),
+        ];
+        var combos = new int[2];
+        if (Combinations.Winner(decl, v.Elder, trump) is { } winner) combos[winner] = decl[winner].Sum(c => c.Value);
+        var belote = new int[2];
+        if (trump is { } t)
+            for (var seat = 0; seat < 2; seat++)
+                if (hands[seat].Contains(new Card(Rank.King, t)) && hands[seat].Contains(new Card(Rank.Queen, t)))
+                    belote[seat] = rules.BeloteValue;
+
+        _dd.Setup(hands[me], hands[opp], trump, rules);
+        var inPlay = _dd.PointsInPlay();
+        var outcome = _dd.SolveOutcome(_dd.Mine, _dd.Theirs, v.Elder == me);
+        var mine = DoubleDummySolver.PointsOf(outcome);
+        var cards = new int[2];
+        cards[me] = mine;
+        cards[opp] = inPlay - mine;
+        var tricks = new int[2];
+        tricks[me] = DoubleDummySolver.TricksOf(outcome);
+        tricks[opp] = hands[me].Count - tricks[me];
+
+        var (score, _) = BeloteGame.ComputeScore(cards, tricks, combos, belote, contractor, rules);
+        return Worth(v, me, score);
+    }
+}

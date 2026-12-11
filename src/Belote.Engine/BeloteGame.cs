@@ -71,13 +71,13 @@ public static class BeloteGame
         var h = state.Hand;
         return state.Phase switch
         {
-            MatchPhase.Bidding => BiddingActions(h, seat),
+            MatchPhase.Bidding => BiddingActions(h, seat, state.Rules),
             MatchPhase.Playing => PlayingActions(state, seat),
             _ => [],
         };
     }
 
-    private static List<LegalAction> BiddingActions(HandState h, int seat)
+    private static List<LegalAction> BiddingActions(HandState h, int seat, RuleSet rules)
     {
         var jack = h.Upcard.Rank == Rank.Jack;
         if (h.Round == BiddingRound.First)
@@ -87,7 +87,9 @@ public static class BeloteGame
             return [LegalAction.TakeAction(), LegalAction.PassAction()];
         }
         var list = new List<LegalAction>();
-        foreach (var suit in Deck.Suits.Where(s => s != h.Upcard.Suit))
+        IEnumerable<Suit?> options = Deck.Suits.Where(s => s != h.Upcard.Suit).Select(s => (Suit?)s);
+        if (rules.AllowNoTrump) options = options.Append(null); // "бой"
+        foreach (var suit in options)
         {
             list.Add(LegalAction.ChooseAction(suit, take: true));
             list.Add(LegalAction.ChooseAction(suit, take: false));
@@ -99,16 +101,19 @@ public static class BeloteGame
     private static List<LegalAction> PlayingActions(MatchState state, int seat)
     {
         var h = state.Hand;
-        var trump = h.Trump!.Value;
+        var trump = h.Trump;
         var list = new List<LegalAction>();
 
         if (h.Tricks.Length == 0)
         {
             var declared = h.Declared[seat].Select(c => c.Id).ToHashSet();
-            list.AddRange(Combinations.Find(h.Hands[seat], state.Rules)
+            list.AddRange(Combinations.Available(h.Hands[seat], h.Declared[seat], state.Rules, h.NoTrump)
                 .Where(c => !declared.Contains(c.Id))
                 .Select(LegalAction.DeclareAction));
         }
+        // "Объявленную надо показать во второй руке": before playing a card of the second trick.
+        if (h.Tricks.Length == 1 && h.Declared[seat].Length > 0 && !h.Shown[seat])
+            list.Add(LegalAction.ShowAction());
 
         foreach (var card in LegalCards(h.Hands[seat], h.CurrentTrick, trump))
         {
@@ -119,17 +124,19 @@ public static class BeloteGame
         return list;
     }
 
-    private static bool CanAnnounceBelote(HandState h, int seat, Card card, Suit trump) =>
-        h.BeloteSeat is null
-        && card.Suit == trump
+    // No Belote in "бой" (there is no trump suit).
+    private static bool CanAnnounceBelote(HandState h, int seat, Card card, Suit? trump) =>
+        trump is { } t
+        && h.BeloteSeat is null
+        && card.Suit == t
         && card.Rank is Rank.King or Rank.Queen
-        && h.Hands[seat].Contains(new Card(card.Rank == Rank.King ? Rank.Queen : Rank.King, trump));
+        && h.Hands[seat].Contains(new Card(card.Rank == Rank.King ? Rank.Queen : Rank.King, t));
 
     /// <summary>
     /// Cards that may be played: follow suit; trump led → beat the winning trump if possible; no suit → trump
-    /// (beating a trump already played if possible); neither → any card.
+    /// (beating a trump already played if possible); neither → any card. In "бой" (<c>trump == null</c>): follow suit, else any.
     /// </summary>
-    public static IReadOnlyList<Card> LegalCards(IReadOnlyList<Card> hand, IReadOnlyList<Card> trick, Suit trump)
+    public static IReadOnlyList<Card> LegalCards(IReadOnlyList<Card> hand, IReadOnlyList<Card> trick, Suit? trump)
     {
         if (trick.Count == 0) return hand;
         var lead = trick[0];
@@ -143,6 +150,7 @@ public static class BeloteGame
             return higher.Count > 0 ? higher : follow;
         }
 
+        if (trump is null) return hand;
         var trumps = hand.Where(c => c.Suit == trump).ToList();
         if (trumps.Count > 0)
         {
@@ -162,16 +170,50 @@ public static class BeloteGame
         var legal = LegalActions(state, seat).FirstOrDefault(a => string.Equals(a.Id, actionId, StringComparison.OrdinalIgnoreCase))
             ?? throw new RuleViolationException($"Illegal action '{actionId}'.");
 
+        if (EventFor(state, seat, legal) is { } ev)
+            state = state with { Hand = state.Hand with { Events = state.Hand.Events.Add(ev) } };
+
         var next = legal.Type switch
         {
             ActionTypes.Take => ApplyTake(state, seat),
             ActionTypes.Pass => ApplyPass(state, seat),
-            ActionTypes.Choose => ApplyChoose(state, seat, Card.ParseSuit(legal.Suit!), legal.TakeUpcard == true),
+            ActionTypes.Choose => StartPlay(state, seat,
+                legal.Suit == LegalAction.NoTrumpCode ? null : Card.ParseSuit(legal.Suit!), legal.TakeUpcard == true),
             ActionTypes.Declare => ApplyDeclare(state, seat, legal.Combination!.Id),
+            ActionTypes.Show => state with { Hand = state.Hand with { Shown = state.Hand.Shown.SetItem(seat, true) } },
             ActionTypes.Play => ApplyPlay(state, seat, Card.Parse(legal.Card!), legal.Belote == true),
             _ => throw new RuleViolationException($"Unknown action type '{legal.Type}'."),
         };
         return next with { Version = state.Version + 1 };
+    }
+
+    /// <summary>What the table hears: bidding words, announcements, Belote / Rebelote. Plain card plays are not events.</summary>
+    private static GameEvent? EventFor(MatchState state, int seat, LegalAction a)
+    {
+        var h = state.Hand;
+        switch (a.Type)
+        {
+            case ActionTypes.Take:
+                return new GameEvent(seat, GameEventTypes.Take, Suit: Card.SuitCode(h.Upcard.Suit), TakeUpcard: true, Card: h.Upcard);
+            case ActionTypes.Pass:
+                return new GameEvent(seat, GameEventTypes.Pass);
+            case ActionTypes.Choose:
+                return new GameEvent(seat, GameEventTypes.Choose, Suit: a.Suit, TakeUpcard: a.TakeUpcard,
+                    Card: a.TakeUpcard == true ? h.Upcard : null);
+            case ActionTypes.Declare:
+                var combo = Combinations.Available(h.Hands[seat], h.Declared[seat], state.Rules, h.NoTrump).First(c => c.Id == a.Combination!.Id);
+                return new GameEvent(seat, GameEventTypes.Declare, Combinations: [combo]);
+            case ActionTypes.Show:
+                return new GameEvent(seat, GameEventTypes.Show, Combinations: h.Declared[seat]);
+            case ActionTypes.Play:
+                var card = Card.Parse(a.Card!);
+                if (a.Belote == true) return new GameEvent(seat, GameEventTypes.Belote, Card: card);
+                if (h.BeloteSeat == seat && card.Suit == h.Trump && card.Rank is Rank.King or Rank.Queen)
+                    return new GameEvent(seat, GameEventTypes.Rebelote, Card: card);
+                return null;
+            default:
+                return null;
+        }
     }
 
     /// <summary>Ends the match: <paramref name="loser"/> loses (timeout, disconnect, resign).</summary>
@@ -195,10 +237,8 @@ public static class BeloteGame
         return state with { Hand = h with { BidTurn = h.Dealer } };
     }
 
-    private static MatchState ApplyChoose(MatchState state, int seat, Suit suit, bool take) =>
-        StartPlay(state, contractor: seat, trump: suit, takeUpcard: take);
-
-    private static MatchState StartPlay(MatchState state, int contractor, Suit trump, bool takeUpcard)
+    /// <summary>Trump decided (<paramref name="trump"/> null = "бой"): deal the extra cards, the elder leads.</summary>
+    private static MatchState StartPlay(MatchState state, int contractor, Suit? trump, bool takeUpcard)
     {
         var h = state.Hand;
         var rules = state.Rules;
@@ -224,6 +264,7 @@ public static class BeloteGame
                 Stock = [.. stock],
                 UpcardTaken = takeUpcard,
                 Trump = trump,
+                NoTrump = trump is null,
                 Contractor = contractor,
                 Leader = h.Elder,
             },
@@ -233,14 +274,14 @@ public static class BeloteGame
     private static MatchState ApplyDeclare(MatchState state, int seat, string comboId)
     {
         var h = state.Hand;
-        var combo = Combinations.Find(h.Hands[seat], state.Rules).First(c => c.Id == comboId);
+        var combo = Combinations.Available(h.Hands[seat], h.Declared[seat], state.Rules, h.NoTrump).First(c => c.Id == comboId);
         return state with { Hand = h with { Declared = h.Declared.SetItem(seat, h.Declared[seat].Add(combo)) } };
     }
 
     private static MatchState ApplyPlay(MatchState state, int seat, Card card, bool belote)
     {
         var h = state.Hand;
-        var trump = h.Trump!.Value;
+        var trump = h.Trump;
         h = h with
         {
             Hands = h.Hands.SetItem(seat, h.Hands[seat].Remove(card)),
@@ -259,12 +300,14 @@ public static class BeloteGame
             CurrentTrick = [],
             Leader = winner,
         };
-        if (!h.DeclarationsResolved)
+        // After the second trick: only shown declarations count; the oldest shown one wins.
+        if (!h.DeclarationsResolved && (h.Tricks.Length >= 2 || h.Hands[0].Length == 0))
         {
+            IReadOnlyList<Combination> Counted(int s) => h.Shown[s] ? h.Declared[s] : [];
             h = h with
             {
                 DeclarationsResolved = true,
-                DeclarationWinner = Combinations.Winner([h.Declared[0], h.Declared[1]], firstDeclarer: h.Elder, trump),
+                DeclarationWinner = Combinations.Winner([Counted(0), Counted(1)], firstDeclarer: h.Elder, trump),
             };
         }
         if (h.Hands[0].Length > 0 || h.Hands[1].Length > 0) return state with { Hand = h };
@@ -304,9 +347,17 @@ public static class BeloteGame
         };
     }
 
+    /// <summary>
+    /// Scores a finished hand in result units (<see cref="RuleSet.ScoreUnit"/>; tens by default):
+    /// contractor's cards + combinations + Belote > the opponent's → contractor gets total − opponent's cards + own
+    /// combinations, the opponent keeps own cards + combinations. Otherwise (tie included) the contractor gets 0 and
+    /// the opponent gets the whole total + all counted combinations (only one side's combinations count anyway).
+    /// Belote always stays with its announcer. Capot (the other side took no tricks): <see cref="RuleSet.CapotBonus"/>
+    /// instead of the hand total (or added, <see cref="RuleSet.CapotAddsToTotal"/>).
+    /// </summary>
     public static HandResult ScoreHand(HandState h, RuleSet rules, ImmutableArray<int> scoresBefore)
     {
-        var trump = h.Trump!.Value;
+        var trump = h.Trump;
         var c = h.Contractor!.Value;
         var o = 1 - c;
 
@@ -330,36 +381,54 @@ public static class BeloteGame
         var belote = new int[2];
         if (h.BeloteSeat is { } bs) belote[bs] = rules.BeloteValue;
 
-        // Belote counts in the comparison but always stays with the player who announced it.
-        var contractorWon = cards[c] + combos[c] + belote[c] > cards[o] + combos[o] + belote[o];
-        var score = new int[2];
-        if (contractorWon)
-        {
-            var total = rules.HandTotal ?? cards[0] + cards[1];
-            score[c] = total - cards[o] + combos[c];
-            score[o] = cards[o] + combos[o];
-        }
-        else
-        {
-            score[o] = cards[o] + combos[o] + cards[c] + combos[c];
-            score[c] = 0;
-        }
-        for (var s = 0; s < 2; s++) score[s] += belote[s];
-
-        for (var s = 0; s < 2; s++)
-        {
-            var capot = rules.CapotMeansNoTricks ? tricks[s] == 0 : cards[s] == 0;
-            if (capot) score[1 - s] += rules.CapotBonus;
-        }
-
-        if (rules.ScoreUnit > 1)
-            for (var s = 0; s < 2; s++)
-                score[s] = (int)Math.Round(score[s] / (double)rules.ScoreUnit, MidpointRounding.AwayFromZero);
+        var (score, contractorWon) = ComputeScore(cards, tricks, combos, belote, c, rules);
 
         return new HandResult(
             h.Number, h.Dealer, c, trump, contractorWon,
             [.. cards], [.. combos], [.. belote], [.. tricks], [.. score],
             [scoresBefore[0] + score[0], scoresBefore[1] + score[1]],
             scored, last);
+    }
+
+    /// <summary>
+    /// The scoring formula on totals (full points in, result units out). Shared by <see cref="ScoreHand"/> and bots,
+    /// which evaluate imagined endings of a hand with it.
+    /// </summary>
+    public static (int[] Score, bool ContractorWon) ComputeScore(
+        IReadOnlyList<int> cards, IReadOnlyList<int> tricks, IReadOnlyList<int> combos, IReadOnlyList<int> belote, int c, RuleSet rules)
+    {
+        var o = 1 - c;
+        // Comparison in full points; Belote counts here but always stays with the player who announced it.
+        var contractorWon = cards[c] + combos[c] + belote[c] > cards[o] + combos[o] + belote[o];
+        var total = rules.ToUnits(rules.HandTotal ?? cards[0] + cards[1]);
+        var unitCombos = combos.Select(rules.ToUnits).ToArray();
+        // Card part of each side's score, then combinations and Belote on top.
+        var cardPart = new int[2];
+        var comboPart = new int[2];
+        if (contractorWon)
+        {
+            var oppCards = rules.ToUnits(cards[o]);
+            cardPart[c] = total - oppCards;
+            cardPart[o] = oppCards;
+            comboPart[c] = unitCombos[c];
+            comboPart[o] = unitCombos[o];
+        }
+        else
+        {
+            cardPart[o] = total;
+            comboPart[o] = unitCombos[o] + unitCombos[c];
+        }
+
+        // Capot: the side that took every trick gets CapotBonus instead of the hand total (or on top of it).
+        for (var s = 0; s < 2; s++)
+        {
+            var capot = rules.CapotMeansNoTricks ? tricks[s] == 0 : cards[s] == 0;
+            if (capot)
+                cardPart[1 - s] = rules.CapotAddsToTotal ? cardPart[1 - s] + rules.CapotBonus : rules.CapotBonus;
+        }
+
+        var score = new int[2];
+        for (var s = 0; s < 2; s++) score[s] = cardPart[s] + comboPart[s] + rules.ToUnits(belote[s]);
+        return (score, contractorWon);
     }
 }

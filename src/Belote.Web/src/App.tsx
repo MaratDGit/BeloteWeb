@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, loadTicket, saveTicket, type OpenGame, type SeatTicket } from './api'
+import { BOT_LABEL } from './cards'
 import { GameView } from './GameView'
 
 const NAME_KEY = 'belote-name'
@@ -8,7 +9,7 @@ export function App() {
   const [ticket, setTicket] = useState<SeatTicket>()
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [bots, setBots] = useState<string[]>([])
-  const [bot, setBot] = useState('greedy')
+  const [bot, setBot] = useState('expert')
   const [open, setOpen] = useState<OpenGame[]>([])
   const [error, setError] = useState<string>()
 
@@ -63,40 +64,54 @@ export function App() {
 
   const playerName = name.trim() || 'Игрок'
   return (
-    <div className="lobby">
-      <h1>Блот на двоих</h1>
-      <label>
-        Ваше имя <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Игрок" />
-      </label>
-      <div className="row">
-        <button className="primary" onClick={() => run(() => api.create(playerName, 'bot', bot))}>
-          Играть с ботом
-        </button>
-        <select value={bot} onChange={(e) => setBot(e.target.value)}>
-          {(bots.length ? bots : ['greedy']).map((b) => (
-            <option key={b} value={b}>
-              {b === 'greedy' ? 'жадный бот' : b === 'random' ? 'случайный бот' : b}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="row">
-        <button onClick={() => run(() => api.create(playerName, 'open'))}>Создать игру для соперника</button>
-      </div>
-      <h2>Открытые игры</h2>
-      {open.length === 0 && <div className="muted">Нет игр, ожидающих соперника.</div>}
-      {open.map((g) => (
-        <div key={g.gameId} className="row">
-          <span>
-            {g.gameId} — {g.host ?? 'игрок'} (до {g.targetScore})
-          </span>
-          <button onClick={() => run(() => api.join(g.gameId, playerName))}>Присоединиться</button>
+    <div className="lobby-page">
+      <div className="lobby">
+        <div className="logo">
+          <span className="red">♥</span>♠<span className="red">♦</span>♣
         </div>
-      ))}
-      {error && <div className="warn">{error}</div>}
-      <p className="muted">
-        ИИ-агенты подключаются через тот же API: <code>docs/agent-protocol.md</code>.
-      </p>
+        <h1>Блот</h1>
+        <p className="subtitle">карточная игра на двоих · 24 карты · до 51</p>
+
+        <label className="field">
+          <span>Ваше имя</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Игрок" maxLength={40} />
+        </label>
+
+        <div className="card-block">
+          <div className="block-title">Игра с ботом</div>
+          <div className="bot-choice">
+            {(bots.length ? bots : ['expert']).map((b) => (
+              <button key={b} className={`chip ${bot === b ? 'on' : ''}`} onClick={() => setBot(b)}>
+                {BOT_LABEL[b] ?? b}
+              </button>
+            ))}
+          </div>
+          <button className="primary wide" onClick={() => run(() => api.create(playerName, 'bot', bot))}>
+            Играть с ботом
+          </button>
+        </div>
+
+        <div className="card-block">
+          <div className="block-title">Игра с человеком</div>
+          <button className="secondary wide" onClick={() => run(() => api.create(playerName, 'open'))}>
+            Создать игру и пригласить
+          </button>
+          {open.length > 0 && <div className="block-title small">Ждут соперника</div>}
+          {open.map((g) => (
+            <div key={g.gameId} className="open-game">
+              <span>
+                <b>{g.host ?? 'игрок'}</b> <span className="muted">· {g.gameId}</span>
+              </span>
+              <button className="secondary" onClick={() => run(() => api.join(g.gameId, playerName))}>
+                Играть
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {error && <div className="error-toast static">{error}</div>}
+        <p className="muted small">ИИ-агенты подключаются через тот же API — docs/agent-protocol.md</p>
+      </div>
     </div>
   )
 }

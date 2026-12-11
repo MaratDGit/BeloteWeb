@@ -1,7 +1,7 @@
 # Agent protocol
 
 How a program (built-in bot, script, LLM agent) plays a seat. Browsers use exactly the same API — there is no
-"human-only" path. Base URL in dev: `http://localhost:5301` (or `:5173` through the Vite proxy).
+"human-only" path. Base URL in dev: `http://localhost:1859` (or `:5173` through the Vite proxy).
 
 ## Seats and tokens
 
@@ -11,7 +11,7 @@ see the seat's hand or act for it.
 
 | Call | Purpose |
 |---|---|
-| `POST /api/games {name, kind:"agent", opponent:"bot"\|"open", bot?, rules?, seed?}` | Create a game, take seat A. `opponent:"bot"` seats a built-in bot (`GET /api/bots`), `"open"` waits for a second player. |
+| `POST /api/games {name, kind:"agent", opponent:"bot"\|"open", bot?, rules?, seed?}` | Create a game, take seat A. `opponent:"bot"` seats a built-in bot (`GET /api/bots`), `"open"` waits for a second player. `seed` is ignored unless the server sets `Games:AllowClientSeed` (tests only: a known seed reveals every card). |
 | `GET /api/games` | Lobby: games waiting for a second player. |
 | `POST /api/games/{id}/join {name, kind:"agent"}` | Take the free seat. |
 | `GET /api/games/{id}/state[?since=<revision>&waitMs=<=30000]` | Observation of your seat. With `since` + `waitMs` it is a long poll: it returns as soon as anything changes. |
@@ -36,12 +36,15 @@ see the seat's hand or act for it.
     "handNumber": 1, "dealer": 1, "elder": 0,
     "hand": ["9C", "JC", "KC", "KD", "9S", "QS"],
     "opponentCardCount": 6, "stockCount": 11,
-    "upcard": "AS", "trump": null, "contractor": null,
+    "upcard": "AS", "trump": null, "contractor": null,  // trump "NT" = "бой" (no trump)
     "leader": 0, "currentTrick": [], "lastTrick": null,
     "tricksWon": [0, 0], "cardPointsTaken": [0, 0],
-    "declarations": [[], []], "declarationWinner": null, "declarationsResolved": false, "beloteSeat": null,
-    "scores": [0, 0], "targetScore": 501, "history": [ /* one row per finished hand */ ],
+    "declarations": [[], []], "shown": [false, false], "declarationWinner": null, "declarationsResolved": false, "beloteSeat": null,
+    "scores": [0, 0], "targetScore": 51,      // in tens by default "history": [ /* one row per finished hand */ ],
     "winner": null, "endReason": null,
+    "tricks": [ /* completed tricks of this hand: {leader, cards[2], winner, points} */ ],
+    "events": [ /* what was said: {seat, type: take|pass|choose|declare|show|belote|rebelote, suit?, takeUpcard?, combinations?, card?} */ ],
+    "rules": { /* RuleSet of the match: card values, scoring, clocks */ },
     "legalActions": [
       { "id": "take", "type": "take" },
       { "id": "pass", "type": "pass" }
@@ -57,8 +60,9 @@ Card codes: rank `9 10 J Q K A` + suit `C D H S` (`10H`, `JS`). Null fields are 
 | Id | When |
 |---|---|
 | `take`, `pass` | Bidding, first round (with an offered jack the dealer gets only `take`). |
-| `choose:H`, `choose:H+take` | Second round: name another trump, without / with taking the offered card. Only the elder also gets `pass`. |
+| `choose:H`, `choose:H+take`, `choose:NT`, `choose:NT+take` | Second round: name another trump or `NT` = "бой" (no trump), without / with taking the offered card. Only the elder also gets `pass`. |
 | `declare:tierce-H-K`, `declare:fifty-S-A`, `declare:hundred-D-A`, `declare:four-J` | First trick, before playing your card; several allowed. |
+| `show` | Second trick, before playing your card: show your declared combinations. Not shown = they do not count. |
 | `play:QH`, `play:QH+belote` | Play a card; `+belote` announces Belote with the first of K+Q of trump. |
 
 Rule: **only send an id from `legalActions`**. The server re-validates every action with the engine, so an agent can
@@ -76,7 +80,7 @@ while obs.status != "Finished":
     else:                 obs = GET state?since=obs.revision&waitMs=25000
 ```
 
-Working example: `node scripts/random-agent.mjs http://localhost:5301 greedy`.
+Working example: `node scripts/random-agent.mjs http://localhost:1859 greedy`.
 
 ## Planned: MCP server
 

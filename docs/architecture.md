@@ -18,13 +18,14 @@
   `Apply(state, seat, actionId)` → new state or `RuleViolationException`; `Forfeit(state, loser, reason)`.
 - Deal: `Deck.Shuffled(SplitMix64.Derive(matchSeed, handNumber))` — own PRNG, stable across .NET versions.
   The first dealer is derived from the seed too.
-- Phases: `Bidding` (round First: take / pass; round Second: `choose:<suit>[+take]`; offered jack → the dealer must take)
+- Phases: `Bidding` (round First: take / pass; round Second: `choose:<suit|NT>[+take]`; offered jack → the dealer must take)
   → `Playing` (declarations during trick 1, Belote with the card, tricks) → scoring → next hand's `Bidding`, or `MatchOver`.
 - Follow rules: `LegalCards` (follow suit; trump led → overtrump if possible; no suit → trump, overtrumping a played trump
   if possible; else any card).
 - Declarations: `Combinations.Find` lists all fours and maximal runs (capped at 5). The player declares with
-  `declare:<id>` before playing in trick 1. After trick 1 `Combinations.Winner` decides whose declarations count (only
-  that seat scores them, all of them); the winner's cards become visible to the opponent ("показать во второй руке").
+  `declare:<id>` before playing in trick 1, shows them with `show` in trick 2 (cards become visible to the opponent).
+  After trick 2 `Combinations.Winner` over the SHOWN declarations decides whose count (that seat scores all of them).
+- "Бой" (no trump): `HandState.NoTrump`, `Trump == null`; engine functions take `Suit? trump` where null = no trump.
 - Scoring: `BeloteGame.ScoreHand` — see AGENTS.md → "Rules as implemented".
 - `PlayerView.For(state, seat)` is the only way information leaves the engine: own hand, counts of hidden cards,
   public table, own declared cards, the opponent's declarations by kind only until resolved, legal actions.

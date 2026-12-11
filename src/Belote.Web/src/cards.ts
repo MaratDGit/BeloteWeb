@@ -1,8 +1,9 @@
-import type { CombinationInfo, LegalAction } from './api'
+import type { CombinationInfo, EventView, LegalAction } from './api'
 
-export const SUIT_SYMBOL: Record<string, string> = { C: '♣', D: '♦', H: '♥', S: '♠' }
-export const SUIT_NAME: Record<string, string> = { C: 'трефы', D: 'бубны', H: 'черви', S: 'пики' }
-const RANK_LABEL: Record<string, string> = { '9': '9', '10': '10', J: 'В', Q: 'Д', K: 'К', A: 'Т' }
+export const SUIT_SYMBOL: Record<string, string> = { C: '♣', D: '♦', H: '♥', S: '♠', NT: 'Бой' }
+export const SUIT_NAME: Record<string, string> = { C: 'трефы', D: 'бубны', H: 'черви', S: 'пики', NT: 'без козыря' }
+export const RANK_LABEL: Record<string, string> = { '9': '9', '10': '10', J: 'В', Q: 'Д', K: 'К', A: 'Т' }
+const RANK_PLURAL: Record<string, string> = { '9': 'девятки', '10': 'десятки', J: 'валета', Q: 'дамы', K: 'короля', A: 'туза' }
 
 export function parseCard(code: string) {
   return { rank: code.slice(0, -1), suit: code.slice(-1) }
@@ -13,22 +14,30 @@ export function cardLabel(code: string) {
   return `${RANK_LABEL[rank] ?? rank}${SUIT_SYMBOL[suit] ?? suit}`
 }
 
-export function isRed(code: string) {
-  const suit = code.slice(-1)
+export function isRedSuit(suit?: string) {
   return suit === 'H' || suit === 'D'
 }
 
-export function combinationLabel(c: CombinationInfo) {
+export function isRed(code: string) {
+  return isRedSuit(code.slice(-1))
+}
+
+export function combinationName(c: CombinationInfo) {
   switch (c.kind) {
     case 'FourOfAKind':
-      return `4 карты (${RANK_LABEL[c.highRank] ?? c.highRank}) — ${c.value}`
+      return `4 ${RANK_PLURAL[c.highRank] ?? c.highRank}`
     case 'Hundred':
-      return `«100» ${c.suit ? SUIT_SYMBOL[c.suit] : ''} до ${RANK_LABEL[c.highRank]} — ${c.value}`
+      return 'Сто'
     case 'Fifty':
-      return `«50» ${c.suit ? SUIT_SYMBOL[c.suit] : ''} до ${RANK_LABEL[c.highRank]} — ${c.value}`
+      return 'Пятьдесят'
     default:
-      return `Терц ${c.suit ? SUIT_SYMBOL[c.suit] : ''} до ${RANK_LABEL[c.highRank]} — ${c.value}`
+      return 'Терц'
   }
+}
+
+export function combinationLabel(c: CombinationInfo) {
+  if (c.kind === 'FourOfAKind') return `${combinationName(c)} — ${c.value}`
+  return `${combinationName(c)} ${c.suit ? SUIT_SYMBOL[c.suit] : ''} до ${RANK_LABEL[c.highRank]} — ${c.value}`
 }
 
 export function actionLabel(a: LegalAction) {
@@ -38,11 +47,35 @@ export function actionLabel(a: LegalAction) {
     case 'pass':
       return 'Пас'
     case 'choose':
-      return `Козырь ${SUIT_SYMBOL[a.suit!]} ${a.takeUpcard ? '+ беру карту' : 'без карты'}`
+      return `${a.suit === 'NT' ? 'Бой' : SUIT_SYMBOL[a.suit!]}${a.takeUpcard ? ' + карта' : ''}`
+    case 'show':
+      return 'Показать комбинации'
     case 'declare':
       return `Объявить: ${combinationLabel(a.combination!)}`
     case 'play':
       return `${cardLabel(a.card!)}${a.belote ? ' + Блот' : ''}`
+  }
+}
+
+/** What a player "says" — the text of the speech bubble above their seat. */
+export function eventText(e: EventView): string {
+  switch (e.type) {
+    case 'take':
+      return `Беру${e.card ? ` ${cardLabel(e.card)}` : ''}!`
+    case 'pass':
+      return 'Пас'
+    case 'choose':
+      return e.suit === 'NT'
+        ? `Бой!${e.takeUpcard ? ' Беру карту' : ''}`
+        : `Козырь ${SUIT_SYMBOL[e.suit!]}${e.takeUpcard ? ', беру карту' : ''}`
+    case 'declare':
+      return (e.combinations ?? []).map((c) => (c.kind === 'FourOfAKind' ? combinationName(c) : `${combinationName(c)} до ${RANK_LABEL[c.highRank]}`)).join(', ') + '!'
+    case 'show':
+      return 'Показываю:'
+    case 'belote':
+      return 'Блот!'
+    case 'rebelote':
+      return 'Реблот!'
   }
 }
 
@@ -51,4 +84,10 @@ export const END_REASON: Record<string, string> = {
   timeout: 'вышло время',
   disconnect: 'игрок не вернулся',
   resign: 'игрок сдался',
+}
+
+export const BOT_LABEL: Record<string, string> = {
+  expert: 'Сильный бот',
+  greedy: 'Простой бот',
+  random: 'Случайный бот',
 }

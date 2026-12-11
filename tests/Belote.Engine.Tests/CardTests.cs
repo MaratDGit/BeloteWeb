@@ -32,6 +32,8 @@ public class CardTests
     {
         foreach (var trump in Deck.Suits)
             Assert.Equal(152, Deck.Standard24.Sum(c => CardValues.Points(c, trump, RuleSet.Default)));
+        // "Бой": ace 19, the total stays 152.
+        Assert.Equal(152, Deck.Standard24.Sum(c => CardValues.Points(c, null, RuleSet.Default)));
     }
 
     [Fact]
@@ -55,10 +57,18 @@ public class CardTests
     }
 
     [Fact]
-    public void Non_trump_ace_value_is_configurable()
+    public void Ace_is_11_with_a_trump_suit_and_19_in_no_trump()
     {
-        var rules = RuleSet.Default with { NonTrumpAceValue = 19 };
-        Assert.Equal(19, CardValues.Points(C("AS"), Suit.Hearts, rules));
-        Assert.Equal(11, CardValues.Points(C("AH"), Suit.Hearts, rules));
+        Assert.Equal(11, CardValues.Points(C("AS"), Suit.Hearts, RuleSet.Default));
+        Assert.Equal(11, CardValues.Points(C("AH"), Suit.Hearts, RuleSet.Default));
+        Assert.Equal(19, CardValues.Points(C("AS"), null, RuleSet.Default));
+        Assert.Equal(2, CardValues.Points(C("JS"), null, RuleSet.Default));
+    }
+
+    [Fact]
+    public void No_trump_trick_is_won_by_the_highest_card_of_the_led_suit()
+    {
+        Assert.Equal(0, CardValues.TrickWinner(Cs("9S JH"), null));
+        Assert.Equal(1, CardValues.TrickWinner(Cs("10S AS"), null));
     }
 }

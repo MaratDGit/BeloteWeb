@@ -2,11 +2,11 @@
 // choosing a random legal action. Proves that an outside program can play from observations only.
 //
 //   node scripts/random-agent.mjs [baseUrl] [bot]
-//   node scripts/random-agent.mjs http://localhost:5301 greedy
+//   node scripts/random-agent.mjs http://localhost:1859 greedy
 //
 // Protocol: docs/agent-protocol.md. No dependencies (Node 18+ fetch).
 
-const base = process.argv[2] ?? 'http://localhost:5301'
+const base = process.argv[2] ?? 'http://localhost:1859'
 const bot = process.argv[3] ?? 'greedy'
 
 async function call(method, path, token, body) {

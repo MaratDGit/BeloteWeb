@@ -12,7 +12,7 @@ export interface CombinationInfo {
 
 export interface LegalAction {
   id: string
-  type: 'take' | 'pass' | 'choose' | 'declare' | 'play'
+  type: 'take' | 'pass' | 'choose' | 'declare' | 'show' | 'play'
   card?: string
   suit?: string
   takeUpcard?: boolean
@@ -25,6 +25,15 @@ export interface TrickView {
   cards: string[]
   winner: number
   points: number
+}
+
+export interface EventView {
+  seat: number
+  type: 'take' | 'pass' | 'choose' | 'declare' | 'show' | 'belote' | 'rebelote'
+  suit?: string
+  takeUpcard?: boolean
+  combinations?: CombinationInfo[]
+  card?: string
 }
 
 export interface HandResultView {
@@ -40,6 +49,7 @@ export interface HandResultView {
   handScore: number[]
   totalAfter: number[]
   scoredCombinations: CombinationInfo[]
+  lastTrick?: TrickView
 }
 
 export interface PlayerView {
@@ -57,6 +67,7 @@ export interface PlayerView {
   stockCount: number
   upcard?: string
   upcardTaken: boolean
+  /** Suit code, 'NT' = «бой» (no trump). */
   trump?: string
   contractor?: number
   leader: number
@@ -65,6 +76,7 @@ export interface PlayerView {
   tricksWon: number[]
   cardPointsTaken: number[]
   declarations: CombinationInfo[][]
+  shown: boolean[]
   declarationWinner?: number
   declarationsResolved: boolean
   beloteSeat?: number
@@ -73,6 +85,8 @@ export interface PlayerView {
   history: HandResultView[]
   winner?: number
   endReason?: string
+  tricks: TrickView[]
+  events: EventView[]
   legalActions: LegalAction[]
 }
 
