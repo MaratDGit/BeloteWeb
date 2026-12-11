@@ -48,3 +48,11 @@
 ya zametil chto v igre ne uchityvaetca kombinacii esli karty peresekayutca, esli naprimer est 2 kombinacii u kotoryx est ta je karta to budet uchityvatca tolko 1 kombinaciya, naprimer est 4 karol i tezt v d k, to ili 4 karol doljen uchityvatca ili terz eto reshaet polzovatel.
 
 Реализовано: карта входит только в одну объявленную комбинацию; что объявить, игрок выбирает первым объявлением, пересекающиеся варианты после этого не предлагаются.
+
+## Замечание пользователя о показе комбинаций (2026-12-11, дословно)
+
+ya zametil v igre vot chto esli u dvux igrokov est kombinaciya, naprimer 1 igrok skazal terz, a vtaroy toje skazal terz to doljen pokazyvat tot v vtarom xode u kovo bolshoe combinaciya, esli igrok u kotorovo bolshe combinaciya pokazyvaet to drugoy igrom ne doljno pokazyvat, esli igrok u kotorovo bolshe ne pokazyvat do xoda vtarovo karty to drugoy uje mojet pokazyvat.
+
+Уточнения пользователя: если младший ходит во второй взятке первым (старший ещё не решил), он показывает в третьей взятке перед своей картой; при равных комбинациях старше козырная, если никто не в козыре — того, у кого ход.
+
+Реализовано (`BeloteGame.ShowTrick`): старший (или единственный) объявивший показывает во второй взятке перед своей картой. Если он показал — младший показывать не может. Если не показал до своей карты второй взятки — младший может: сразу во второй взятке, если отвечает старшему, иначе в третьей перед своей картой. Итог по комбинациям подводится, когда показать уже никто не может.

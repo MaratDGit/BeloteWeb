@@ -127,12 +127,15 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
 5. Bidding: every option (take / choose suit or "бой", with / without the card) is played out over `bidSamples` (120)
    sampled deals the same way; passing is valued by what follows it (`ModelPass`: the opponent takes / chooses with
    a sigmoid model of its trump strength, or I choose later in round 2), plus `BidMargin`. `ModelPass = false` = the
-   old "pass is worth 0" (not yet measured in the arena).
+   old "pass is worth 0". Arena (hands, 1000 pairs): **+0.58 ± 0.36** units per hand over the old model (takes 57 % of
+   contracts vs 43 %, makes them as often). Accepted.
 6. Match awareness (`MatchAware`, default on): a hand result is worth the chance to win the match after it
    (`MatchOdds.WinChance(myScore, oppScore, iDealNext, target)`, exact DP over all scores below the target with a hand
    outcome distribution measured between expert bots), times `MatchOdds.UnitsPerChance` (~84 for 51) so margins keep
    their unit scale. Used in play (`Utility`) and bidding (`ContractValue`). Arena: `expert:match=0` = old behaviour.
-   **Not yet confirmed by the arena** (open task 1).
+   Arena (GitHub, match mode, `play=100,bid=40`, 2 × 400 pairs, seeds 1 and 10001): match wins 52.3 % ± 2.1 and
+   51.6 % ± 2.0, together **≈ 52.0 % ± 1.5** (Elo ≈ +14), units per hand unchanged (−0.08 ± 0.18) — it trades a
+   little hand score for match wins near the target. Accepted.
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
 always announces Belote. Inference over overlapping combinations takes the closest of all ways to declare
 (`Combinations.Choices`).
@@ -143,7 +146,7 @@ solver against plain minimax over the engine's `LegalCards`. The server runs eac
 and the bot locks itself (the solver is not thread-safe).
 
 Ideas for later: information-set search instead of independent deals (the "strategy fusion" weakness of sampling), an
-opponent model learned from human games, soft inference from the opponent's card play (see open task 3).
+opponent model learned from human games, soft inference from the opponent's card play tuned on human games (see open task 1).
 
 ## Public events
 
@@ -170,10 +173,13 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
 - A card counts in one declared combination only (`Combinations.Available`): after four kings are declared the tierce
   J-Q-K is no longer offered (10-J-Q may be, from a longer run); the player chooses by declaring first. Bots pick the most
   valuable complete set (`Combinations.Best`; four kings + tierce 120 > hundred 100).
-- Declarations only during trick 1 before playing your card (`declare:<id>`, the opponent sees only the kind). In trick 2
-  each declarer may **show** them (`show`) before playing; not shown = does not count. After trick 2 the oldest SHOWN
-  combination wins (four > runs; longer; higher card; trump run; full tie → the elder) and its owner scores **all** their
-  declared combinations, the other none. So if the stronger declarer does not show, the other one's shown combinations count.
+- Declarations only during trick 1 before playing your card (`declare:<id>`, the opponent sees only the kind). Showing
+  (`show`, `BeloteGame.ShowTrick`): the only declarer, or the **senior** of two (stronger best combination: four > runs;
+  longer; higher card; trump run; full tie → the elder), may show in trick 2 before its card. If the senior shows, the
+  junior may not show at all. If the senior plays its trick-2 card without showing, the junior may show — right away if it
+  answers the senior in trick 2, else in trick 3 before its card. Not shown = does not count. Once nobody may show any
+  more (after trick 2, or trick 3 in that case) the shown combinations are compared and the winner scores **all** its
+  declared combinations, the other none. Bots always show when offered (it is offered only when it counts).
 - Belote (K+Q of trump): announced with the first of the two cards (`play:KH+belote`), +20, counts in the comparison and
   always stays with the announcer.
 - **Scores in tens** (`ScoreUnit = 10`, target 51; 101 is a setting). Comparison in full points: contractor's cards +
@@ -195,16 +201,11 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
 
 ## Open tasks
 
-1. **Arena check of `MatchAware`** (done in code, not measured yet: the dev machine overheats under long CPU load — run
-   it on GitHub — Actions → Arena with the default inputs — or another machine; ~30–60 min at 4 threads):
-   `dotnet run -c Release --project tools/Belote.Arena -- "expert:play=100,bid=40" "expert:play=100,bid=40,match=0" --mode match --pairs 400 --threads 4 --save match-aware.arena.jsonl`
-   Keep it if A's match win share is above 50% beyond the 95% interval; otherwise set `MatchAware = false` by default
-   (or regenerate `MatchOdds.HandOutcomes` from full-strength bots and retry). Then update the strength numbers here.
-2. **Arena check of `ModelPass`** (pass valued by what follows it), same way, hands mode:
-   `dotnet run -c Release --project tools/Belote.Arena -- "expert:play=100,bid=40" "expert:play=100,bid=40,pass=0" --pairs 500 --threads 4 --save model-pass.arena.jsonl`
-3. Next bot improvements, in order (each accepted only on an arena gain): (a) soft inference from the opponent's card
-   play — weight sampled deals by how sensible its past plays are in them (e.g. discarded a 10 rather than a K → probably
-   no K); (b) exact enumeration of all deals instead of sampling when few unseen cards remain; (c) information-set
+1. Next bot improvements, in order (each accepted only on an arena gain): (a) soft inference from the opponent's card
+   play — done as `PlayInference` (off; arena `infer=1`, `temp=X`): deals weighted by "throws its cheapest losing card".
+   Arena vs. expert (hands, 3000 pairs): **−0.07 ± 0.17** — no gain, so it stays off. The expert itself does not throw the
+   cheapest card (it discards by exact search), so the model does not fit it; retry against human games later (with a
+   `temp` fitted to how people discard); (b) exact enumeration of all deals instead of sampling when few unseen cards remain; (c) information-set
    search in the last 3–4 tricks against strategy fusion; (d) tune `BidMargin` / the opponent bidding thresholds;
    (e) decide declaring / showing by expected value (points vs. information given away).
 

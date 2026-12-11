@@ -111,8 +111,7 @@ public static class BeloteGame
                 .Where(c => !declared.Contains(c.Id))
                 .Select(LegalAction.DeclareAction));
         }
-        // "Объявленную надо показать во второй руке": before playing a card of the second trick.
-        if (h.Tricks.Length == 1 && h.Declared[seat].Length > 0 && !h.Shown[seat])
+        if (CanShowNow(h, seat))
             list.Add(LegalAction.ShowAction());
 
         foreach (var card in LegalCards(h.Hands[seat], h.CurrentTrick, trump))
@@ -300,8 +299,9 @@ public static class BeloteGame
             CurrentTrick = [],
             Leader = winner,
         };
-        // After the second trick: only shown declarations count; the oldest shown one wins.
-        if (!h.DeclarationsResolved && (h.Tricks.Length >= 2 || h.Hands[0].Length == 0))
+        // Once nobody may show any more (after the second trick, or the third when the junior shows there): only shown
+        // declarations count; the oldest shown one wins.
+        if (!h.DeclarationsResolved && ((h.Tricks.Length >= 2 && !MayStillShow(h, 0) && !MayStillShow(h, 1)) || h.Hands[0].Length == 0))
         {
             IReadOnlyList<Combination> Counted(int s) => h.Shown[s] ? h.Declared[s] : [];
             h = h with
@@ -313,6 +313,43 @@ public static class BeloteGame
         if (h.Hands[0].Length > 0 || h.Hands[1].Length > 0) return state with { Hand = h };
         return FinishHand(state with { Hand = h });
     }
+
+    // ------------------------------------------------------------------ showing declarations
+
+    /// <summary>
+    /// The trick (0-based) before whose card <paramref name="seat"/> may show its declarations, or null if it may not
+    /// (nothing declared, already shown, or no longer allowed). "Объявленную надо показать во второй руке":
+    /// <list type="bullet">
+    /// <item>alone, or the senior of two declarers (stronger best combination; equal → the trump run; else the player on
+    /// move, <see cref="Combinations.Winner"/>): in the second trick (index 1), before playing its card;</item>
+    /// <item>the junior: only if the senior did not show before playing its second-trick card — then right away in the
+    /// second trick if it answers the senior there, else in the third trick (index 2) before its card. Once the senior
+    /// has shown, the junior may not show at all.</item>
+    /// </list>
+    /// </summary>
+    public static int? ShowTrick(HandState h, int seat)
+    {
+        if (h.Declared[seat].Length == 0 || h.Shown[seat]) return null;
+        var other = 1 - seat;
+        if (h.Declared[other].Length == 0) return 1;
+        var senior = Combinations.Winner([h.Declared[0], h.Declared[1]], h.Elder, h.Trump);
+        if (senior != other) return 1;
+        if (h.Shown[other]) return null;
+        // Who leads the second trick: known once the first one is over (the winner of the first trick).
+        int? secondLeader = h.Tricks.Length >= 2 ? h.Tricks[1].Leader : h.Tricks.Length == 1 ? h.Leader : null;
+        return secondLeader == other || secondLeader is null ? 1 : 2;
+    }
+
+    /// <summary>Whether <paramref name="seat"/> may show now: its show trick is the current one and it has not played in it.</summary>
+    public static bool CanShowNow(HandState h, int seat) =>
+        ShowTrick(h, seat) is { } t && t == h.Tricks.Length && !PlayedInCurrentTrick(h, seat);
+
+    /// <summary>Whether <paramref name="seat"/> may still show, now or in a later trick.</summary>
+    private static bool MayStillShow(HandState h, int seat) =>
+        ShowTrick(h, seat) is { } t && (t > h.Tricks.Length || (t == h.Tricks.Length && !PlayedInCurrentTrick(h, seat)));
+
+    private static bool PlayedInCurrentTrick(HandState h, int seat) =>
+        h.CurrentTrick.Length > (seat == h.Leader ? 0 : 1);
 
     // ------------------------------------------------------------------ scoring
 

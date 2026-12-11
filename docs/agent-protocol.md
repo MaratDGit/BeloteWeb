@@ -62,7 +62,7 @@ Card codes: rank `9 10 J Q K A` + suit `C D H S` (`10H`, `JS`). Null fields are 
 | `take`, `pass` | Bidding, first round (with an offered jack the dealer gets only `take`). |
 | `choose:H`, `choose:H+take`, `choose:NT`, `choose:NT+take` | Second round: name another trump or `NT` = "бой" (no trump), without / with taking the offered card. Only the elder also gets `pass`. |
 | `declare:tierce-H-K`, `declare:fifty-S-A`, `declare:hundred-D-A`, `declare:four-J` | First trick, before playing your card; several allowed. |
-| `show` | Second trick, before playing your card: show your declared combinations. Not shown = they do not count. |
+| `show` | Show your declared combinations before playing your card. Offered to the only / senior declarer in the second trick; to the junior only if the senior did not show before its second-trick card — in the second trick when answering the senior, else in the third. Not shown = they do not count. |
 | `play:QH`, `play:QH+belote` | Play a card; `+belote` announces Belote with the first of K+Q of trump. |
 
 Rule: **only send an id from `legalActions`**. The server re-validates every action with the engine, so an agent can

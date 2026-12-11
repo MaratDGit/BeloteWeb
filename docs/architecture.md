@@ -23,8 +23,9 @@
 - Follow rules: `LegalCards` (follow suit; trump led → overtrump if possible; no suit → trump, overtrumping a played trump
   if possible; else any card).
 - Declarations: `Combinations.Find` lists all fours and maximal runs (capped at 5). The player declares with
-  `declare:<id>` before playing in trick 1, shows them with `show` in trick 2 (cards become visible to the opponent).
-  After trick 2 `Combinations.Winner` over the SHOWN declarations decides whose count (that seat scores all of them).
+  `declare:<id>` before playing in trick 1, shows them with `show` (cards become visible to the opponent): the senior
+  declarer in trick 2; the junior only if the senior did not show (trick 2 or 3, `BeloteGame.ShowTrick`). When nobody
+  may show any more, `Combinations.Winner` over the SHOWN declarations decides whose count (that seat scores all of them).
 - "Бой" (no trump): `HandState.NoTrump`, `Trump == null`; engine functions take `Suit? trump` where null = no trump.
 - Scoring: `BeloteGame.ScoreHand` — see AGENTS.md → "Rules as implemented".
 - `PlayerView.For(state, seat)` is the only way information leaves the engine: own hand, counts of hidden cards,

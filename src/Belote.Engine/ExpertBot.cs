@@ -80,7 +80,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         // Declaring only adds points (the opponent learns the cards, which it would see when shown anyway).
         if (Bots.BestDeclareAction(view) is { } declare) return declare;
 
-        if (actions.Any(a => a.Type == ActionTypes.Show) && ShouldShow(view))
+        // "show" is offered only when it counts: to the only / senior declarer, or to the junior after the senior did
+        // not show (BeloteGame.ShowTrick). Showing then always scores, so always show.
+        if (actions.Any(a => a.Type == ActionTypes.Show))
             return ActionTypes.Show;
 
         return view.Phase == nameof(MatchPhase.Bidding) ? Bid(view) : Play(view);
@@ -103,20 +105,6 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         kind == CombinationKind.FourOfAKind
             ? Deck.Suits.Select(s => new Card(high, s)).ToArray()
             : Enumerable.Range((int)high - length + 1, length).Select(r => new Card((Rank)r, suit!.Value)).ToArray();
-
-    private bool ShouldShow(PlayerView v)
-    {
-        var trump = Trump(v);
-        var mine = v.Declarations[v.Seat].Select(FromInfo).ToList();
-        var theirs = v.Declarations[1 - v.Seat].Select(FromInfo).ToList();
-        if (mine.Count == 0) return false;
-        if (theirs.Count == 0) return true;
-        var myBest = mine.Aggregate((a, b) => Combinations.Compare(a, b, trump) >= 0 ? a : b);
-        var theirBest = theirs.Aggregate((a, b) => Combinations.Compare(a, b, trump) >= 0 ? a : b);
-        var cmp = Combinations.Compare(myBest, theirBest, trump);
-        // On a full tie the first declarer (the elder) wins. If mine loses anyway, keep the cards hidden.
-        return cmp > 0 || (cmp == 0 && v.Elder == v.Seat);
-    }
 
     private static int Strength(IEnumerable<Card> hand, Suit? suit) => suit is { } s
         ? hand.Where(c => c.Suit == s).Sum(c => c.Rank switch { Rank.Jack => 4, Rank.Nine => 3, Rank.Ace => 2, _ => 1 })
