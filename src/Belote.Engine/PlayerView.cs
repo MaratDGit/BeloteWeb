@@ -1,0 +1,119 @@
+namespace Belote.Engine;
+
+/// <summary>
+/// What one seat may see — the observation sent to browsers, bots and AI agents. Contains no hidden information:
+/// the opponent's hand and the stock are only counted. Serialized as camelCase JSON (see docs/agent-protocol.md).
+/// </summary>
+public sealed record PlayerView
+{
+    public required int Seat { get; init; }
+    public required int Version { get; init; }
+    public required string Phase { get; init; }
+    public string? BiddingRound { get; init; }
+    public int? ToAct { get; init; }
+    public bool YourTurn { get; init; }
+    public required int HandNumber { get; init; }
+    public required int Dealer { get; init; }
+    public required int Elder { get; init; }
+
+    public required IReadOnlyList<string> Hand { get; init; }
+    public required int OpponentCardCount { get; init; }
+    public required int StockCount { get; init; }
+    /// <summary>The offered card while it is still on the table (bidding, or not taken).</summary>
+    public string? Upcard { get; init; }
+    public bool UpcardTaken { get; init; }
+    public string? Trump { get; init; }
+    public int? Contractor { get; init; }
+
+    public int Leader { get; init; }
+    public required IReadOnlyList<string> CurrentTrick { get; init; }
+    public TrickView? LastTrick { get; init; }
+    public required IReadOnlyList<int> TricksWon { get; init; }
+    /// <summary>Card points taken so far (public: every played card is seen by both).</summary>
+    public required IReadOnlyList<int> CardPointsTaken { get; init; }
+
+    /// <summary>Declarations per seat. The opponent's cards are hidden until the first trick is complete and only the winner's are shown.</summary>
+    public required IReadOnlyList<IReadOnlyList<CombinationInfo>> Declarations { get; init; }
+    public int? DeclarationWinner { get; init; }
+    public bool DeclarationsResolved { get; init; }
+    public int? BeloteSeat { get; init; }
+
+    public required IReadOnlyList<int> Scores { get; init; }
+    public required int TargetScore { get; init; }
+    public required IReadOnlyList<HandResultView> History { get; init; }
+    public int? Winner { get; init; }
+    public string? EndReason { get; init; }
+
+    /// <summary>Actions this seat may take now (empty when it is not its turn). Send back one <c>id</c>.</summary>
+    public required IReadOnlyList<LegalAction> LegalActions { get; init; }
+
+    public static PlayerView For(MatchState state, int seat)
+    {
+        var h = state.Hand;
+        var tricksWon = new int[2];
+        var points = new int[2];
+        foreach (var t in h.Tricks)
+        {
+            tricksWon[t.Winner]++;
+            points[t.Winner] += t.Points;
+        }
+        var last = h.Tricks.Length > 0 ? h.Tricks[^1] : null;
+
+        IReadOnlyList<CombinationInfo> Decl(int s) => h.Declared[s]
+            .Select(c => CombinationInfo.From(c, showCards: s == seat || (h.DeclarationsResolved && h.DeclarationWinner == s)))
+            .ToArray();
+
+        return new PlayerView
+        {
+            Seat = seat,
+            Version = state.Version,
+            Phase = state.Phase.ToString(),
+            BiddingRound = state.Phase == MatchPhase.Bidding ? h.Round.ToString() : null,
+            ToAct = state.ToAct,
+            YourTurn = state.ToAct == seat,
+            HandNumber = h.Number,
+            Dealer = h.Dealer,
+            Elder = h.Elder,
+            Hand = h.Hands[seat].Select(c => c.Code).ToArray(),
+            OpponentCardCount = h.Hands[1 - seat].Length,
+            StockCount = h.Stock.Length,
+            Upcard = h.UpcardTaken ? null : h.Upcard.Code,
+            UpcardTaken = h.UpcardTaken,
+            Trump = h.Trump is { } tr ? Card.SuitCode(tr) : null,
+            Contractor = h.Contractor,
+            Leader = h.Leader,
+            CurrentTrick = h.CurrentTrick.Select(c => c.Code).ToArray(),
+            LastTrick = last is null ? null : TrickView.From(last),
+            TricksWon = tricksWon,
+            CardPointsTaken = points,
+            Declarations = [Decl(0), Decl(1)],
+            DeclarationWinner = h.DeclarationWinner,
+            DeclarationsResolved = h.DeclarationsResolved,
+            BeloteSeat = h.BeloteSeat,
+            Scores = state.Scores,
+            TargetScore = state.Rules.TargetScore,
+            History = state.History.Select(HandResultView.From).ToArray(),
+            Winner = state.Winner,
+            EndReason = state.EndReason,
+            LegalActions = BeloteGame.LegalActions(state, seat),
+        };
+    }
+}
+
+public sealed record TrickView(int Leader, IReadOnlyList<string> Cards, int Winner, int Points)
+{
+    public static TrickView From(Trick t) => new(t.Leader, t.Cards.Select(c => c.Code).ToArray(), t.Winner, t.Points);
+}
+
+public sealed record HandResultView(
+    int Number, int Dealer, int Contractor, string Trump, bool ContractorWon,
+    IReadOnlyList<int> CardPoints, IReadOnlyList<int> CombinationPoints, IReadOnlyList<int> BelotePoints,
+    IReadOnlyList<int> TricksWon, IReadOnlyList<int> HandScore, IReadOnlyList<int> TotalAfter,
+    IReadOnlyList<CombinationInfo> ScoredCombinations, TrickView? LastTrick)
+{
+    public static HandResultView From(HandResult r) => new(
+        r.Number, r.Dealer, r.Contractor, Card.SuitCode(r.Trump), r.ContractorWon,
+        r.CardPoints, r.CombinationPoints, r.BelotePoints, r.TricksWon, r.HandScore, r.TotalAfter,
+        r.ScoredCombinations.Select(c => CombinationInfo.From(c, showCards: true)).ToArray(),
+        r.LastTrick is null ? null : TrickView.From(r.LastTrick));
+}

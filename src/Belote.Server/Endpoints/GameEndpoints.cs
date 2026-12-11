@@ -1,0 +1,202 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Belote.Engine;
+using Belote.Server.Games;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
+
+namespace Belote.Server.Endpoints;
+
+public sealed record CreateGameRequest(string? Name, string? Opponent, string? Bot, string? Kind, RuleSet? Rules, ulong? Seed);
+public sealed record JoinRequest(string? Name, string? Kind);
+public sealed record SeatTicket(string GameId, int Seat, string Token);
+public sealed record ActionRequest(string ActionId, int? ExpectedVersion);
+public sealed record OpenGameDto(string GameId, string? Host, DateTimeOffset CreatedAt, int TargetScore);
+
+/// <summary>
+/// Game API — the same for browsers, built-in bots and external AI agents (docs/agent-protocol.md).
+/// A seat is identified by its token: <c>Authorization: Bearer &lt;token&gt;</c> (or <c>?token=</c> for WebSocket).
+/// </summary>
+public static class GameEndpoints
+{
+    public static void MapGameEndpoints(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api");
+
+        api.MapGet("/health", () => Results.Ok(new { ok = true }));
+        api.MapGet("/bots", () => Bots.Names);
+        api.MapGet("/rules/default", () => RuleSet.Default);
+
+        // Lobby: games waiting for a second player.
+        api.MapGet("/games", (GameManager games) => games.All
+            .Where(g => g.Status == SessionStatus.Waiting)
+            .OrderByDescending(g => g.CreatedAt)
+            .Select(g => new OpenGameDto(g.Id, g.Seats.FirstOrDefault(s => s.Taken)?.Name, g.CreatedAt, g.Rules.TargetScore)));
+
+        // Create a game and take the first seat. opponent: "bot" (default) or "open" (wait for someone to join).
+        api.MapPost("/games", (CreateGameRequest req, GameManager games) =>
+        {
+            RuleSet? rules = req.Rules;
+            try
+            {
+                if (rules is not null) BeloteGame.Validate(rules);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            var opponent = (req.Opponent ?? "bot").ToLowerInvariant();
+            var botName = req.Bot ?? "greedy";
+            if (opponent == "bot" && !Bots.Names.Contains(botName))
+                return Results.BadRequest(new { error = $"Unknown bot '{botName}'." });
+
+            var session = games.Create(rules, req.Seed);
+            var seat = session.Claim(Clean(req.Name) ?? "Игрок", Kind(req.Kind))!;
+            if (opponent == "bot")
+                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, session.State.Seed ^ 0xB07));
+            return Results.Ok(new SeatTicket(session.Id, seat.Index, seat.Token!));
+        });
+
+        api.MapPost("/games/{id}/join", (string id, JoinRequest req, GameManager games) =>
+        {
+            var session = games.Get(id);
+            if (session is null) return Results.NotFound(new { error = "Игра не найдена." });
+            var seat = session.Claim(Clean(req.Name) ?? "Игрок", Kind(req.Kind));
+            return seat is null
+                ? Results.Conflict(new { error = "Мест нет." })
+                : Results.Ok(new SeatTicket(session.Id, seat.Index, seat.Token!));
+        });
+
+        // Observation of the caller's seat. Long poll: ?since=<revision>&waitMs=<= 30000 returns when something changes.
+        api.MapGet("/games/{id}/state", async (string id, int? since, int? waitMs, HttpContext http, GameManager games, CancellationToken ct) =>
+        {
+            if (Resolve(id, http, games) is not var (session, seat)) return Results.Unauthorized();
+            session.Seen(seat);
+            if (since is { } known && waitMs is > 0)
+                await session.WaitForChangeAsync(known, TimeSpan.FromMilliseconds(Math.Min(waitMs.Value, 30_000)), ct);
+            session.Seen(seat);
+            return Results.Ok(session.Observe(seat));
+        });
+
+        api.MapPost("/games/{id}/actions", (string id, ActionRequest req, HttpContext http, GameManager games) =>
+        {
+            if (Resolve(id, http, games) is not var (session, seat)) return Results.Unauthorized();
+            var r = session.Submit(seat, req.ActionId, req.ExpectedVersion);
+            return r.Ok
+                ? Results.Ok(session.Observe(seat))
+                : Results.Json(new { error = r.Error, state = session.Observe(seat) }, statusCode: r.Status);
+        });
+
+        api.MapPost("/games/{id}/resign", (string id, HttpContext http, GameManager games) =>
+        {
+            if (Resolve(id, http, games) is not var (session, seat)) return Results.Unauthorized();
+            session.Resign(seat);
+            return Results.Ok(session.Observe(seat));
+        });
+
+        // WebSocket: the server sends {"type":"state","state":Observation} on every change;
+        // the client sends {"type":"action","actionId":"...","expectedVersion":N} or {"type":"resign"}.
+        api.Map("/games/{id}/ws", async (string id, HttpContext http, GameManager games, IOptions<JsonOptions> json) =>
+        {
+            if (!http.WebSockets.IsWebSocketRequest) return Results.BadRequest(new { error = "WebSocket expected." });
+            if (Resolve(id, http, games) is not var (session, seat)) return Results.Unauthorized();
+            using var ws = await http.WebSockets.AcceptWebSocketAsync();
+            await RunSocket(ws, session, seat, json.Value.SerializerOptions, http.RequestAborted);
+            return Results.Empty;
+        });
+    }
+
+    private static async Task RunSocket(WebSocket ws, GameSession session, Seat seat, JsonSerializerOptions opts, CancellationToken aborted)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(aborted);
+        var sendLock = new SemaphoreSlim(1, 1);
+
+        async Task Send(object message)
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(message, opts);
+            await sendLock.WaitAsync(cts.Token);
+            try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, cts.Token); }
+            finally { sendLock.Release(); }
+        }
+
+        session.Connected(seat);
+        var push = Task.Run(async () =>
+        {
+            var known = -1;
+            while (!cts.IsCancellationRequested && ws.State == WebSocketState.Open)
+            {
+                await session.WaitForChangeAsync(known, TimeSpan.FromSeconds(15), cts.Token);
+                var obs = session.Observe(seat);
+                known = obs.Revision;
+                await Send(new { type = "state", state = obs });
+            }
+        }, cts.Token);
+
+        try
+        {
+            var buffer = new byte[16 * 1024];
+            while (ws.State == WebSocketState.Open)
+            {
+                using var ms = new MemoryStream();
+                WebSocketReceiveResult r;
+                do
+                {
+                    r = await ws.ReceiveAsync(buffer, cts.Token);
+                    if (r.MessageType == WebSocketMessageType.Close) break;
+                    ms.Write(buffer, 0, r.Count);
+                } while (!r.EndOfMessage && ms.Length < 64 * 1024);
+                if (r.MessageType == WebSocketMessageType.Close) break;
+
+                ClientMessage? msg;
+                try { msg = JsonSerializer.Deserialize<ClientMessage>(Encoding.UTF8.GetString(ms.ToArray()), opts); }
+                catch (JsonException) { msg = null; }
+
+                switch (msg?.Type)
+                {
+                    case "action" when msg.ActionId is not null:
+                        var result = session.Submit(seat, msg.ActionId, msg.ExpectedVersion);
+                        if (!result.Ok) await Send(new { type = "error", error = result.Error });
+                        break;
+                    case "resign":
+                        session.Resign(seat);
+                        break;
+                    case "ping":
+                        session.Seen(seat);
+                        break;
+                    default:
+                        await Send(new { type = "error", error = "Unknown message." });
+                        break;
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (WebSocketException) { }
+        finally
+        {
+            cts.Cancel();
+            session.Disconnected(seat);
+            try { await push; } catch { /* closing */ }
+            if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        }
+    }
+
+    private sealed record ClientMessage(string? Type, string? ActionId, int? ExpectedVersion);
+
+    private static (GameSession, Seat)? Resolve(string id, HttpContext http, GameManager games)
+    {
+        var session = games.Get(id);
+        if (session is null) return null;
+        var token = http.Request.Query["token"].FirstOrDefault();
+        var auth = http.Request.Headers.Authorization.FirstOrDefault();
+        if (auth is not null && auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) token = auth[7..].Trim();
+        var seat = session.SeatByToken(token);
+        return seat is null ? null : (session, seat);
+    }
+
+    private static string? Clean(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? null : name.Trim()[..Math.Min(name.Trim().Length, 40)];
+
+    private static string Kind(string? kind) => kind?.ToLowerInvariant() == SeatKinds.Agent ? SeatKinds.Agent : SeatKinds.Human;
+}

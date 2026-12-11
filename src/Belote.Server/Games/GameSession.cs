@@ -1,0 +1,271 @@
+using System.Security.Cryptography;
+using Belote.Engine;
+
+namespace Belote.Server.Games;
+
+public static class SeatKinds
+{
+    /// <summary>A person in the browser (WebSocket).</summary>
+    public const string Human = "human";
+    /// <summary>An external program / AI agent (HTTP or WebSocket, later MCP).</summary>
+    public const string Agent = "agent";
+    /// <summary>A built-in bot driven by the server.</summary>
+    public const string Bot = "bot";
+}
+
+/// <summary>One of the two places at the table. The token is the seat's secret: whoever has it plays this seat.</summary>
+public sealed class Seat
+{
+    public required int Index { get; init; }
+    public string? Name { get; set; }
+    public string? Kind { get; set; }
+    public string? Token { get; set; }
+    public IBot? Bot { get; set; }
+    public bool Taken => Kind is not null;
+    /// <summary>Open WebSocket connections of this seat.</summary>
+    public int Connections { get; set; }
+    public DateTimeOffset LastSeen { get; set; }
+
+    public static string NewToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
+        .Replace('+', '-').Replace('/', '_').TrimEnd('=');
+}
+
+public enum SessionStatus { Waiting, Playing, Finished }
+
+/// <summary>
+/// A server-authoritative match: the only place where <see cref="MatchState"/> lives. Clients never get the state,
+/// only <see cref="PlayerView"/>s of their own seat, and send action ids that are validated by the engine.
+/// All members are thread-safe (one lock per session).
+/// </summary>
+public sealed class GameSession
+{
+    private readonly object _lock = new();
+    private readonly TimeProvider _time;
+    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public string Id { get; }
+    public DateTimeOffset CreatedAt { get; }
+    public Seat[] Seats { get; } = [new() { Index = 0 }, new() { Index = 1 }];
+    public MatchState State { get; private set; }
+    public TurnClock? Clock { get; private set; }
+    public SessionStatus Status { get; private set; } = SessionStatus.Waiting;
+    /// <summary>Bumped on every change (actions, joins, connection changes, end of match). Used for long polling.</summary>
+    public int Revision { get; private set; }
+    public DateTimeOffset? FinishedAt { get; private set; }
+
+    /// <summary>Raised (outside the lock) after every change; the bot driver listens to it.</summary>
+    public event Action<GameSession>? Changed;
+
+    public GameSession(string id, MatchState state, TimeProvider time)
+    {
+        Id = id;
+        State = state;
+        _time = time;
+        CreatedAt = time.GetUtcNow();
+    }
+
+    public RuleSet Rules => State.Rules;
+
+    public Seat? SeatByToken(string? token) =>
+        string.IsNullOrEmpty(token) ? null : Seats.FirstOrDefault(s => s.Token is not null && CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(s.Token), System.Text.Encoding.UTF8.GetBytes(token)));
+
+    /// <summary>Takes a free seat. Returns null when the table is full.</summary>
+    public Seat? Claim(string name, string kind, IBot? bot = null)
+    {
+        Seat? seat;
+        lock (_lock)
+        {
+            seat = Seats.FirstOrDefault(s => !s.Taken);
+            if (seat is null) return null;
+            seat.Name = name;
+            seat.Kind = kind;
+            seat.Bot = bot;
+            seat.Token = Seat.NewToken();
+            seat.LastSeen = _time.GetUtcNow();
+            if (Seats.All(s => s.Taken))
+            {
+                Status = SessionStatus.Playing;
+                Clock = TurnClock.Start(Rules, State.ToAct, _time.GetUtcNow());
+            }
+            Touch();
+        }
+        RaiseChanged();
+        return seat;
+    }
+
+    public sealed record SubmitResult(bool Ok, string? Error = null, int Status = 200);
+
+    public SubmitResult Submit(Seat seat, string actionId, int? expectedVersion = null)
+    {
+        lock (_lock)
+        {
+            seat.LastSeen = _time.GetUtcNow();
+            if (Status == SessionStatus.Waiting) return new(false, "Ждём второго игрока.", 409);
+            if (Status == SessionStatus.Finished) return new(false, "Партия окончена.", 409);
+            if (expectedVersion is { } v && v != State.Version)
+                return new(false, $"Состояние изменилось (version {State.Version}).", 409);
+            try
+            {
+                var next = BeloteGame.Apply(State, seat.Index, actionId);
+                SetState(next);
+            }
+            catch (RuleViolationException ex)
+            {
+                return new(false, ex.Message, 400);
+            }
+        }
+        RaiseChanged();
+        return new(true);
+    }
+
+    public void Resign(Seat seat) => Forfeit(seat.Index, "resign");
+
+    private void Forfeit(int loser, string reason)
+    {
+        lock (_lock)
+        {
+            if (Status == SessionStatus.Finished) return;
+            SetState(BeloteGame.Forfeit(State, loser, reason));
+        }
+        RaiseChanged();
+    }
+
+    /// <summary>Called by a timer: ends the match on a flag fall or an expired reconnect window.</summary>
+    public void Tick()
+    {
+        int? loser = null;
+        string? reason = null;
+        lock (_lock)
+        {
+            if (Status != SessionStatus.Playing || Clock is null) return;
+            var now = _time.GetUtcNow();
+            if (Clock.IsFlagged(Rules, now))
+            {
+                loser = Clock.Seat;
+                reason = "timeout";
+            }
+            else
+            {
+                var gone = Seats.FirstOrDefault(s => s.Kind != SeatKinds.Bot && s.Connections == 0
+                    && now - s.LastSeen > TimeSpan.FromSeconds(Rules.ReconnectSeconds));
+                if (gone is not null)
+                {
+                    loser = gone.Index;
+                    reason = "disconnect";
+                }
+            }
+        }
+        if (loser is { } l) Forfeit(l, reason!);
+    }
+
+    public void Connected(Seat seat)
+    {
+        lock (_lock)
+        {
+            seat.Connections++;
+            seat.LastSeen = _time.GetUtcNow();
+            Touch();
+        }
+        RaiseChanged();
+    }
+
+    public void Disconnected(Seat seat)
+    {
+        lock (_lock)
+        {
+            seat.Connections = Math.Max(0, seat.Connections - 1);
+            seat.LastSeen = _time.GetUtcNow();
+            Touch();
+        }
+        RaiseChanged();
+    }
+
+    public void Seen(Seat seat)
+    {
+        lock (_lock) seat.LastSeen = _time.GetUtcNow();
+    }
+
+    /// <summary>Waits until <see cref="Revision"/> differs from <paramref name="knownRevision"/> or the timeout passes.</summary>
+    public async Task WaitForChangeAsync(int knownRevision, TimeSpan timeout, CancellationToken ct)
+    {
+        Task wait;
+        lock (_lock)
+        {
+            if (Revision != knownRevision) return;
+            wait = _changed.Task;
+        }
+        try
+        {
+            await wait.WaitAsync(timeout, _time, ct);
+        }
+        catch (TimeoutException)
+        {
+        }
+    }
+
+    /// <summary>The observation for one seat: the engine's <see cref="PlayerView"/> plus table / clock information.</summary>
+    public Observation Observe(Seat seat)
+    {
+        lock (_lock)
+        {
+            var now = _time.GetUtcNow();
+            var view = PlayerView.For(State, seat.Index);
+            if (Status != SessionStatus.Playing)
+                view = view with { LegalActions = [], YourTurn = false };
+            ClockView? clock = null;
+            if (Clock is not null && Status == SessionStatus.Playing)
+            {
+                clock = new ClockView(
+                    Clock.Seat,
+                    (int)Clock.RemainingMove(Rules, now).TotalMilliseconds,
+                    [(int)Clock.RemainingReserve(Rules, 0, now).TotalMilliseconds, (int)Clock.RemainingReserve(Rules, 1, now).TotalMilliseconds],
+                    Rules.MoveSeconds,
+                    now);
+            }
+            return new Observation(
+                Id,
+                Revision,
+                Status.ToString(),
+                Seats.Select(s => new SeatView(s.Index, s.Name, s.Kind, s.Kind == SeatKinds.Bot || s.Connections > 0
+                    || now - s.LastSeen < TimeSpan.FromSeconds(30))).ToArray(),
+                clock,
+                view);
+        }
+    }
+
+    private void SetState(MatchState next)
+    {
+        var prevToAct = State.ToAct;
+        var prevVersion = State.Version;
+        State = next;
+        if (next.Phase == MatchPhase.MatchOver)
+        {
+            Status = SessionStatus.Finished;
+            FinishedAt = _time.GetUtcNow();
+        }
+        else if (Clock is not null && (next.ToAct != prevToAct || next.Version != prevVersion))
+        {
+            Clock = Clock.NextTurn(Rules, next.ToAct, _time.GetUtcNow());
+        }
+        Touch();
+    }
+
+    private void Touch()
+    {
+        Revision++;
+        var old = _changed;
+        _changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        old.TrySetResult();
+    }
+
+    private void RaiseChanged() => Changed?.Invoke(this);
+}
+
+public sealed record SeatView(int Seat, string? Name, string? Kind, bool Online);
+
+/// <summary>Remaining move time and reserves at <see cref="ServerNow"/>; clients count down locally.</summary>
+public sealed record ClockView(int? Seat, int MoveLeftMs, int[] ReserveLeftMs, int MoveSeconds, DateTimeOffset ServerNow);
+
+/// <summary>What a client (browser, bot, AI agent) receives. <see cref="View"/> holds the legal actions.</summary>
+public sealed record Observation(string GameId, int Revision, string Status, SeatView[] Seats, ClockView? Clock, PlayerView View);
