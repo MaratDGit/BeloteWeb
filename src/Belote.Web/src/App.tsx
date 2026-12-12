@@ -1,9 +1,33 @@
 import { useEffect, useState } from 'react'
-import { api, loadTicket, saveTicket, type OpenGame, type SeatTicket } from './api'
-import { BOT_LABEL } from './cards'
+import { api, DEFAULT_SETTINGS, loadTicket, saveTicket, type GameSettings, type OpenGame, type SeatTicket } from './api'
+import { BOT_LABEL, settingsText } from './cards'
 import { GameView } from './GameView'
 
 const NAME_KEY = 'belote-name'
+const SETTINGS_KEY = 'belote-settings'
+
+function loadSettings(): GameSettings {
+  try {
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') }
+  } catch {
+    return DEFAULT_SETTINGS
+  }
+}
+
+type ComboMode = 'none' | 'noFours' | 'all'
+const COMBO_MODES: { mode: ComboMode; label: string }[] = [
+  { mode: 'none', label: 'Без комбинаций' },
+  { mode: 'noFours', label: 'Без 4 карт' },
+  { mode: 'all', label: 'Все комбинации' },
+]
+const comboMode = (s: GameSettings): ComboMode =>
+  !s.combinationsEnabled ? 'none' : s.fourOfAKindEnabled ? 'all' : 'noFours'
+
+/** Limits as on the server (GameEndpoints.CheckSettings). */
+const MOVE_MIN = 20
+const MOVE_MAX = 60
+const RESERVE_MAX = 900
+const clamp = (x: number, lo: number, hi: number) => (Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x))) : lo)
 
 export function App() {
   const [ticket, setTicket] = useState<SeatTicket>()
@@ -12,6 +36,13 @@ export function App() {
   const [bot, setBot] = useState('expert')
   const [open, setOpen] = useState<OpenGame[]>([])
   const [error, setError] = useState<string>()
+  const [settings, setSettings] = useState<GameSettings>(loadSettings)
+
+  function change(patch: Partial<GameSettings>) {
+    const next = { ...settings, ...patch }
+    setSettings(next)
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))
+  }
 
   // ?game=ID: return to my seat (token saved) or join as the second player.
   useEffect(() => {
@@ -63,6 +94,11 @@ export function App() {
     )
 
   const playerName = name.trim() || 'Игрок'
+  const rules: GameSettings = {
+    ...settings,
+    moveSeconds: clamp(settings.moveSeconds, MOVE_MIN, MOVE_MAX),
+    reserveSeconds: clamp(settings.reserveSeconds, 0, RESERVE_MAX),
+  }
   return (
     <div className="lobby-page">
       <div className="lobby">
@@ -70,12 +106,71 @@ export function App() {
           <span className="red">♥</span>♠<span className="red">♦</span>♣
         </div>
         <h1>Блот</h1>
-        <p className="subtitle">карточная игра на двоих · 24 карты · до 51</p>
+        <p className="subtitle">карточная игра на двоих · 24 карты</p>
 
         <label className="field">
           <span>Ваше имя</span>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Игрок" maxLength={40} />
         </label>
+
+        <div className="card-block">
+          <div className="block-title">Настройки новой игры</div>
+          <div className="setting">
+            <span className="muted">Счёт</span>
+            <div className="bot-choice">
+              {[51, 101].map((t) => (
+                <button key={t} className={`chip ${settings.targetScore === t ? 'on' : ''}`} onClick={() => change({ targetScore: t })}>
+                  до {t}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="setting">
+            <span className="muted">Комбинации</span>
+            <div className="bot-choice">
+              {COMBO_MODES.map(({ mode, label }) => (
+                <button
+                  key={mode}
+                  className={`chip ${comboMode(settings) === mode ? 'on' : ''}`}
+                  onClick={() => change({ combinationsEnabled: mode !== 'none', fourOfAKindEnabled: mode === 'all' })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="setting">
+            <span className="muted">Таймер</span>
+            <div className="timer-fields">
+              <label>
+                <input
+                  type="number"
+                  min={MOVE_MIN}
+                  max={MOVE_MAX}
+                  value={settings.moveSeconds}
+                  onChange={(e) => change({ moveSeconds: Number(e.target.value) })}
+                  onBlur={() => change({ moveSeconds: clamp(settings.moveSeconds, MOVE_MIN, MOVE_MAX) })}
+                />
+                <span className="muted small">сек на ход</span>
+              </label>
+              <label>
+                <input
+                  type="number"
+                  min={0}
+                  max={RESERVE_MAX / 60}
+                  value={settings.reserveSeconds / 60}
+                  onChange={(e) => change({ reserveSeconds: Math.round(Number(e.target.value) * 60) })}
+                  onBlur={() => change({ reserveSeconds: clamp(settings.reserveSeconds, 0, RESERVE_MAX) })}
+                />
+                <span className="muted small">мин запаса</span>
+              </label>
+              <button className="ghost small" onClick={() => change({ moveSeconds: DEFAULT_SETTINGS.moveSeconds, reserveSeconds: DEFAULT_SETTINGS.reserveSeconds })}>
+                по умолчанию
+              </button>
+            </div>
+          </div>
+          <div className="muted small">{settingsText(rules)}</div>
+        </div>
 
         <div className="card-block">
           <div className="block-title">Игра с ботом</div>
@@ -86,14 +181,14 @@ export function App() {
               </button>
             ))}
           </div>
-          <button className="primary wide" onClick={() => run(() => api.create(playerName, 'bot', bot))}>
+          <button className="primary wide" onClick={() => run(() => api.create(playerName, 'bot', rules, bot))}>
             Играть с ботом
           </button>
         </div>
 
         <div className="card-block">
           <div className="block-title">Игра с человеком</div>
-          <button className="secondary wide" onClick={() => run(() => api.create(playerName, 'open'))}>
+          <button className="secondary wide" onClick={() => run(() => api.create(playerName, 'open', rules))}>
             Создать игру и пригласить
           </button>
           {open.length > 0 && <div className="block-title small">Ждут соперника</div>}
@@ -101,6 +196,7 @@ export function App() {
             <div key={g.gameId} className="open-game">
               <span>
                 <b>{g.host ?? 'игрок'}</b> <span className="muted">· {g.gameId}</span>
+                <div className="muted small">{settingsText(g)}</div>
               </span>
               <button className="secondary" onClick={() => run(() => api.join(g.gameId, playerName))}>
                 Играть

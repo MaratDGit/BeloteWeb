@@ -28,14 +28,18 @@ public static class Combinations
     /// <summary>
     /// All combinations in a hand: every four-of-a-kind and every maximal run of 3+ cards (capped at 5, top cards kept).
     /// Four-of-a-kind values depend on the game: a trump suit or "бой" (<paramref name="noTrump"/>).
+    /// Respects the game settings: nothing when <see cref="RuleSet.CombinationsEnabled"/> is off, no fours when
+    /// <see cref="RuleSet.FourOfAKindEnabled"/> is off. Every declaration path (legal actions, bots, inference) goes
+    /// through here.
     /// </summary>
     public static IReadOnlyList<Combination> Find(IEnumerable<Card> hand, RuleSet rules, bool noTrump = false)
     {
+        if (!rules.CombinationsEnabled) return [];
         var cards = hand.ToHashSet();
         var result = new List<Combination>();
         var fours = noTrump ? rules.FourOfAKindValuesNoTrump : rules.FourOfAKindValues;
 
-        foreach (var rank in Deck.Ranks)
+        foreach (var rank in rules.FourOfAKindEnabled ? Deck.Ranks : Array.Empty<Rank>())
         {
             if (Deck.Suits.All(s => cards.Contains(new Card(rank, s))) && fours.TryGetValue(rank, out var v))
                 result.Add(new Combination(CombinationKind.FourOfAKind, rank, null,

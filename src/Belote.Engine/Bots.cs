@@ -114,7 +114,7 @@ public sealed class GreedyBot : IBot
         // Prefer the Belote variant of the same card.
         LegalAction Pick(Card c) => plays.FirstOrDefault(a => a.Card == c.Code && a.Belote == true) ?? plays.First(a => a.Card == c.Code);
         var cards = plays.Select(a => Card.Parse(a.Card!)).Distinct().ToList();
-        var rules = RuleSet.Default;
+        var rules = view.Rules;
 
         if (view.CurrentTrick.Count == 0)
         {

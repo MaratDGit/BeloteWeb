@@ -65,10 +65,10 @@ public class ExpertBotTests(ITestOutputHelper output)
         Assert.True(sw.ElapsedMilliseconds < 20_000);
     }
 
-    private static MatchState PlayMatch(ulong seed, IBot bot0, IBot bot1)
+    private static MatchState PlayMatch(ulong seed, IBot bot0, IBot bot1, RuleSet? rules = null)
     {
         IBot[] bots = [bot0, bot1];
-        var m = BeloteGame.NewMatch(seed);
+        var m = BeloteGame.NewMatch(seed, rules);
         while (m.Phase != MatchPhase.MatchOver)
         {
             var seat = m.ToAct!.Value;
@@ -131,6 +131,22 @@ public class ExpertBotTests(ITestOutputHelper output)
         {
             var m = PlayMatch(seed, new ExpertBot(seed, 10, 6), new ExpertBot(seed + 100, 10, 6));
             Assert.Equal(MatchPhase.MatchOver, m.Phase);
+        }
+    }
+
+    [Fact]
+    public void Plays_to_101_without_combinations_and_without_fours()
+    {
+        foreach (var rules in new[]
+        {
+            RuleSet.Default with { TargetScore = 101, CombinationsEnabled = false },
+            RuleSet.Default with { FourOfAKindEnabled = false },
+        })
+        {
+            var m = PlayMatch(3, new ExpertBot(1, 20, 8), new ExpertBot(2, 20, 8), rules);
+            Assert.True(m.Scores.Max() >= rules.TargetScore);
+            Assert.All(m.History, h => Assert.DoesNotContain(h.ScoredCombinations, c => c.Kind == CombinationKind.FourOfAKind));
+            if (!rules.CombinationsEnabled) Assert.All(m.History, h => Assert.Empty(h.ScoredCombinations));
         }
     }
 

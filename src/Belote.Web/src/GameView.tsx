@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EventView, HandResultView, LegalAction, Observation, PlayerView, SeatTicket, TrickView } from './api'
-import { END_REASON, SUIT_NAME, SUIT_SYMBOL, actionLabel, combinationLabel, eventText, isRedSuit } from './cards'
+import { END_REASON, SUIT_NAME, SUIT_SYMBOL, actionLabel, combinationLabel, eventText, isRedSuit, settingsText } from './cards'
 import { PlayingCard } from './PlayingCard'
 
 /** Live game over the seat WebSocket (reconnects automatically; the server keeps the seat for 240 s). */
@@ -215,7 +215,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
       <header className="topbar">
         <div className="brand">♠ Блот</div>
         <div className="match-info">
-          Игра <b>{obs.gameId}</b> · раздача {v.handNumber} · до {v.targetScore}
+          Игра <b>{obs.gameId}</b> · раздача {v.handNumber} · {settingsText(v.rules)}
         </div>
         <span className={`net ${connected ? 'ok' : 'warn'}`}>{connected ? '● онлайн' : '● переподключение…'}</span>
         <button className="ghost" onClick={() => setShowHistory((x) => !x)}>

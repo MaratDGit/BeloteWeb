@@ -12,7 +12,8 @@ public sealed record CreateGameRequest(string? Name, string? Opponent, string? B
 public sealed record JoinRequest(string? Name, string? Kind);
 public sealed record SeatTicket(string GameId, int Seat, string Token);
 public sealed record ActionRequest(string ActionId, int? ExpectedVersion);
-public sealed record OpenGameDto(string GameId, string? Host, DateTimeOffset CreatedAt, int TargetScore);
+public sealed record OpenGameDto(string GameId, string? Host, DateTimeOffset CreatedAt, int TargetScore,
+    bool CombinationsEnabled, bool FourOfAKindEnabled, int MoveSeconds, int ReserveSeconds);
 
 /// <summary>
 /// Game API — the same for browsers, built-in bots and external AI agents (docs/agent-protocol.md).
@@ -32,7 +33,8 @@ public static class GameEndpoints
         api.MapGet("/games", (GameManager games) => games.All
             .Where(g => g.Status == SessionStatus.Waiting)
             .OrderByDescending(g => g.CreatedAt)
-            .Select(g => new OpenGameDto(g.Id, g.Seats.FirstOrDefault(s => s.Taken)?.Name, g.CreatedAt, g.Rules.TargetScore)));
+            .Select(g => new OpenGameDto(g.Id, g.Seats.FirstOrDefault(s => s.Taken)?.Name, g.CreatedAt, g.Rules.TargetScore,
+                g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds)));
 
         // Create a game and take the first seat. opponent: "bot" (default) or "open" (wait for someone to join).
         api.MapPost("/games", (CreateGameRequest req, GameManager games) =>
@@ -46,6 +48,7 @@ public static class GameEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
+            if (rules is not null && CheckSettings(rules) is { } bad) return Results.BadRequest(new { error = bad });
             var opponent = (req.Opponent ?? "bot").ToLowerInvariant();
             var botName = req.Bot ?? "expert";
             if (opponent == "bot" && !Bots.Names.Contains(botName))
@@ -194,6 +197,18 @@ public static class GameEndpoints
         var seat = session.SeatByToken(token);
         return seat is null ? null : (session, seat);
     }
+
+    /// <summary>Game settings chosen at creation (lobby form): limits for the values a player may pick. Russian: shown to the user.</summary>
+    public static string? CheckSettings(RuleSet r)
+    {
+        if (r.ScoreUnit == 10 && r.TargetScore is not (51 or 101)) return "Счёт: игра до 51 или до 101.";
+        if (r.MoveSeconds is < MinMoveSeconds or > MaxMoveSeconds)
+            return $"Время на ход: от {MinMoveSeconds} до {MaxMoveSeconds} секунд.";
+        if (r.ReserveSeconds is < 0 or > MaxReserveSeconds) return $"Запас времени: от 0 до {MaxReserveSeconds} секунд.";
+        return null;
+    }
+
+    public const int MinMoveSeconds = 20, MaxMoveSeconds = 60, MaxReserveSeconds = 900;
 
     private static string? Clean(string? name) =>
         string.IsNullOrWhiteSpace(name) ? null : name.Trim()[..Math.Min(name.Trim().Length, 40)];

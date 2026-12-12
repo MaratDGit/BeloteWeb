@@ -27,6 +27,17 @@ public class CombinationTests
     }
 
     [Fact]
+    public void Settings_turn_off_fours_or_all_combinations()
+    {
+        var hand = Cs("JC JD JH JS 9H 10H");
+        Assert.Equal(["four-J", "tierce-H-J"], Combinations.Find(hand, RuleSet.Default).Select(c => c.Id).Order());
+        var noFours = RuleSet.Default with { FourOfAKindEnabled = false };
+        Assert.Equal("tierce-H-J", Assert.Single(Combinations.Find(hand, noFours)).Id);
+        Assert.Empty(Combinations.Find(hand, RuleSet.Default with { CombinationsEnabled = false }));
+        Assert.Equal([[]], Combinations.Choices(hand, RuleSet.Default with { CombinationsEnabled = false }));
+    }
+
+    [Fact]
     public void Finds_four_of_a_kind_with_configured_value()
     {
         var c = Find("JC JD JH JS 9H").Single(x => x.Kind == CombinationKind.FourOfAKind);

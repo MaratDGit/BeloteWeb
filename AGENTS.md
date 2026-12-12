@@ -190,8 +190,14 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
   Capot (the other side took no tricks): the winner gets **21 instead of 16** (+ combinations, Belote stays);
   `CapotAddsToTotal = true` gives 16 + 21. Sequence tie (equal length and high card, no trump run decides — always in
   "бой") → the one declared earlier, i.e. by the player on move (the elder, who leads the first trick).
-- Match: first to 51 after a hand; equal scores over the target → another hand.
+- Match: first to 51 after a hand (or 101 — a game setting); equal scores over the target → another hand.
 - Clocks: 30 s per move (20–60 allowed), then a 240 s reserve per match; reserve gone → loss. No contact for 240 s → loss.
+- **Game settings** (lobby form → partial `RuleSet` in `POST /api/games`, checked by `GameEndpoints.CheckSettings`,
+  remembered in localStorage): `TargetScore` 51 / 101; combinations: all / without four of a kind
+  (`FourOfAKindEnabled = false`) / none (`CombinationsEnabled = false`, Belote still counts); move seconds 20–60 and
+  reserve 0–900 s (defaults 30 / 240). Combinations are switched off inside `Combinations.Find`, so legal actions,
+  scoring, bots and their inference all follow. Bots read the target from the rules (`MatchOdds` per target); the
+  measured hand-outcome distribution in `MatchOdds` is from games with all combinations (close enough for the others).
 
 ## Open questions (answered for now, may change later — keep them configurable)
 
@@ -205,8 +211,13 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
    play — done as `PlayInference` (off; arena `infer=1`, `temp=X`): deals weighted by "throws its cheapest losing card".
    Arena vs. expert (hands, 3000 pairs): **−0.07 ± 0.17** — no gain, so it stays off. The expert itself does not throw the
    cheapest card (it discards by exact search), so the model does not fit it; retry against human games later (with a
-   `temp` fitted to how people discard); (b) exact enumeration of all deals instead of sampling when few unseen cards remain; (c) information-set
-   search in the last 3–4 tricks against strategy fusion; (d) ~~tune `BidMargin` / the opponent bidding thresholds~~ — done: arena keys `margin`, `take`, `choose`; each of
+   `temp` fitted to how people discard); (b) + (c) done as `InfoSetTricks` (off; arena `infoset=N`, `worlds=N`): `InfoSetSearch` over ALL consistent opponent
+   hands, one card of mine for the worlds I cannot tell apart (tests: equals the solver with one world, strictly below
+   the clairvoyant value in ~10 % of moves). Arena vs. expert (hands, 2000 pairs): infoset=3 **−0.03 ± 0.21**,
+   infoset=4 **−0.08 ± 0.21** — no gain, stays off. Likely reasons: the opponent is modelled as seeing my cards in each
+   world (pessimistic: fewer capots tried, 40 vs 50), and the positions where fusion matters are rare and often lead to
+   the same card. Next try, if any: an opponent that does not see my cards either (it also picks one card per its own
+   information set); (d) ~~tune `BidMargin` / the opponent bidding thresholds~~ — done: arena keys `margin`, `take`, `choose`; each of
    margin 0 / 1, take 4.75 / 5.75, choose 4.5 / 5.5 against the defaults (0.5, 5.25, 5.0), hands, 2000 pairs: all
    between −0.12 and −0.03 ± 0.21 — the defaults sit on a flat optimum, kept;
    (e) decide declaring / showing by expected value (points vs. information given away).

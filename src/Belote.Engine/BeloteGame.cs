@@ -36,6 +36,8 @@ public static class BeloteGame
             rules.ChooserWithoutUpcardExtraCards + rules.OtherExtraCards);
         if (needed > 24) throw new ArgumentException("Not enough cards for this deal.");
         if (rules.ScoreUnit < 1 || rules.TargetScore < 1) throw new ArgumentException("Bad score settings.");
+        if (rules.MoveSeconds < 1 || rules.ReserveSeconds < 0 || rules.ReconnectSeconds < 1)
+            throw new ArgumentException("Bad clock settings.");
     }
 
     /// <summary>Deals a hand: InitialHandSize cards to each (elder first, alternately), then the offered card.</summary>

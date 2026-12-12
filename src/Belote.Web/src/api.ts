@@ -82,6 +82,8 @@ export interface PlayerView {
   beloteSeat?: number
   scores: number[]
   targetScore: number
+  /** The match rules (RuleSet); the UI reads only the game settings from it. */
+  rules: GameSettings
   history: HandResultView[]
   winner?: number
   endReason?: string
@@ -120,11 +122,27 @@ export interface SeatTicket {
   token: string
 }
 
-export interface OpenGame {
+export interface OpenGame extends GameSettings {
   gameId: string
   host?: string
   createdAt: string
+}
+
+/** Settings chosen when a game is created: sent as a partial RuleSet (the rest keeps the server defaults). */
+export interface GameSettings {
   targetScore: number
+  combinationsEnabled: boolean
+  fourOfAKindEnabled: boolean
+  moveSeconds: number
+  reserveSeconds: number
+}
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  targetScore: 51,
+  combinationsEnabled: true,
+  fourOfAKindEnabled: true,
+  moveSeconds: 30,
+  reserveSeconds: 240,
 }
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -141,8 +159,8 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 export const api = {
   bots: () => request<string[]>('GET', '/api/bots'),
   openGames: () => request<OpenGame[]>('GET', '/api/games'),
-  create: (name: string, opponent: 'bot' | 'open', bot?: string) =>
-    request<SeatTicket>('POST', '/api/games', { name, opponent, bot }),
+  create: (name: string, opponent: 'bot' | 'open', rules: GameSettings, bot?: string) =>
+    request<SeatTicket>('POST', '/api/games', { name, opponent, bot, rules }),
   join: (gameId: string, name: string) => request<SeatTicket>('POST', `/api/games/${gameId}/join`, { name }),
 }
 

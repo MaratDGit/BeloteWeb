@@ -76,4 +76,25 @@ public class MatchSimulationTests
         var (m, _) = Play(5, "greedy", "greedy", RuleSet.Default with { ScoreUnit = 10, TargetScore = 51 });
         Assert.True(m.Scores.Max() >= 51);
     }
+
+    [Theory]
+    [InlineData(101, true, true)]
+    [InlineData(51, true, false)]
+    [InlineData(101, false, true)]
+    public void Game_settings_hold_for_whole_matches(int target, bool combinations, bool fours)
+    {
+        var rules = RuleSet.Default with { TargetScore = target, CombinationsEnabled = combinations, FourOfAKindEnabled = fours };
+        for (ulong seed = 1; seed <= 15; seed++)
+        {
+            var (m, log) = Play(seed, "greedy", "random", rules);
+            Assert.True(m.Scores.Max() >= target);
+            if (!combinations) Assert.DoesNotContain(log, id => id.Contains("declare:"));
+            if (!fours) Assert.DoesNotContain(log, id => id.Contains("declare:four-"));
+            foreach (var h in m.History)
+            {
+                if (!combinations) Assert.All(h.CombinationPoints, p => Assert.Equal(0, p));
+                if (!fours) Assert.DoesNotContain(h.ScoredCombinations, c => c.Kind == CombinationKind.FourOfAKind);
+            }
+        }
+    }
 }

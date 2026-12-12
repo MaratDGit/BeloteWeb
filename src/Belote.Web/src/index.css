@@ -203,6 +203,31 @@ button:disabled {
   border-color: var(--gold);
   font-weight: 600;
 }
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.timer-fields {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.timer-fields label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.timer-fields input {
+  width: 64px;
+  font: inherit;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--panel-border);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+}
 .open-game {
   display: flex;
   justify-content: space-between;

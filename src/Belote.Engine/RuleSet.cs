@@ -81,6 +81,15 @@ public sealed record RuleSet
         [Rank.Nine] = 0,
     };
 
+    /// <summary>
+    /// Combinations (runs and four of a kind) are declared and scored. False = no declarations at all (Belote, which is
+    /// announced while playing, still counts). A game setting chosen when the match is created.
+    /// </summary>
+    public bool CombinationsEnabled { get; init; } = true;
+
+    /// <summary>Four of a kind ("4 карты") is a combination. False = only runs (tierce / 50 / 100) are declared.</summary>
+    public bool FourOfAKindEnabled { get; init; } = true;
+
     public int TierceValue { get; init; } = 20;
     public int FiftyValue { get; init; } = 50;
     public int HundredValue { get; init; } = 100;

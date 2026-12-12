@@ -1,4 +1,4 @@
-import type { CombinationInfo, EventView, LegalAction } from './api'
+import type { CombinationInfo, EventView, GameSettings, LegalAction } from './api'
 
 export const SUIT_SYMBOL: Record<string, string> = { C: '♣', D: '♦', H: '♥', S: '♠', NT: 'Бой' }
 export const SUIT_NAME: Record<string, string> = { C: 'трефы', D: 'бубны', H: 'черви', S: 'пики', NT: 'без козыря' }
@@ -90,4 +90,11 @@ export const BOT_LABEL: Record<string, string> = {
   expert: 'Сильный бот',
   greedy: 'Простой бот',
   random: 'Случайный бот',
+}
+
+/** Short Russian description of game settings: «до 51 · все комбинации · 30 с + 4:00». */
+export function settingsText(s: GameSettings): string {
+  const combos = !s.combinationsEnabled ? 'без комбинаций' : s.fourOfAKindEnabled ? 'все комбинации' : 'комбинации без 4 карт'
+  const reserve = `${Math.floor(s.reserveSeconds / 60)}:${String(s.reserveSeconds % 60).padStart(2, '0')}`
+  return `до ${s.targetScore} · ${combos} · ${s.moveSeconds} с + ${reserve}`
 }
