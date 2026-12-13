@@ -196,7 +196,7 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
   combinations + Belote > the opponent's →
   contractor gets `16 − opponent's card tens + own combinations`, the opponent keeps own card tens + combinations;
   otherwise (tie included) the contractor gets **0** and the opponent gets **16 + the counted combinations** (also the
-  contractor's, if those were the ones that counted). Belote always stays (2 in tens). Tens round half up (65 → 7).
+  contractor's, if those were the ones that counted). Belote always stays (2 in tens). Tens round up only from 6: 64 / 65 → 6, 66 → 7.
   Capot (the other side took no tricks): the winner gets **21 instead of 16** (+ combinations, Belote stays);
   `CapotAddsToTotal = true` gives 16 + 21. Sequence tie (equal length and high card, no trump run decides — always in
   "бой") → the one declared earlier, i.e. by the player on move (the elder, who leads the first trick).
@@ -209,11 +209,12 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
   scoring, bots and their inference all follow. Bots read the target from the rules (`MatchOdds` per target); the
   measured hand-outcome distribution in `MatchOdds` is from games with all combinations (close enough for the others).
 
-## Open questions (answered for now, may change later — keep them configurable)
+## Open questions
 
-1. Capot: the user chose "only 21" (21 instead of 16, `CapotBonus = 21`, `CapotAddsToTotal = false`); may be revised.
-2. Rounding of tens: the opponent's card points round half up (65 → 7) and the contractor gets 16 − that, so a hand always
-   totals 16 (+ combinations / Belote). Confirmed by the user; may be revised (`RuleSet.ToUnits`, `ScoreHand`).
+None at the moment (all answered on 2026-12-13, see `docs/rules-ru.md`). Keep the answered ones configurable:
+capot = 21 + combinations (`CapotBonus = 21`, `CapotAddsToTotal = false`); tens round up only from 6 (65 → 6, 66 → 7,
+`RuleSet.ToUnits`), the contractor gets 16 − that, so a hand always totals 16 (+ combinations / Belote). `MatchOdds`
+was measured with the old half-up rounding (65 → 7); the difference is small, re-measure when convenient.
 
 ## Open tasks
 
@@ -233,7 +234,10 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
    (e) decide declaring / showing by expected value (points vs. information given away).
 
 Settled (no longer open): Belote always stays with its announcer, also in a lost hand; "бой" only in the second round;
-a sequence tie goes to the one declared earlier (the player on move).
+a sequence tie goes to the one declared earlier (the player on move); Belote only with the first of K+Q; Belote and a
+run with the same K / Q both count; both over the target → the higher score wins, exactly 51 is enough; the dealer
+forced to choose may name "бой"; concede only on your own move, by either player, the conceder's unannounced Belote
+is lost (the opponent's K+Q gets it), a conceder without tricks gives a capot; "Сдаться" loses the whole match.
 
 ## Conventions
 

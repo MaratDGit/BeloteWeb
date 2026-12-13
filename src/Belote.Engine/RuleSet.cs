@@ -12,7 +12,7 @@ public sealed record RuleSet
     public int TargetScore { get; init; } = 51;
 
     /// <summary>
-    /// 10 = the table is kept in tens: 162 → 16, a tierce 20 → 2 (rounded half up). 1 = full points (then use 501 / 1001).
+    /// 10 = the table is kept in tens: 162 → 16, a tierce 20 → 2 (a half rounds down: 65 → 6, 66 → 7). 1 = full points (then use 501 / 1001).
     /// </summary>
     public int ScoreUnit { get; init; } = 10;
 
@@ -125,7 +125,10 @@ public sealed record RuleSet
     /// <summary>Full-point table (162 per hand, play to 501) — the same rules without the tens.</summary>
     public static RuleSet FullPoints { get; } = new() { ScoreUnit = 1, TargetScore = 501 };
 
-    /// <summary>Converts full points to result units (tens: half up).</summary>
+    /// <summary>
+    /// Converts full points (never negative) to result units, to the nearest unit with an exact half rounded DOWN:
+    /// in tens 64 → 6, 65 → 6, 66 → 7 (user, 2026-12-13: "вверх только при цифре 6 и выше").
+    /// </summary>
     public int ToUnits(int points) =>
-        ScoreUnit <= 1 ? points : (int)Math.Round(points / (double)ScoreUnit, MidpointRounding.AwayFromZero);
+        ScoreUnit <= 1 ? points : (2 * points + ScoreUnit - 1) / (2 * ScoreUnit);
 }

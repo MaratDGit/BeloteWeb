@@ -68,7 +68,30 @@ public class ScoringTests
     [Fact]
     public void Tens_by_default_winner_gets_16_minus_opponent_tens()
     {
-        var h = FinishedHand(0, Suit.Hearts, (0, 50), (1, 30), (0, 40), (1, 25)); // 90 vs 65 → 7 tens for the opponent
+        var h = FinishedHand(0, Suit.Hearts, (0, 50), (1, 30), (0, 40), (1, 25)); // 90 vs 65 → 6 tens for the opponent
+        var r = BeloteGame.ScoreHand(h, RuleSet.Default, Zero);
+        Assert.Equal(new[] { 10, 6 }, r.HandScore.ToArray());
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(4, 0)]
+    [InlineData(5, 0)]
+    [InlineData(6, 1)]
+    [InlineData(64, 6)]
+    [InlineData(65, 6)]
+    [InlineData(66, 7)]
+    [InlineData(20, 2)]
+    [InlineData(162, 16)]
+    [InlineData(155, 15)]
+    [InlineData(156, 16)]
+    public void Tens_round_up_only_from_six(int points, int tens) =>
+        Assert.Equal(tens, RuleSet.Default.ToUnits(points));
+
+    [Fact]
+    public void Tens_opponent_66_rounds_up()
+    {
+        var h = FinishedHand(0, Suit.Hearts, (0, 50), (1, 30), (0, 40), (1, 26)); // 90 vs 66 → 7 tens for the opponent
         var r = BeloteGame.ScoreHand(h, RuleSet.Default, Zero);
         Assert.Equal(new[] { 9, 7 }, r.HandScore.ToArray());
     }
