@@ -30,6 +30,57 @@ public static class Bots
         return declares.FirstOrDefault(a => best.Contains(a.Combination!.Id))?.Id;
     }
 
+    /// <summary>
+    /// "concede" when it is offered and changes nothing but the time: I took the trump, I lose the hand for certain
+    /// (even taking every card left in play cannot beat the opponent: <see cref="ContractCertainlyLost"/>), I already
+    /// have a trick (no capot given away) and I cannot announce Belote any more. A lost contract then scores the same
+    /// (0 for me, the whole hand + counted combinations for the opponent) however the rest is played. Null otherwise.
+    /// </summary>
+    public static string? SafeConcedeAction(PlayerView view)
+    {
+        var concede = view.LegalActions.FirstOrDefault(a => a.Type == ActionTypes.Concede);
+        if (concede is null || view.Contractor != view.Seat || view.TricksWon[view.Seat] == 0) return null;
+        var trump = GreedyBot.ParseTrump(view.Trump);
+        if (trump is { } t && view.BeloteSeat is null)
+        {
+            var hand = view.Hand.Select(Card.Parse).ToHashSet();
+            if (hand.Contains(new Card(Rank.King, t)) && hand.Contains(new Card(Rank.Queen, t))) return null;
+        }
+        return ContractCertainlyLost(view) ? concede.Id : null;
+    }
+
+    /// <summary>
+    /// The contractor <paramref name="view"/>'s seat cannot win the comparison whatever the hidden cards are: even if it
+    /// took all its own cards, the best cards the opponent could hold, the trick on the table and the last-trick bonus,
+    /// its cards + combinations + Belote would not exceed what the opponent already has.
+    /// </summary>
+    public static bool ContractCertainlyLost(PlayerView view)
+    {
+        if (!view.DeclarationsResolved) return false;
+        var me = view.Seat;
+        var opp = 1 - me;
+        var rules = view.Rules;
+        var trump = GreedyBot.ParseTrump(view.Trump);
+        int Pts(Card c) => CardValues.Points(c, trump, rules);
+
+        var mine = view.Hand.Select(Card.Parse).ToHashSet();
+        var played = view.Tricks.SelectMany(t => t.Cards).Concat(view.CurrentTrick).Select(Card.Parse).ToHashSet();
+        Card? outOfPlay = view.Upcard is not null ? Card.Parse(view.Upcard) : null;
+        var bestOpp = Deck.Standard24
+            .Where(c => !mine.Contains(c) && !played.Contains(c) && c != outOfPlay)
+            .Select(Pts).OrderDescending().Take(view.OpponentCardCount).Sum();
+
+        var combos = new int[2];
+        if (view.DeclarationWinner is { } w) combos[w] = view.Declarations[w].Sum(c => c.Value);
+        var belote = new int[2];
+        if (view.BeloteSeat is { } b) belote[b] = rules.BeloteValue;
+
+        var myMax = view.CardPointsTaken[me] + mine.Sum(Pts) + bestOpp + view.CurrentTrick.Select(Card.Parse).Sum(Pts)
+            + rules.LastTrickBonus + combos[me] + belote[me];
+        var oppMin = view.CardPointsTaken[opp] + combos[opp] + belote[opp];
+        return myMax <= oppMin;
+    }
+
     public static IBot Create(string name, ulong seed) => name.ToLowerInvariant() switch
     {
         "random" => new RandomBot(seed),
@@ -41,7 +92,7 @@ public static class Bots
     public static readonly IReadOnlyList<string> Names = ["expert", "greedy", "random"];
 }
 
-/// <summary>Picks any legal action (seeded, so test runs repeat).</summary>
+/// <summary>Picks any legal action except giving up the hand (seeded, so test runs repeat).</summary>
 public sealed class RandomBot(ulong seed) : IBot
 {
     private SplitMix64 _rng = new(seed);
@@ -50,8 +101,9 @@ public sealed class RandomBot(ulong seed) : IBot
 
     public string ChooseAction(PlayerView view)
     {
-        if (view.LegalActions.Count == 0) throw new InvalidOperationException("No legal actions.");
-        return view.LegalActions[(int)_rng.NextBelow((ulong)view.LegalActions.Count)].Id;
+        var actions = view.LegalActions.Where(a => a.Type != ActionTypes.Concede).ToList();
+        if (actions.Count == 0) throw new InvalidOperationException("No legal actions.");
+        return actions[(int)_rng.NextBelow((ulong)actions.Count)].Id;
     }
 }
 
@@ -71,6 +123,7 @@ public sealed class GreedyBot : IBot
 
         if (Bots.BestDeclareAction(view) is { } declare) return declare;
         if (actions.Any(a => a.Type == ActionTypes.Show)) return ActionTypes.Show;
+        if (Bots.SafeConcedeAction(view) is { } concede) return concede;
 
         if (view.Phase == nameof(MatchPhase.Bidding)) return Bid(view, hand, actions);
         return Play(view, hand, actions);

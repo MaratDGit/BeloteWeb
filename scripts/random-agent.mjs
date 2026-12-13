@@ -29,7 +29,8 @@ console.log(`game ${ticket.gameId}, seat ${ticket.seat}`)
 let obs = await call('GET', `/api/games/${ticket.gameId}/state`, ticket.token)
 let moves = 0
 while (obs.status !== 'Finished') {
-  const actions = obs.view.legalActions ?? []
+  // Never give up a hand ("concede"): a random player would do it far too often.
+  const actions = (obs.view.legalActions ?? []).filter((a) => a.type !== 'concede')
   if (obs.view.yourTurn && actions.length > 0) {
     const pick = actions[Math.floor(Math.random() * actions.length)]
     try {

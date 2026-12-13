@@ -54,6 +54,8 @@ export function actionLabel(a: LegalAction) {
       return `Объявить: ${combinationLabel(a.combination!)}`
     case 'play':
       return `${cardLabel(a.card!)}${a.belote ? ' + Блот' : ''}`
+    case 'concede':
+      return 'Сбросить карты'
   }
 }
 
@@ -76,6 +78,8 @@ export function eventText(e: EventView): string {
       return 'Блот!'
     case 'rebelote':
       return 'Реблот!'
+    case 'concede':
+      return 'Сбрасываю карты'
   }
 }
 
@@ -92,9 +96,16 @@ export const BOT_LABEL: Record<string, string> = {
   random: 'Случайный бот',
 }
 
+export const comboLabel = (s: GameSettings) =>
+  !s.combinationsEnabled ? 'без комбинаций' : s.fourOfAKindEnabled ? 'все' : 'без 4 карт'
+
+/** «30 с + 4:00»: seconds per move + the match reserve. */
+export function timerText(s: GameSettings): string {
+  return `${s.moveSeconds} с + ${Math.floor(s.reserveSeconds / 60)}:${String(s.reserveSeconds % 60).padStart(2, '0')}`
+}
+
 /** Short Russian description of game settings: «до 51 · все комбинации · 30 с + 4:00». */
 export function settingsText(s: GameSettings): string {
   const combos = !s.combinationsEnabled ? 'без комбинаций' : s.fourOfAKindEnabled ? 'все комбинации' : 'комбинации без 4 карт'
-  const reserve = `${Math.floor(s.reserveSeconds / 60)}:${String(s.reserveSeconds % 60).padStart(2, '0')}`
-  return `до ${s.targetScore} · ${combos} · ${s.moveSeconds} с + ${reserve}`
+  return `до ${s.targetScore} · ${combos} · ${timerText(s)}`
 }

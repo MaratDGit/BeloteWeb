@@ -122,6 +122,9 @@ public static class BeloteGame
             if (CanAnnounceBelote(h, seat, card, trump))
                 list.Add(LegalAction.PlayAction(card, belote: true));
         }
+        // "Сброс карт": only once nobody may show any more, so the declarations are already settled.
+        if (state.Rules.ConcedeAllowed && h.DeclarationsResolved)
+            list.Add(LegalAction.ConcedeAction());
         return list;
     }
 
@@ -183,6 +186,7 @@ public static class BeloteGame
             ActionTypes.Declare => ApplyDeclare(state, seat, legal.Combination!.Id),
             ActionTypes.Show => state with { Hand = state.Hand with { Shown = state.Hand.Shown.SetItem(seat, true) } },
             ActionTypes.Play => ApplyPlay(state, seat, Card.Parse(legal.Card!), legal.Belote == true),
+            ActionTypes.Concede => FinishHand(state with { Hand = state.Hand with { ConcededBy = seat } }),
             _ => throw new RuleViolationException($"Unknown action type '{legal.Type}'."),
         };
         return next with { Version = state.Version + 1 };
@@ -212,6 +216,8 @@ public static class BeloteGame
                 if (h.BeloteSeat == seat && card.Suit == h.Trump && card.Rank is Rank.King or Rank.Queen)
                     return new GameEvent(seat, GameEventTypes.Rebelote, Card: card);
                 return null;
+            case ActionTypes.Concede:
+                return new GameEvent(seat, GameEventTypes.Concede);
             default:
                 return null;
         }
@@ -393,6 +399,8 @@ public static class BeloteGame
     /// the opponent gets the whole total + all counted combinations (only one side's combinations count anyway).
     /// Belote always stays with its announcer. Capot (the other side took no tricks): <see cref="RuleSet.CapotBonus"/>
     /// instead of the hand total (or added, <see cref="RuleSet.CapotAddsToTotal"/>).
+    /// A conceded hand (<see cref="HandState.ConcededBy"/>): every card still in play, the tricks left and the
+    /// last-trick bonus count for the other seat, and so does Belote if that seat still holds K+Q of trump.
     /// </summary>
     public static HandResult ScoreHand(HandState h, RuleSet rules, ImmutableArray<int> scoresBefore)
     {
@@ -408,7 +416,14 @@ public static class BeloteGame
             tricks[t.Winner]++;
         }
         var last = h.Tricks.Length > 0 ? h.Tricks[^1] : null;
-        if (last is not null) cards[last.Winner] += rules.LastTrickBonus;
+        if (h.ConcededBy is { } quitter)
+        {
+            var taker = 1 - quitter;
+            cards[taker] += h.Hands.SelectMany(x => x).Concat(h.CurrentTrick).Sum(x => CardValues.Points(x, trump, rules))
+                + rules.LastTrickBonus;
+            tricks[taker] += Math.Max(h.Hands[0].Length, h.Hands[1].Length);
+        }
+        else if (last is not null) cards[last.Winner] += rules.LastTrickBonus;
 
         var combos = new int[2];
         var scored = ImmutableArray<Combination>.Empty;
@@ -419,6 +434,10 @@ public static class BeloteGame
         }
         var belote = new int[2];
         if (h.BeloteSeat is { } bs) belote[bs] = rules.BeloteValue;
+        // A conceded hand: the opponent still holding K+Q of trump would have announced Belote — it keeps it.
+        else if (h.ConcededBy is { } q && trump is { } tr
+            && h.Hands[1 - q].Contains(new Card(Rank.King, tr)) && h.Hands[1 - q].Contains(new Card(Rank.Queen, tr)))
+            belote[1 - q] = rules.BeloteValue;
 
         var (score, contractorWon) = ComputeScore(cards, tricks, combos, belote, c, rules);
 
@@ -426,7 +445,7 @@ public static class BeloteGame
             h.Number, h.Dealer, c, trump, contractorWon,
             [.. cards], [.. combos], [.. belote], [.. tricks], [.. score],
             [scoresBefore[0] + score[0], scoresBefore[1] + score[1]],
-            scored, last);
+            scored, last, h.ConcededBy);
     }
 
     /// <summary>

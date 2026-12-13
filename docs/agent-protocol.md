@@ -43,7 +43,7 @@ see the seat's hand or act for it.
     "scores": [0, 0], "targetScore": 51,      // in tens by default "history": [ /* one row per finished hand */ ],
     "winner": null, "endReason": null,
     "tricks": [ /* completed tricks of this hand: {leader, cards[2], winner, points} */ ],
-    "events": [ /* what was said: {seat, type: take|pass|choose|declare|show|belote|rebelote, suit?, takeUpcard?, combinations?, card?} */ ],
+    "events": [ /* what was said: {seat, type: take|pass|choose|declare|show|belote|rebelote|concede, suit?, takeUpcard?, combinations?, card?} */ ],
     "rules": { /* RuleSet of the match: card values, scoring, clocks */ },
     "legalActions": [
       { "id": "take", "type": "take" },
@@ -64,6 +64,7 @@ Card codes: rank `9 10 J Q K A` + suit `C D H S` (`10H`, `JS`). Null fields are 
 | `declare:tierce-H-K`, `declare:fifty-S-A`, `declare:hundred-D-A`, `declare:four-J` | First trick, before playing your card; several allowed. |
 | `show` | Show your declared combinations before playing your card. Offered to the only / senior declarer in the second trick; to the junior only if the senior did not show before its second-trick card — in the second trick when answering the senior, else in the third. Not shown = they do not count. |
 | `play:QH`, `play:QH+belote` | Play a card; `+belote` announces Belote with the first of K+Q of trump. |
+| `concede` | "Сбросить карты": give up the rest of the hand. Offered on your move once the declarations are settled (`declarationsResolved`, i.e. nobody may show any more) and `rules.concedeAllowed`. Your tricks stay yours; every card still in play (both hands and the trick on the table) and the last-trick bonus go to the opponent; the hand is then scored as usual (capot included; your unannounced Belote is lost, an opponent holding K+Q of trump gets it). The history row gets `concededBy`. |
 
 Rule: **only send an id from `legalActions`**. The server re-validates every action with the engine, so an agent can
 never make an illegal move; it can only lose time. Timers: `moveSeconds` per move, then the reserve drains; reserve 0 →

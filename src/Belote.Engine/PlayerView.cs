@@ -135,11 +135,11 @@ public sealed record HandResultView(
     int Number, int Dealer, int Contractor, string Trump, bool ContractorWon,
     IReadOnlyList<int> CardPoints, IReadOnlyList<int> CombinationPoints, IReadOnlyList<int> BelotePoints,
     IReadOnlyList<int> TricksWon, IReadOnlyList<int> HandScore, IReadOnlyList<int> TotalAfter,
-    IReadOnlyList<CombinationInfo> ScoredCombinations, TrickView? LastTrick)
+    IReadOnlyList<CombinationInfo> ScoredCombinations, TrickView? LastTrick, int? ConcededBy)
 {
     public static HandResultView From(HandResult r) => new(
         r.Number, r.Dealer, r.Contractor, r.Trump is { } t ? Card.SuitCode(t) : LegalAction.NoTrumpCode, r.ContractorWon,
         r.CardPoints, r.CombinationPoints, r.BelotePoints, r.TricksWon, r.HandScore, r.TotalAfter,
         r.ScoredCombinations.Select(c => CombinationInfo.From(c, showCards: true)).ToArray(),
-        r.LastTrick is null ? null : TrickView.From(r.LastTrick));
+        r.LastTrick is null ? null : TrickView.From(r.LastTrick), r.ConcededBy);
 }

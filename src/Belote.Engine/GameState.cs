@@ -35,7 +35,8 @@ public sealed record HandResult(
     ImmutableArray<int> HandScore,
     ImmutableArray<int> TotalAfter,
     ImmutableArray<Combination> ScoredCombinations,
-    Trick? LastTrick);
+    Trick? LastTrick,
+    int? ConcededBy = null);
 
 /// <summary>State of the hand being played. Everything here is server-side truth; players see a <see cref="PlayerView"/>.</summary>
 public sealed record HandState
@@ -78,6 +79,9 @@ public sealed record HandState
     /// <summary>Seat that announced Belote (K+Q of trump).</summary>
     public int? BeloteSeat { get; init; }
 
+    /// <summary>Seat that gave up the rest of the hand (action "concede"); the cards left in play go to the other seat.</summary>
+    public int? ConcededBy { get; init; }
+
     /// <summary>Everything said at the table during this hand, in order (bidding, declarations, showing, Belote).</summary>
     public ImmutableArray<GameEvent> Events { get; init; } = [];
 }
@@ -91,6 +95,7 @@ public static class GameEventTypes
     public const string Show = "show";
     public const string Belote = "belote";
     public const string Rebelote = "rebelote";
+    public const string Concede = "concede";
 }
 
 /// <summary>A public announcement. Declared combinations are shown to the opponent by kind only until "show".</summary>

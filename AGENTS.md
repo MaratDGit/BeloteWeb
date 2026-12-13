@@ -29,6 +29,7 @@ src/
     Bots.cs                      IBot, RandomBot, GreedyBot, Bots.Create — decide from PlayerView only
     ExpertBot.cs                 strong bot: card counting + inference + sampled deals + exact search (see below)
     DoubleDummySolver.cs         exact minimax over all move sequences of the rest of a hand (both hands known)
+    InfoSetSearch.cs             endgame search over all consistent opponent hands (ExpertBot `InfoSetTricks`, off)
     MatchOdds.cs                 chance to win the match from a score (DP over a measured hand-outcome distribution)
   Belote.Server/                 ASP.NET Core minimal API, serves the built web client from wwwroot
     Games/GameSession.cs         one server-authoritative match: seats, tokens, lock, clock, revision, long-poll wait
@@ -38,10 +39,13 @@ src/
     src/api.ts                   types mirroring the server JSON, API calls, seat tickets in localStorage
     src/cards.ts                 Russian labels for cards / actions / combinations / speech bubbles (eventText)
     src/PlayingCard.tsx          card face / back, pure CSS
-    src/App.tsx                  lobby;  src/GameView.tsx  table over the seat WebSocket (bubbles, held trick, clocks)
+    src/App.tsx                  lobby: table of open games (player, code, target, combinations, timer) + one settings
+                                 panel (name, target, combinations, clock, bot) for both "create game" and "play vs bot"
+    src/GameView.tsx             table over the seat WebSocket (bubbles, held trick, clocks)
     src/index.css                felt table design + all animations (deal-in, fly-from-*, collect-*, bubble-*, flip-in)
 tests/
-  Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, scoring, clocks, whole bot matches
+  Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, showing, scoring, clocks, solver / infoset
+                                 search / play inference, match odds, whole bot matches
 tools/
   Belote.Arena/                  console: duplicate games between two bots (seats swapped per seed), stats, CSV
 .github/workflows/arena.yml      the arena on GitHub's servers (manual run, resumable)
@@ -137,7 +141,9 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
    51.6 % ± 2.0, together **≈ 52.0 % ± 1.5** (Elo ≈ +14), units per hand unchanged (−0.08 ± 0.18) — it trades a
    little hand score for match wins near the target. Accepted.
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
-always announces Belote. Inference over overlapping combinations takes the closest of all ways to declare
+always announces Belote. Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took
+the trump, the hand is lost for certain (`Bots.ContractCertainlyLost`: even all cards left in play could not beat the
+opponent), it has a trick (no capot given away) and cannot announce Belote any more. Inference over overlapping combinations takes the closest of all ways to declare
 (`Combinations.Choices`).
 Strength (tests): with full settings it beat GreedyBot 26 of 30 matches at ~0.1 s per move. Arena baseline (500 pairs,
 hands mode, 16 threads): expert − greedy **+4.2 ± 0.6** units per hand; expert − `expert:play=50,bid=20` **+0.5 ± 0.5**
@@ -152,7 +158,7 @@ opponent model learned from human games, soft inference from the opponent's card
 
 `view.events` = what was said at the table in this hand, in order: `take` (with the card), `pass`, `choose` (suit /
 `NT`, with the card if taken), `declare` (the opponent sees kind / suit / high card, cards only after `show`), `show`,
-`belote`, `rebelote`. The UI turns the latest event of each player into a speech bubble; bots use them for inference.
+`belote`, `rebelote` (`concede` ends the hand at once, so it is seen in the history row's `concededBy`). The UI turns the latest event of each player into a speech bubble; bots use them for inference.
 `view.tricks` = all completed tricks of the hand.
 
 ## Rules as implemented (defaults in `RuleSet`)
@@ -180,6 +186,10 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
   answers the senior in trick 2, else in trick 3 before its card. Not shown = does not count. Once nobody may show any
   more (after trick 2, or trick 3 in that case) the shown combinations are compared and the winner scores **all** its
   declared combinations, the other none. Bots always show when offered (it is offered only when it counts).
+- **Сброс карт** (`concede`, `RuleSet.ConcedeAllowed`, on): once the declarations are settled (nobody may show any more),
+  the player on move may give up the rest of the hand. Its tricks stay its own; all cards still in play (both hands and
+  the trick on the table) plus the last-trick bonus go to the opponent, then the hand is scored as usual (capot included;
+  unannounced Belote is lost, the opponent holding K+Q of trump gets it). `HandResult.ConcededBy` marks it.
 - Belote (K+Q of trump): announced with the first of the two cards (`play:KH+belote`), +20, counts in the comparison and
   always stays with the announcer.
 - **Scores in tens** (`ScoreUnit = 10`, target 51; 101 is a setting). Comparison in full points: contractor's cards +

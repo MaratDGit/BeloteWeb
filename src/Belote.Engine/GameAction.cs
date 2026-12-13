@@ -14,6 +14,11 @@ public static class ActionTypes
     public const string Show = "show";
     /// <summary>Play a card; id "play:QH" or "play:QH+belote" (announce Belote with the first of K+Q of trump).</summary>
     public const string Play = "play";
+    /// <summary>
+    /// Give up the rest of the hand ("сбросить карты"); id "concede". Offered on your move once the declarations are
+    /// settled (<see cref="RuleSet.ConcedeAllowed"/>): your tricks stay yours, all cards still in play go to the opponent.
+    /// </summary>
+    public const string Concede = "concede";
 }
 
 /// <summary>
@@ -43,6 +48,7 @@ public sealed record LegalAction(
     }
 
     public static LegalAction ShowAction() => new(ActionTypes.Show, ActionTypes.Show);
+    public static LegalAction ConcedeAction() => new(ActionTypes.Concede, ActionTypes.Concede);
 
     public static LegalAction DeclareAction(Combination c) =>
         new($"declare:{c.Id}", ActionTypes.Declare, Combination: CombinationInfo.From(c, showCards: true));

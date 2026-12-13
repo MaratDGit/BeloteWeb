@@ -40,6 +40,14 @@ public sealed record RuleSet
     /// <summary>Value of an ace in "бой" (no trump). With 19 the deck still totals 152 (+10 last trick = 162).</summary>
     public int NoTrumpAceValue { get; init; } = 19;
 
+    /// <summary>
+    /// "Сброс карт": once the declarations are settled (nobody may show any more), the player on move may give up the
+    /// rest of the hand (action "concede"). Its tricks stay its own; every card still in play (both hands and the trick
+    /// on the table) and the last-trick bonus go to the opponent, then the hand is scored as usual (capot included).
+    /// The opponent still holding K+Q of trump gets Belote; the conceder's unannounced Belote is lost.
+    /// </summary>
+    public bool ConcedeAllowed { get; init; } = true;
+
     /// <summary>Bonus for the last trick (full points).</summary>
     public int LastTrickBonus { get; init; } = 10;
 

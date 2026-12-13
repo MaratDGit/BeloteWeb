@@ -12,7 +12,7 @@ export interface CombinationInfo {
 
 export interface LegalAction {
   id: string
-  type: 'take' | 'pass' | 'choose' | 'declare' | 'show' | 'play'
+  type: 'take' | 'pass' | 'choose' | 'declare' | 'show' | 'play' | 'concede'
   card?: string
   suit?: string
   takeUpcard?: boolean
@@ -29,7 +29,7 @@ export interface TrickView {
 
 export interface EventView {
   seat: number
-  type: 'take' | 'pass' | 'choose' | 'declare' | 'show' | 'belote' | 'rebelote'
+  type: 'take' | 'pass' | 'choose' | 'declare' | 'show' | 'belote' | 'rebelote' | 'concede'
   suit?: string
   takeUpcard?: boolean
   combinations?: CombinationInfo[]
@@ -50,6 +50,8 @@ export interface HandResultView {
   totalAfter: number[]
   scoredCombinations: CombinationInfo[]
   lastTrick?: TrickView
+  /** Seat that gave up the rest of the hand ("concede"): the cards left in play went to the other seat. */
+  concededBy?: number | null
 }
 
 export interface PlayerView {

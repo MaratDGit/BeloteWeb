@@ -86,7 +86,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     {
         var actions = view.LegalActions;
         if (actions.Count == 0) throw new InvalidOperationException("No legal actions.");
-        if (actions.Count == 1) return actions[0].Id;
+        // Give up a hand that is lost for certain (changes no score, only saves time).
+        if (Bots.SafeConcedeAction(view) is { } concede) return concede;
+        if (actions.Count(a => a.Type != ActionTypes.Concede) == 1) return actions.First(a => a.Type != ActionTypes.Concede).Id;
 
         // Declaring only adds points (the opponent learns the cards, which it would see when shown anyway).
         if (Bots.BestDeclareAction(view) is { } declare) return declare;

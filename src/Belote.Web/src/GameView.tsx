@@ -102,7 +102,9 @@ function useHeldTrick(v: PlayerView | undefined) {
     if (v.handNumber === p.hand && v.tricks.length > p.tricks && v.lastTrick) next = { trick: v.lastTrick }
     else if (v.handNumber !== p.hand && v.history.length > 0) {
       const result = v.history[v.history.length - 1]
-      if (result.lastTrick) next = { trick: result.lastTrick, result }
+      // A conceded hand ends without a last trick on the table: show only the result.
+      if (result.concededBy != null) next = { trick: { leader: 0, cards: [], winner: -1, points: 0 }, result }
+      else if (result.lastTrick) next = { trick: result.lastTrick, result }
     }
     if (!next) return
     setHeld(next)
@@ -189,6 +191,10 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
   const plays = v.legalActions.filter((a) => a.type === 'play')
   const bidding = v.legalActions.filter((a) => a.type === 'take' || a.type === 'pass' || a.type === 'choose')
   const extras = v.legalActions.filter((a) => a.type === 'declare' || a.type === 'show')
+  const concede = v.legalActions.find((a) => a.type === 'concede')
+  const confirmConcede = (a: LegalAction) => {
+    if (window.confirm('Сбросить карты? Ваши взятки останутся у вас, все остальные карты раздачи получит соперник.')) act(a)
+  }
   // Belote is always worth announcing: clicking K/Q of trump plays the "+belote" variant when it exists.
   const playFor = (code: string) => plays.find((p) => p.card === code && p.belote) ?? plays.find((p) => p.card === code)
   const playable = new Set(plays.map((a) => a.card))
@@ -215,9 +221,18 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
       <header className="topbar">
         <div className="brand">♠ Блот</div>
         <div className="match-info">
-          Игра <b>{obs.gameId}</b> · раздача {v.handNumber} · {settingsText(v.rules)}
+          <span className="mi-game">
+            Игра <b>{obs.gameId}</b> ·{' '}
+          </span>
+          раздача {v.handNumber}
+          <span className="mi-rules"> · {settingsText(v.rules)}</span>
         </div>
-        <span className={`net ${connected ? 'ok' : 'warn'}`}>{connected ? '● онлайн' : '● переподключение…'}</span>
+        <span className="mobile-score" title="счёт: вы : соперник">
+          {v.scores[me]} : {v.scores[opp]}
+        </span>
+        <span className={`net ${connected ? 'ok' : 'warn'}`} title={connected ? 'онлайн' : 'переподключение…'}>
+          ●<span className="net-text"> {connected ? 'онлайн' : 'переподключение…'}</span>
+        </span>
         <button className="ghost" onClick={() => setShowHistory((x) => !x)}>
           Таблица
         </button>
@@ -294,6 +309,9 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
               {held?.result && (
                 <div className="hand-result">
                   <div className="hr-title">Раздача {held.result.number}</div>
+                  {held.result.concededBy != null && (
+                    <div className="hr-line">{held.result.concededBy === me ? 'Вы сбросили карты' : `${name(held.result.concededBy)} сбросил карты`}</div>
+                  )}
                   <div className="hr-line">
                     {name(held.result.contractor)} {held.result.contractorWon ? 'выиграл' : 'проиграл'} ({SUIT_SYMBOL[held.result.trump]})
                   </div>
@@ -374,6 +392,11 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
                     {actionLabel(a)}
                   </button>
                 ))}
+                {concede && (
+                  <button className="action quiet" onClick={() => confirmConcede(concede)} title="Остаток раздачи уходит сопернику">
+                    {actionLabel(concede)}
+                  </button>
+                )}
                 {myTurn && plays.length > 0 && <span className="hint">Ваш ход — выберите карту</span>}
                 {!myTurn && obs.status === 'Playing' && <span className="hint muted">Ход соперника…</span>}
               </div>
@@ -382,7 +405,11 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
           </section>
         </main>
 
+        {showHistory && <div className="side-backdrop" onClick={() => setShowHistory(false)} />}
         <aside className={`side ${showHistory ? 'open' : ''}`}>
+          <button className="ghost side-close" onClick={() => setShowHistory(false)}>
+            ✕ Закрыть
+          </button>
           <div className="scoreboard">
             <div className="sb-row">
               <span>{name(me)}</span>
@@ -446,6 +473,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
                   <td className={isRedSuit(h.trump) ? 'red' : ''}>
                     {SUIT_SYMBOL[h.trump]}
                     {h.contractor === me ? '·' : ''}
+                    {h.concededBy != null && <span className="muted" title={`${name(h.concededBy)}: сброс карт`}> ✕</span>}
                   </td>
                   <td>
                     +{h.handScore[me]} <span className="muted">({h.totalAfter[me]})</span>
@@ -457,7 +485,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
               ))}
             </tbody>
           </table>
-          <div className="muted small">· — козырь брали вы</div>
+          <div className="muted small">· — козырь брали вы · ✕ — раздача закончена сбросом карт</div>
         </aside>
       </div>
 
