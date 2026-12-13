@@ -214,7 +214,7 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
 None at the moment (all answered on 2026-12-13, see `docs/rules-ru.md`). Keep the answered ones configurable:
 capot = 21 + combinations (`CapotBonus = 21`, `CapotAddsToTotal = false`); tens round up only from 6 (65 → 6, 66 → 7,
 `RuleSet.ToUnits`), the contractor gets 16 − that, so a hand always totals 16 (+ combinations / Belote). `MatchOdds`
-was measured with the old half-up rounding (65 → 7); the difference is small, re-measure when convenient.
+was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
 
 ## Open tasks
 
