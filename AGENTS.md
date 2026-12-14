@@ -86,8 +86,10 @@ of the cards largely cancels out. Bot settings: `expert:play=N,bid=N,margin=X,pa
 the same command again goes on where a crash / power cut stopped it, a larger `--pairs` extends a finished run; another
 run in the same file is refused). Long runs: always use `--save` and few `--threads` on the dev machine (it overheats
 under long full load); big runs belong on GitHub: **Actions → Arena → Run workflow** (`.github/workflows/arena.yml`; inputs:
-bots, mode, pairs, seed; report on the run page, CSV + progress file as an artifact). The progress file is kept in the
-Actions cache per (bots, mode, seed): a run that stopped (6 h limit, cancel) goes on when started again with the same
+bots, mode, pairs, seed, shards: the seeds are split over `shards` parallel jobs, default 4, up to 20, and a final job
+merges them; `Belote.Arena --merge a.arena.jsonl b.arena.jsonl` gives the same report as one run; report on the run
+page, CSV + progress files as an artifact). Each shard's progress file is kept in the
+Actions cache per (bots, mode, seed, pairs per shard, shard): a run that stopped (6 h limit, cancel) goes on when started again with the same
 inputs. **Accept a bot change only when the arena shows it**: the 95% interval of "A − B, units per hand" above zero
 against the previous version.
 

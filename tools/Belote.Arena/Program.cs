@@ -17,9 +17,15 @@ const string usage = """
       --csv PATH   write one line per hand
       --save PATH  progress file: every finished pair is saved at once; run the same command again after a crash or
                    power cut and it goes on where it stopped (a larger --pairs extends a finished run)
+
+    Merge the progress files of several runs (the same bots and mode, different seed ranges) into one report:
+
+    dotnet run -c Release --project tools/Belote.Arena -- --merge a.arena.jsonl b.arena.jsonl [--csv PATH]
     """;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8; // "±", "−", "бой" in the report
+
+if (args.Length >= 2 && args[0] == "--merge") return Merge(args);
 
 if (args.Length < 2 || args.Contains("--help") || args.Contains("-h"))
 {
@@ -89,4 +95,45 @@ catch (Exception e) when (e is ArgumentException or FormatException)
     Console.Error.WriteLine();
     Console.Error.WriteLine(usage);
     return 1;
+}
+
+static int Merge(string[] args)
+{
+    try
+    {
+        var files = new List<string>();
+        string? csv = null;
+        for (var i = 1; i < args.Length; i++)
+        {
+            if (args[i] == "--csv") csv = i + 1 < args.Length ? args[++i] : throw new ArgumentException("--csv needs a value.");
+            else files.Add(args[i]);
+        }
+        if (files.Count == 0) throw new ArgumentException("--merge needs at least one progress file.");
+        string? a = null, b = null;
+        var mode = ArenaMode.Hands;
+        var results = new List<(GameRecord, GameRecord)>();
+        var seeds = new HashSet<ulong>();
+        foreach (var file in files)
+        {
+            var (fa, fb, fmode, pairs) = Checkpoint.Load(file);
+            if (a is null) (a, b, mode) = (fa, fb, fmode);
+            else if (a != fa || b != fb || mode != fmode)
+                throw new ArgumentException($"{file} is another run ({fa} vs {fb}, {fmode}); expected {a} vs {b}, {mode}.");
+            foreach (var p in pairs)
+                if (!seeds.Add(p.First.Seed)) throw new ArgumentException($"Seed {p.First.Seed} is in two files (overlapping ranges).");
+            results.AddRange(pairs);
+        }
+        Console.WriteLine(Report.Build(BotSpec.Parse(a!), BotSpec.Parse(b!), mode, results, TimeSpan.Zero));
+        if (csv is not null)
+        {
+            Report.WriteCsv(csv, results.SelectMany(p => new[] { p.Item1, p.Item2 }));
+            Console.WriteLine($"Hands written to {csv}");
+        }
+        return 0;
+    }
+    catch (Exception e) when (e is ArgumentException or FormatException or IOException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 1;
+    }
 }

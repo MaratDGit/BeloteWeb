@@ -73,6 +73,27 @@ public sealed class Checkpoint : IDisposable
         return new Checkpoint(fresh, done);
     }
 
+    /// <summary>
+    /// Reads a progress file without touching it (for <c>--merge</c>): the two bots, the mode and every finished pair.
+    /// A half-written last line is ignored.
+    /// </summary>
+    public static (string A, string B, ArenaMode Mode, List<(GameRecord First, GameRecord Second)> Pairs) Load(string path)
+    {
+        var lines = File.ReadAllLines(path);
+        var header = lines.Length > 0 ? JsonSerializer.Deserialize<Header>(lines[0], Json) : null;
+        if (header is null) throw new ArgumentException($"{path} is not an arena progress file.");
+        var pairs = new List<(GameRecord, GameRecord)>();
+        foreach (var line in lines.Skip(1))
+        {
+            PairLine? p;
+            try { p = JsonSerializer.Deserialize<PairLine>(line, Json); }
+            catch (JsonException) { break; }
+            if (p is null) break;
+            pairs.Add((p.First, p.Second));
+        }
+        return (header.A, header.B, Enum.Parse<ArenaMode>(header.Mode), pairs);
+    }
+
     /// <summary>Records a finished pair; safe to call from parallel games.</summary>
     public void Add(int index, GameRecord first, GameRecord second)
     {
