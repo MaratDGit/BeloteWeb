@@ -195,7 +195,11 @@ exactly. Read side: `GET /api/history?limit=` (newest first: names, scores) and 
 `{review, seats}` as the live review, replayed from the database; a match ended by timeout / resignation is closed with
 `BeloteGame.Forfeit`). No token is needed: a stored match is over, so its hidden cards may be shown. Unfinished games are
 still lost on a restart. A database failure is logged and never stops a game. The stored human games are the data for an
-opponent model (open task 3).
+opponent model (open task 3): `GET /api/history/decisions?kind=human&games=50&forced=false` replays the stored matches
+(`MatchReplay.Decisions`) and returns every decision of the seats of that kind as a training example — the seat's own
+`view` (hand, bidding state, events, tricks, `legalActions`; no hidden cards of the opponent), the `chosen` action id, and
+`forced` (only one legal action; left out unless `forced=true`). `kind` is `human`, `agent` or `bot`. First data: 4 games of
+one player against the expert = 192 free decisions (154 plays, 16 bidding, 13 declarations, 9 shows).
 
 ## Public events
 
@@ -247,7 +251,8 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
 - Clocks: 30 s per move (20–60 allowed), then a 240 s reserve per match; reserve gone → loss. No contact for 240 s → loss.
 - **Game settings** (lobby form → partial `RuleSet` in `POST /api/games`, checked by `GameEndpoints.CheckSettings`,
   remembered in localStorage): `TargetScore` 51 / 101; combinations: all / without four of a kind
-  (`FourOfAKindEnabled = false`) / none (`CombinationsEnabled = false`, Belote still counts); move seconds 20–60 and
+  (`FourOfAKindEnabled = false`) / without "100" and four of a kind (`HundredEnabled = false` too: a run counts at most
+  four cards, the top four are a "50"; no hundred is found, declared, compared or scored) / none (`CombinationsEnabled = false`, Belote still counts); move seconds 20–60 and
   reserve 0–900 s (defaults 30 / 240). Combinations are switched off inside `Combinations.Find`, so legal actions,
   scoring, bots and their inference all follow. Bots read the target from the rules (`MatchOdds` per target); the
   measured hand-outcome distribution in `MatchOdds` is from games with all combinations (close enough for the others).

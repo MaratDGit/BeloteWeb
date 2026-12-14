@@ -15,14 +15,15 @@ function loadSettings(): GameSettings {
   }
 }
 
-type ComboMode = 'none' | 'noFours' | 'all'
+type ComboMode = 'none' | 'noHundred' | 'noFours' | 'all'
 const COMBO_MODES: { mode: ComboMode; label: string }[] = [
   { mode: 'none', label: 'Без комбинаций' },
+  { mode: 'noHundred', label: 'Без 100 и 4 карт' },
   { mode: 'noFours', label: 'Без 4 карт' },
   { mode: 'all', label: 'Все комбинации' },
 ]
 const comboMode = (s: GameSettings): ComboMode =>
-  !s.combinationsEnabled ? 'none' : s.fourOfAKindEnabled ? 'all' : 'noFours'
+  !s.combinationsEnabled ? 'none' : s.fourOfAKindEnabled ? 'all' : s.hundredEnabled ? 'noFours' : 'noHundred'
 
 /** Limits as on the server (GameEndpoints.CheckSettings). */
 const MOVE_MIN = 20
@@ -180,7 +181,13 @@ export function App() {
                   <button
                     key={mode}
                     className={`chip ${comboMode(settings) === mode ? 'on' : ''}`}
-                    onClick={() => change({ combinationsEnabled: mode !== 'none', fourOfAKindEnabled: mode === 'all' })}
+                    onClick={() =>
+                      change({
+                        combinationsEnabled: mode !== 'none',
+                        fourOfAKindEnabled: mode === 'all',
+                        hundredEnabled: mode === 'all' || mode === 'noFours',
+                      })
+                    }
                   >
                     {label}
                   </button>

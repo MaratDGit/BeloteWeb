@@ -223,6 +223,7 @@ export interface GameSettings {
   targetScore: number
   combinationsEnabled: boolean
   fourOfAKindEnabled: boolean
+  hundredEnabled: boolean
   moveSeconds: number
   reserveSeconds: number
 }
@@ -231,6 +232,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   targetScore: 51,
   combinationsEnabled: true,
   fourOfAKindEnabled: true,
+  hundredEnabled: true,
   moveSeconds: 30,
   reserveSeconds: 240,
 }

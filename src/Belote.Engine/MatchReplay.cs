@@ -42,8 +42,27 @@ public sealed record MatchReview(
     string? EndReason,
     IReadOnlyList<ReviewHand> Hands);
 
+/// <summary>One decision of a match: what the seat saw (its own observation only) and the action it took.</summary>
+public sealed record Decision(int Step, int HandNumber, int Seat, PlayerView View, string ActionId, bool Forced);
+
 public static class MatchReplay
 {
+    /// <summary>
+    /// Every decision of a stored match as a training example: the observation the seat had (no hidden cards of the
+    /// opponent) and the action it chose. <c>Forced</c> = the only legal action (no choice was made).
+    /// </summary>
+    public static IEnumerable<Decision> Decisions(ulong seed, RuleSet rules, IReadOnlyList<JournalStep> journal)
+    {
+        var state = BeloteGame.NewMatch(seed, rules);
+        for (var i = 0; i < journal.Count; i++)
+        {
+            var j = journal[i];
+            var view = PlayerView.For(state, j.Seat);
+            yield return new Decision(i, state.Hand.Number, j.Seat, view, j.ActionId, view.LegalActions.Count <= 1);
+            state = BeloteGame.Apply(state, j.Seat, j.ActionId);
+        }
+    }
+
     /// <summary>
     /// Replays the journal over the engine (same seed, same actions → same match) and describes every step with the full
     /// table. <paramref name="final"/> is the live end state (it carries who won and why, also after a timeout or resign).

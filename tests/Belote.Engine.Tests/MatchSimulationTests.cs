@@ -78,22 +78,26 @@ public class MatchSimulationTests
     }
 
     [Theory]
-    [InlineData(101, true, true)]
-    [InlineData(51, true, false)]
-    [InlineData(101, false, true)]
-    public void Game_settings_hold_for_whole_matches(int target, bool combinations, bool fours)
+    [InlineData(101, true, true, true)]
+    [InlineData(51, true, false, true)]
+    [InlineData(101, false, true, true)]
+    [InlineData(101, true, false, false)]
+    [InlineData(51, true, true, false)]
+    public void Game_settings_hold_for_whole_matches(int target, bool combinations, bool fours, bool hundred)
     {
-        var rules = RuleSet.Default with { TargetScore = target, CombinationsEnabled = combinations, FourOfAKindEnabled = fours };
+        var rules = RuleSet.Default with { TargetScore = target, CombinationsEnabled = combinations, FourOfAKindEnabled = fours, HundredEnabled = hundred };
         for (ulong seed = 1; seed <= 15; seed++)
         {
             var (m, log) = Play(seed, "greedy", "random", rules);
             Assert.True(m.Scores.Max() >= target);
             if (!combinations) Assert.DoesNotContain(log, id => id.Contains("declare:"));
             if (!fours) Assert.DoesNotContain(log, id => id.Contains("declare:four-"));
+            if (!hundred) Assert.DoesNotContain(log, id => id.Contains("declare:hundred-"));
             foreach (var h in m.History)
             {
                 if (!combinations) Assert.All(h.CombinationPoints, p => Assert.Equal(0, p));
                 if (!fours) Assert.DoesNotContain(h.ScoredCombinations, c => c.Kind == CombinationKind.FourOfAKind);
+                if (!hundred) Assert.DoesNotContain(h.ScoredCombinations, c => c.Kind == CombinationKind.Hundred);
             }
         }
     }

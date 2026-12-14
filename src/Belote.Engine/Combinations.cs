@@ -29,7 +29,8 @@ public static class Combinations
     /// All combinations in a hand: every four-of-a-kind and every maximal run of 3+ cards (capped at 5, top cards kept).
     /// Four-of-a-kind values depend on the game: a trump suit or "бой" (<paramref name="noTrump"/>).
     /// Respects the game settings: nothing when <see cref="RuleSet.CombinationsEnabled"/> is off, no fours when
-    /// <see cref="RuleSet.FourOfAKindEnabled"/> is off. Every declaration path (legal actions, bots, inference) goes
+    /// <see cref="RuleSet.FourOfAKindEnabled"/> is off, runs capped at four cards (no "100") when
+    /// <see cref="RuleSet.HundredEnabled"/> is off. Every declaration path (legal actions, bots, inference) goes
     /// through here.
     /// </summary>
     public static IReadOnlyList<Combination> Find(IEnumerable<Card> hand, RuleSet rules, bool noTrump = false)
@@ -37,6 +38,7 @@ public static class Combinations
         if (!rules.CombinationsEnabled) return [];
         var cards = hand.ToHashSet();
         var result = new List<Combination>();
+        var maxRun = rules.HundredEnabled ? 5 : 4;
         var fours = noTrump ? rules.FourOfAKindValuesNoTrump : rules.FourOfAKindValues;
 
         foreach (var rank in rules.FourOfAKindEnabled ? Deck.Ranks : Array.Empty<Rank>())
@@ -59,7 +61,7 @@ public static class Combinations
                 }
                 if (run.Count >= 3)
                 {
-                    var top = run.Skip(Math.Max(0, run.Count - 5)).ToArray();
+                    var top = run.Skip(Math.Max(0, run.Count - maxRun)).ToArray();
                     var (kind, value) = top.Length switch
                     {
                         3 => (CombinationKind.Tierce, rules.TierceValue),

@@ -97,7 +97,7 @@ export const BOT_LABEL: Record<string, string> = {
 }
 
 export const comboLabel = (s: GameSettings) =>
-  !s.combinationsEnabled ? 'без комбинаций' : s.fourOfAKindEnabled ? 'все' : 'без 4 карт'
+  !s.combinationsEnabled ? 'без комбинаций' : s.fourOfAKindEnabled ? 'все' : s.hundredEnabled === false ? 'без 100 и 4 карт' : 'без 4 карт'
 
 /** «30 с + 4:00»: seconds per move + the match reserve. */
 export function timerText(s: GameSettings): string {
@@ -106,7 +106,13 @@ export function timerText(s: GameSettings): string {
 
 /** Short Russian description of game settings: «до 51 · все комбинации · 30 с + 4:00». */
 export function settingsText(s: GameSettings): string {
-  const combos = !s.combinationsEnabled ? 'без комбинаций' : s.fourOfAKindEnabled ? 'все комбинации' : 'комбинации без 4 карт'
+  const combos = !s.combinationsEnabled
+    ? 'без комбинаций'
+    : s.fourOfAKindEnabled
+      ? 'все комбинации'
+      : s.hundredEnabled === false
+        ? 'комбинации без 100 и 4 карт'
+        : 'комбинации без 4 карт'
   return `до ${s.targetScore} · ${combos} · ${timerText(s)}`
 }
 

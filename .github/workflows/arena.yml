@@ -36,10 +36,10 @@ on:
         required: true
         default: '51'
       combos:
-        description: 'Combinations: all, no4 (without four of a kind) or none'
+        description: 'Combinations: all, no4 (without four of a kind), no100 (without four of a kind and 100) or none'
         required: true
         type: choice
-        options: [all, no4, none]
+        options: [all, no4, no100, none]
         default: all
       shards:
         description: 'Parallel jobs (the seeds are split evenly; up to 20 run at once). 1 = one job'

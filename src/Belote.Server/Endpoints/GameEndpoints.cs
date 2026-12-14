@@ -13,7 +13,7 @@ public sealed record JoinRequest(string? Name, string? Kind);
 public sealed record SeatTicket(string GameId, int Seat, string Token);
 public sealed record ActionRequest(string ActionId, int? ExpectedVersion);
 public sealed record OpenGameDto(string GameId, string? Host, DateTimeOffset CreatedAt, int TargetScore,
-    bool CombinationsEnabled, bool FourOfAKindEnabled, int MoveSeconds, int ReserveSeconds);
+    bool CombinationsEnabled, bool FourOfAKindEnabled, bool HundredEnabled, int MoveSeconds, int ReserveSeconds);
 
 /// <summary>
 /// Game API — the same for browsers, built-in bots and external AI agents (docs/agent-protocol.md).
@@ -34,7 +34,7 @@ public static class GameEndpoints
             .Where(g => g.Status == SessionStatus.Waiting)
             .OrderByDescending(g => g.CreatedAt)
             .Select(g => new OpenGameDto(g.Id, g.Seats.FirstOrDefault(s => s.Taken)?.Name, g.CreatedAt, g.Rules.TargetScore,
-                g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds)));
+                g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.HundredEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds)));
 
         // Create a game and take the first seat. opponent: "bot" (default) or "open" (wait for someone to join).
         api.MapPost("/games", (CreateGameRequest req, GameManager games) =>
@@ -104,6 +104,25 @@ public static class GameEndpoints
         // shown; the list carries names and scores only.
         api.MapGet("/history", async (int? limit, IGameStore store, CancellationToken ct) =>
             Results.Ok(await store.ListAsync(limit ?? 50, ct)));
+        // Training examples: every decision of the stored matches by seats of one kind (default people): what the seat saw
+        // (its own view, legal actions included) and the action it chose. For an opponent model (AGENTS.md, open task 3).
+        api.MapGet("/history/decisions", async (string? kind, int? games, bool? forced, IGameStore store, CancellationToken ct) =>
+        {
+            var wanted = kind ?? SeatKinds.Human;
+            var rows = new List<object>();
+            foreach (var summary in await store.ListAsync(games ?? 50, ct))
+            {
+                if (!summary.Seats.Any(s => s.Kind == wanted) || await store.LoadAsync(summary.Key, ct) is not { } g) continue;
+                foreach (var d in MatchReplay.Decisions(g.Seed, g.Rules, g.Steps))
+                {
+                    var seat = g.Seats[d.Seat];
+                    if (seat.Kind != wanted || (d.Forced && forced != true)) continue;
+                    rows.Add(new { gameKey = summary.Key, code = g.Code, seatName = seat.Name, seatKind = seat.Kind, step = d.Step,
+                                   hand = d.HandNumber, seat = d.Seat, chosen = d.ActionId, forced = d.Forced, view = d.View });
+                }
+            }
+            return Results.Ok(rows);
+        });
         api.MapGet("/history/{key:long}", async (long key, IGameStore store, CancellationToken ct) =>
             await store.LoadAsync(key, ct) is { } g
                 ? Results.Ok(new { review = g.Review(), seats = g.Seats, code = g.Code, finishedAt = g.FinishedAt })

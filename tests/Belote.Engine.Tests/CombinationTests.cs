@@ -38,6 +38,24 @@ public class CombinationTests
     }
 
     [Fact]
+    public void Without_hundred_a_run_counts_at_most_four_cards()
+    {
+        var noHundred = RuleSet.Default with { HundredEnabled = false };
+        var five = Assert.Single(Combinations.Find(Cs("9C 10C JC QC KC"), noHundred));
+        Assert.Equal(CombinationKind.Fifty, five.Kind);
+        Assert.Equal(Rank.King, five.HighRank);
+        Assert.Equal(4, five.Length);
+        Assert.Equal(50, five.Value);
+        var six = Assert.Single(Combinations.Find(Cs("9D 10D JD QD KD AD"), noHundred));
+        Assert.Equal((CombinationKind.Fifty, Rank.Ace), (six.Kind, six.HighRank));
+        // Shorter runs and fours are unchanged; the setting is independent of "without fours".
+        Assert.Equal("tierce-H-J", Assert.Single(Combinations.Find(Cs("9H 10H JH AS"), noHundred)).Id);
+        Assert.Equal("fifty-S-K", Assert.Single(Combinations.Find(Cs("10S JS QS KS 9D"), noHundred)).Id);
+        Assert.Contains(Combinations.Find(Cs("JC JD JH JS"), noHundred), c => c.Kind == CombinationKind.FourOfAKind);
+        Assert.DoesNotContain(Combinations.Choices(Cs("9C 10C JC QC KC AC"), noHundred).SelectMany(x => x), c => c.Kind == CombinationKind.Hundred);
+    }
+
+    [Fact]
     public void Finds_four_of_a_kind_with_configured_value()
     {
         var c = Find("JC JD JH JS 9H").Single(x => x.Kind == CombinationKind.FourOfAKind);

@@ -14,7 +14,8 @@ const string usage = """
       --seed S     first seed (default 1); seeds S .. S+N-1
       --threads T  parallel games (default: processor count)
       --target T   match target score (default from RuleSet)
-      --combos C   all (default) | no4 (without four of a kind) | none (no combinations; Belote still counts)
+      --combos C   all (default) | no4 (without four of a kind) | no100 (without four of a kind and "100") | none (no
+                   combinations; Belote still counts)
       --csv PATH   write one line per hand
       --save PATH  progress file: every finished pair is saved at once; run the same command again after a crash or
                    power cut and it goes on where it stopped (a larger --pairs extends a finished run)
@@ -58,10 +59,11 @@ try
             case "--combos":
                 rules = value switch
                 {
-                    "all" => rules with { CombinationsEnabled = true, FourOfAKindEnabled = true },
-                    "no4" => rules with { CombinationsEnabled = true, FourOfAKindEnabled = false },
+                    "all" => rules with { CombinationsEnabled = true, FourOfAKindEnabled = true, HundredEnabled = true },
+                    "no4" => rules with { CombinationsEnabled = true, FourOfAKindEnabled = false, HundredEnabled = true },
+                    "no100" => rules with { CombinationsEnabled = true, FourOfAKindEnabled = false, HundredEnabled = false },
                     "none" => rules with { CombinationsEnabled = false },
-                    _ => throw new ArgumentException("--combos is all, no4 or none."),
+                    _ => throw new ArgumentException("--combos is all, no4, no100 or none."),
                 };
                 break;
             case "--csv": csv = value; break;

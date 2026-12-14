@@ -98,6 +98,12 @@ public sealed record RuleSet
     /// <summary>Four of a kind ("4 карты") is a combination. False = only runs (tierce / 50 / 100) are declared.</summary>
     public bool FourOfAKindEnabled { get; init; } = true;
 
+    /// <summary>
+    /// "100" (a run of five or more) is a combination. False = a run counts at most four cards (the top four: a "50"),
+    /// so no hundred is ever found, declared, compared or scored. Four of a kind is a separate setting.
+    /// </summary>
+    public bool HundredEnabled { get; init; } = true;
+
     public int TierceValue { get; init; } = 20;
     public int FiftyValue { get; init; } = 50;
     public int HundredValue { get; init; } = 100;
