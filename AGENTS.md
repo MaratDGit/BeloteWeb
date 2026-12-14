@@ -60,7 +60,7 @@ docs/                            rules-ru.md, architecture.md, agent-protocol.md
 
 ## Run
 
-Prerequisites: .NET 10 SDK, Node 22+. No database yet (games live in memory).
+Prerequisites: .NET 10 SDK, Node 22+. A database is optional: live games are in memory; with `ConnectionStrings:Belote` (SQL Server, set in `appsettings.Development.json` for the dev machine: database `BeloteWeb`, Windows login) finished matches are also stored (see "Stored matches").
 
 Dev (two terminals):
 ```
@@ -178,7 +178,18 @@ after the end) plus `view.explanation` for bot moves. `IBot.Decide(view)` return
 (`ChooseAction` stays for the arena and tests; ExpertBot builds the explanation only through `Decide`): kind (forced /
 declare / show / concede / bid / play), options with their average values, samples, facts about the opponent's hand
 (public information only: void suits, no trumps, cards it certainly holds). Texts are Russian, in `cards.ts`
-(`explanationText`, `factText`). Finished sessions stay in memory 6 h (persistence is still open).
+(`explanationText`, `factText`). Finished sessions stay in memory 6 h; with a database they are kept for good.
+
+## Stored matches (SQL Server, optional)
+
+`IGameStore` (`NullGameStore` without a connection string, `SqlServerGameStore` with one; tables `Games` and `Steps` are
+created on first use). `GameManager` saves a match once when it finishes: code, seed, rules (JSON), seat names / kinds,
+winner, scores, end reason, and every action with the bot's explanation (JSON). Seed + rules + actions replay the match
+exactly. Read side: `GET /api/history?limit=` (newest first: names, scores) and `GET /api/history/{key}` (the same
+`{review, seats}` as the live review, replayed from the database; a match ended by timeout / resignation is closed with
+`BeloteGame.Forfeit`). No token is needed: a stored match is over, so its hidden cards may be shown. Unfinished games are
+still lost on a restart. A database failure is logged and never stops a game. The stored human games are the data for an
+opponent model (open task 3).
 
 ## Public events
 

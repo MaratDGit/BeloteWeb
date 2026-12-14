@@ -105,6 +105,77 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
         }
     }
 
+    public async Task<IReadOnlyList<GameSummary>> ListAsync(int limit, CancellationToken ct = default)
+    {
+        try
+        {
+            await EnsureSchemaAsync(ct);
+            await using var conn = new SqlConnection(connectionString);
+            await conn.OpenAsync(ct);
+            await using var cmd = new SqlCommand("""
+                SELECT TOP (@limit) GameKey, Code, FinishedAt, Seat0Name, Seat0Kind, Seat1Name, Seat1Kind, Winner, Score0, Score1, Hands, TargetScore, EndReason
+                FROM dbo.Games ORDER BY GameKey DESC
+                """, conn);
+            cmd.Parameters.AddWithValue("@limit", Math.Clamp(limit, 1, 500));
+            var list = new List<GameSummary>();
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                list.Add(new GameSummary(r.GetInt64(0), r.GetString(1), r.GetDateTimeOffset(2),
+                    [new FinishedSeat(0, r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4)),
+                     new FinishedSeat(1, r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6))],
+                    r.IsDBNull(7) ? null : r.GetByte(7), [r.GetInt32(8), r.GetInt32(9)], r.GetInt32(10), r.GetInt32(11),
+                    r.IsDBNull(12) ? null : r.GetString(12)));
+            return list;
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Could not list games from SQL Server");
+            return [];
+        }
+    }
+
+    public async Task<FinishedGame?> LoadAsync(long key, CancellationToken ct = default)
+    {
+        try
+        {
+            await EnsureSchemaAsync(ct);
+            await using var conn = new SqlConnection(connectionString);
+            await conn.OpenAsync(ct);
+            FinishedGame? game;
+            await using (var cmd = new SqlCommand("""
+                SELECT Code, CreatedAt, FinishedAt, Seed, RulesJson, Seat0Name, Seat0Kind, Seat1Name, Seat1Kind, Winner, Score0, Score1, Hands, EndReason
+                FROM dbo.Games WHERE GameKey = @key
+                """, conn))
+            {
+                cmd.Parameters.AddWithValue("@key", key);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                if (!await r.ReadAsync(ct)) return null;
+                game = new FinishedGame(r.GetString(0), r.GetDateTimeOffset(1), r.GetDateTimeOffset(2), unchecked((ulong)r.GetInt64(3)),
+                    JsonSerializer.Deserialize<RuleSet>(r.GetString(4), Json)!,
+                    [new FinishedSeat(0, r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6)),
+                     new FinishedSeat(1, r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8))],
+                    r.IsDBNull(9) ? null : r.GetByte(9), [r.GetInt32(10), r.GetInt32(11)], r.GetInt32(12),
+                    r.IsDBNull(13) ? null : r.GetString(13), []);
+            }
+            var steps = new List<JournalStep>();
+            await using (var cmd = new SqlCommand("SELECT Seat, ActionId, At, ExplanationJson FROM dbo.Steps WHERE GameKey = @key ORDER BY Idx", conn))
+            {
+                cmd.Parameters.AddWithValue("@key", key);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                    steps.Add(new JournalStep(r.GetByte(0), r.GetString(1),
+                        r.IsDBNull(3) ? null : JsonSerializer.Deserialize<Explanation>(r.GetString(3), Json),
+                        r.IsDBNull(2) ? null : r.GetDateTimeOffset(2)));
+            }
+            return game with { Steps = steps };
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Could not load game {Key} from SQL Server", key);
+            return null;
+        }
+    }
+
     private async Task EnsureSchemaAsync(CancellationToken ct)
     {
         if (_ready) return;

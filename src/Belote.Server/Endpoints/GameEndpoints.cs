@@ -100,6 +100,15 @@ public static class GameEndpoints
                 : Results.Json(new { error = "Партия ещё идёт." }, statusCode: 409);
         });
 
+        // History: finished matches kept in the database (empty without one). They are over, so their hidden cards may be
+        // shown; the list carries names and scores only.
+        api.MapGet("/history", async (int? limit, IGameStore store, CancellationToken ct) =>
+            Results.Ok(await store.ListAsync(limit ?? 50, ct)));
+        api.MapGet("/history/{key:long}", async (long key, IGameStore store, CancellationToken ct) =>
+            await store.LoadAsync(key, ct) is { } g
+                ? Results.Ok(new { review = g.Review(), seats = g.Seats, code = g.Code, finishedAt = g.FinishedAt })
+                : Results.NotFound(new { error = "Партия не найдена." }));
+
         api.MapPost("/games/{id}/resign", (string id, HttpContext http, GameManager games) =>
         {
             if (Resolve(id, http, games) is not var (session, seat)) return Results.Unauthorized();
