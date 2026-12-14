@@ -253,7 +253,10 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    information set); (d) ~~tune `BidMargin` / the opponent bidding thresholds~~ — done: arena keys `margin`, `take`, `choose`; each of
    margin 0 / 1, take 4.75 / 5.75, choose 4.5 / 5.5 against the defaults (0.5, 5.25, 5.0), hands, 2000 pairs: all
    between −0.12 and −0.03 ± 0.21 — the defaults sit on a flat optimum, kept;
-   (e) decide declaring / showing by expected value (points vs. information given away).
+   (e) declaring / showing by expected value: first step done as `SmartDeclare` (off; arena `smartdecl=1`): the dealer does
+   not declare when the elder's final declarations outrank everything it could declare (it would score nothing and only
+   show its cards). Showing is already offered only when it counts. **Not measured yet**: run `expert:smartdecl=1` vs
+   `expert` on GitHub. Next, if it pays: the elder (declares blind) by the chance that the dealer outranks it.
 
 Settled (no longer open): Belote always stays with its announcer, also in a lost hand; "бой" only in the second round;
 a sequence tie goes to the one declared earlier (the player on move); Belote only with the first of K+Q; Belote and a

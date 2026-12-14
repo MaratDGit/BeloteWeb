@@ -54,6 +54,13 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public double TieMargin { get; init; } = 0.02;
 
     /// <summary>
+    /// Do not declare when the declaration cannot count: the opponent has already declared (its window is over, so its
+    /// declarations are final) and its best combination outranks the best I could ever declare. Declaring then scores
+    /// nothing and only tells the opponent my cards. Off by default until the arena confirms it (arena: <c>smartdecl=1</c>).
+    /// </summary>
+    public bool SmartDeclare { get; init; }
+
+    /// <summary>
     /// Soft inference from the opponent's card play: when it gave a trick away it usually threw its cheapest card, so
     /// deals where it threw a 10 while holding a king are less likely (<see cref="PlayLikelihood"/>). Off by default until
     /// the arena confirms it (arena: <c>infer=1</c>).
@@ -113,7 +120,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             return Simple(actions.First(a => a.Type != ActionTypes.Concede).Id, ExplanationKinds.Forced);
 
         // Declaring only adds points (the opponent learns the cards, which it would see when shown anyway).
-        if (Bots.BestDeclareAction(view) is { } declare) return Simple(declare, ExplanationKinds.Declare);
+        if (Bots.BestDeclareAction(view) is { } declare && !(SmartDeclare && DeclarationCannotCount(view)))
+            return Simple(declare, ExplanationKinds.Declare);
 
         // "show" is offered only when it counts: to the only / senior declarer, or to the junior after the senior did
         // not show (BeloteGame.ShowTrick). Showing then always scores, so always show.
@@ -121,6 +129,27 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             return Simple(ActionTypes.Show, ExplanationKinds.Show);
 
         return view.Phase == nameof(MatchPhase.Bidding) ? Bid(view, explain) : Play(view, explain);
+    }
+
+    /// <summary>
+    /// True when the opponent's declarations are final (it has played its first-trick card, I answer it) and they beat
+    /// everything I could declare, so mine would not count. The elder declares blind and never gets here.
+    /// </summary>
+    private static bool DeclarationCannotCount(PlayerView v)
+    {
+        var me = v.Seat;
+        if (v.Tricks.Count != 0 || v.Leader == me || v.CurrentTrick.Count == 0) return false;
+        if (v.Declarations[1 - me].Count == 0) return false;
+        var trump = Trump(v);
+        var noTrump = v.Trump == LegalAction.NoTrumpCode;
+        var mine = v.Declarations[me].Select(FromInfo).ToList();
+        var used = mine.SelectMany(c => c.Cards).ToHashSet();
+        mine.AddRange(Combinations.Best(v.Hand.Select(Card.Parse).Where(c => !used.Contains(c)), v.Rules, noTrump, trump));
+        var theirs = v.Declarations[1 - me].Select(FromInfo).ToList();
+        IReadOnlyList<Combination>[] decl = [[], []];
+        decl[me] = mine;
+        decl[1 - me] = theirs;
+        return Combinations.Winner(decl, v.Elder, trump) != me;
     }
 
     // ------------------------------------------------------------------ helpers on the view
