@@ -146,9 +146,9 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
 7. Points when the match is decided (`PointsWhenDecided`, default on): the hand-points weight next to the match chance is
    0.01 while the match is open and rises to 1 as the win chance (from the scores before the hand) nears 0 or 1
    (`PointsWeight`), so a lost / won match is played for as many points as possible. It cannot lower the win chance.
-   Tie margin (`TieMargin`, default 0.02 units; 0 = old behaviour): plays whose average is within it of the best are
+   Tie margin (`TieMargin`, default 0 = off; try e.g. 0.02): plays whose average is within it of the best are
    equal (the estimate is noisy); the cheapest card (no trump, fewest points, weakest) is played, so a trump is not spent
-   for nothing. **Not yet measured in the arena** (keys `decided=0|1`, `tie=X`; `tie=0` = old play): run on GitHub before trusting the tie margin, e.g. `expert expert:tie=0 --mode match`.
+   for nothing. **Arena (GitHub, match mode, 400 pairs, `tie=0.02` vs `tie=0`): −0.12 ± 0.22 units per hand, match wins 49.0 % ± 1.6 (Elo −7) — no gain, so it is off** (keys `decided=0|1`, `tie=X`).
    Bidding already values the opponent's combinations: every sampled deal gives both hands, `Combinations.Best` counts
    them; the review shows the expected combination points of both sides per option (`MyCombos` / `OppCombos`).
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;

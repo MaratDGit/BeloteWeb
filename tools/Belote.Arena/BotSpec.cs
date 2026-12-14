@@ -41,7 +41,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
             PlayInference = Int("infer", 0) != 0, DiscardTemperature = Double("temp", 4.0),
             OpponentTakeThreshold = Double("take", 5.25), OpponentChooseThreshold = Double("choose", 5.0),
             InfoSetTricks = Int("infoset", 0), InfoSetMaxWorlds = Int("worlds", 400),
-            PointsWhenDecided = Int("decided", 1) != 0, TieMargin = Double("tie", 0.02),
+            PointsWhenDecided = Int("decided", 1) != 0, TieMargin = Double("tie", 0),
             SmartDeclare = Int("smartdecl", 0) != 0 },
         _ => Bots.Create(Name, seed),
     };

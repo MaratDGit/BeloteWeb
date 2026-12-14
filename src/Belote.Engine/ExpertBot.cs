@@ -51,7 +51,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// estimate is noisy); among them the cheapest card is played (no trump, fewest points, weakest), so a trump or a
     /// valuable card is not spent for nothing. 0 = off (always the arithmetic best).
     /// </summary>
-    public double TieMargin { get; init; } = 0.02;
+    public double TieMargin { get; init; } = 0;
 
     /// <summary>
     /// Do not declare when the declaration cannot count: the opponent has already declared (its window is over, so its
