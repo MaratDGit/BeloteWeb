@@ -9,3 +9,8 @@ TestResults/
 *.log
 .claude/settings.local.json
 *.arena.jsonl
+
+# server data (users, integrations, played games) and personal settings
+data/
+src/Belote.Server/data/
+appsettings.Local.json

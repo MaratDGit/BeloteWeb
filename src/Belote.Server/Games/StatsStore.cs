@@ -1,0 +1,161 @@
+using System.Text.Json;
+using Belote.Server.Auth;
+
+namespace Belote.Server.Games;
+
+public sealed record GameRecordSeat(string? Name, string? Kind, string? UserId, string? Bot);
+
+/// <summary>One finished match as the dashboards need it (kept in <c>data/games.jsonl</c>, independent of the database).</summary>
+public sealed record GameRecord(string Code, DateTimeOffset FinishedAt, int TargetScore, string Combos, int Hands, int? Winner,
+    int[] Scores, string? EndReason, GameRecordSeat[] Seats);
+
+public sealed record Tally(int Games, int Wins)
+{
+    public int Losses => Games - Wins;
+}
+
+public sealed record BotStat(string Bot, int Games, int Wins, double AvgScoreDiff);
+public sealed record DayStat(string Day, int Games, int Wins);
+public sealed record NamedTally(string Name, int Games, int Wins);
+public sealed record RecentGame(DateTimeOffset FinishedAt, string Opponent, int[] Scores, bool? Won, int TargetScore, int Hands);
+
+public sealed record Dashboard(
+    Tally Total, double AvgHands, int WinStreak, int BestStreak,
+    IReadOnlyList<BotStat> ByBot, IReadOnlyList<NamedTally> ByTarget, IReadOnlyList<NamedTally> ByCombos,
+    IReadOnlyList<NamedTally> ByOpponent, IReadOnlyList<DayStat> Days, IReadOnlyList<RecentGame> Recent);
+
+public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
+{
+    private readonly string _path = paths.File("games.jsonl");
+    private readonly object _lock = new();
+    private List<GameRecord>? _all;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private List<GameRecord> All()
+    {
+        if (_all is not null) return _all;
+        _all = [];
+        try
+        {
+            if (File.Exists(_path))
+                foreach (var line in File.ReadLines(_path).Where(l => l.Length > 0))
+                    if (JsonSerializer.Deserialize<GameRecord>(line, Json) is { } r) _all.Add(r);
+        }
+        catch (Exception ex) { log.LogError(ex, "Cannot read {Path}", _path); }
+        return _all;
+    }
+
+    public void Add(GameRecord r)
+    {
+        lock (_lock)
+        {
+            All().Add(r);
+            try { File.AppendAllText(_path, JsonSerializer.Serialize(r, Json) + "\n"); }
+            catch (Exception ex) { log.LogError(ex, "Cannot write {Path}", _path); }
+        }
+    }
+
+    public IReadOnlyList<GameRecord> OfUser(string userId)
+    {
+        lock (_lock) return [.. All().Where(g => g.Seats.Any(s => s.UserId == userId)).OrderByDescending(g => g.FinishedAt)];
+    }
+
+    /// <summary>
+    /// Matches stored before accounts existed (the database) join the statistics: a human seat belongs to the account of
+    /// the same name, any other human name to the admin (the owner played under free names). Matches already recorded
+    /// here (same code) are skipped. Memory only: the database stays the source.
+    /// </summary>
+    public async Task ImportLegacyAsync(IGameStore store, UserStore users)
+    {
+        try
+        {
+            var list = await store.ListAsync(5000);
+            var added = 0;
+            lock (_lock)
+            {
+                var known = All().Select(g => g.Code).ToHashSet();
+                foreach (var g in list.OrderBy(x => x.FinishedAt))
+                {
+                    if (g.Seats.Count < 2 || known.Contains(g.Code)) continue;
+                    GameRecordSeat Seat(FinishedSeat s)
+                    {
+                        if (s.Kind == SeatKinds.Bot)
+                        {
+                            var m = System.Text.RegularExpressions.Regex.Match(s.Name ?? "", @"\((.+)\)");
+                            return new GameRecordSeat(s.Name, s.Kind, null, m.Success ? m.Groups[1].Value : null);
+                        }
+                        return new GameRecordSeat(s.Name, s.Kind, s.Kind == SeatKinds.Human ? users.IdByName(s.Name) ?? UserStore.AdminId : null, null);
+                    }
+                    All().Add(new GameRecord(g.Code, g.FinishedAt, g.TargetScore, "?", g.Hands, g.Winner, g.Scores, g.EndReason,
+                        [Seat(g.Seats[0]), Seat(g.Seats[1])]));
+                    added++;
+                }
+                _all = [.. All().OrderBy(x => x.FinishedAt)];
+            }
+            log.LogInformation("Statistics: {Count} stored matches imported from the database", added);
+        }
+        catch (Exception ex) { log.LogError(ex, "Could not import stored matches"); }
+    }
+
+    public static string ComboLabel(string c) => c switch
+    {
+        "?" => "раньше (не записано)",
+        "none" => "без комбинаций",
+        "noHundred" => "без 100 и 4 карт",
+        "noFours" => "без 4 карт",
+        _ => "все комбинации",
+    };
+
+    public Dashboard Build(string userId)
+    {
+        var games = OfUser(userId); // newest first
+        int Me(GameRecord g) => g.Seats[0].UserId == userId ? 0 : 1;
+        bool? Won(GameRecord g) => g.Winner is { } w ? w == Me(g) : null;
+
+        var total = new Tally(games.Count, games.Count(g => Won(g) == true));
+        // Streaks over finished games, oldest to newest.
+        int run = 0, best = 0;
+        foreach (var g in games.AsEnumerable().Reverse())
+        {
+            run = Won(g) == true ? run + 1 : 0;
+            best = Math.Max(best, run);
+        }
+        var current = 0;
+        foreach (var g in games)
+        {
+            if (Won(g) != true) break;
+            current++;
+        }
+
+        var byBot = games
+            .Where(g => g.Seats[1 - Me(g)].Kind == SeatKinds.Bot)
+            .GroupBy(g => g.Seats[1 - Me(g)].Bot ?? "bot")
+            .Select(grp => new BotStat(grp.Key, grp.Count(), grp.Count(g => Won(g) == true),
+                Math.Round(grp.Average(g => g.Scores[Me(g)] - g.Scores[1 - Me(g)]), 1)))
+            .OrderByDescending(b => b.Games).ToList();
+
+        NamedTally[] Group(Func<GameRecord, string> key) => [.. games.GroupBy(key)
+            .Select(grp => new NamedTally(grp.Key, grp.Count(), grp.Count(g => Won(g) == true))).OrderByDescending(t => t.Games)];
+
+        var humans = games.Where(g => g.Seats[1 - Me(g)].Kind != SeatKinds.Bot)
+            .GroupBy(g => g.Seats[1 - Me(g)].Name ?? "игрок")
+            .Select(grp => new NamedTally(grp.Key, grp.Count(), grp.Count(g => Won(g) == true))).OrderByDescending(t => t.Games).Take(8).ToList();
+
+        var today = DateTime.Now.Date;
+        var days = Enumerable.Range(0, 14).Select(i => today.AddDays(i - 13)).Select(d =>
+        {
+            var day = games.Where(g => g.FinishedAt.ToLocalTime().Date == d).ToList();
+            return new DayStat(d.ToString("yyyy-MM-dd"), day.Count, day.Count(g => Won(g) == true));
+        }).ToList();
+
+        var recent = games.Take(10).Select(g =>
+        {
+            var opp = g.Seats[1 - Me(g)];
+            var name = opp.Kind == SeatKinds.Bot ? $"Бот ({opp.Bot})" : opp.Name ?? "игрок";
+            return new RecentGame(g.FinishedAt, name, [g.Scores[Me(g)], g.Scores[1 - Me(g)]], Won(g), g.TargetScore, g.Hands);
+        }).ToList();
+
+        return new Dashboard(total, games.Count == 0 ? 0 : Math.Round(games.Average(g => (double)g.Hands), 1), current, best, byBot,
+            Group(g => $"до {g.TargetScore}"), Group(g => ComboLabel(g.Combos)), humans, days, recent);
+    }
+}

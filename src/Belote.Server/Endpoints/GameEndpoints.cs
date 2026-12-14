@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Belote.Engine;
+using Belote.Server.Auth;
 using Belote.Server.Games;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
@@ -37,8 +38,12 @@ public static class GameEndpoints
                 g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.HundredEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds)));
 
         // Create a game and take the first seat. opponent: "bot" (default) or "open" (wait for someone to join).
-        api.MapPost("/games", (CreateGameRequest req, GameManager games) =>
+        api.MapPost("/games", (CreateGameRequest req, HttpContext http, GameManager games) =>
         {
+            // People play from the browser after signing in; external agents stay open (docs/agent-protocol.md).
+            var user = AuthEndpoints.Current(http);
+            if (user is null && Kind(req.Kind) == SeatKinds.Human)
+                return Results.Json(new { error = "Нужен вход." }, statusCode: 401);
             RuleSet? rules = req.Rules;
             try
             {
@@ -55,17 +60,20 @@ public static class GameEndpoints
                 return Results.BadRequest(new { error = $"Unknown bot '{botName}'." });
 
             var session = games.Create(rules, req.Seed);
-            var seat = session.Claim(Clean(req.Name) ?? "Игрок", Kind(req.Kind))!;
+            var seat = session.Claim(user?.Username ?? Clean(req.Name) ?? "Игрок", Kind(req.Kind), userId: user?.Id)!;
             if (opponent == "bot")
-                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed()) /* not derived from the match seed */);
+                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed()) /* not derived from the match seed */, botName: botName);
             return Results.Ok(new SeatTicket(session.Id, seat.Index, seat.Token!));
         });
 
-        api.MapPost("/games/{id}/join", (string id, JoinRequest req, GameManager games) =>
+        api.MapPost("/games/{id}/join", (string id, JoinRequest req, HttpContext http, GameManager games) =>
         {
+            var user = AuthEndpoints.Current(http);
+            if (user is null && Kind(req.Kind) == SeatKinds.Human)
+                return Results.Json(new { error = "Нужен вход." }, statusCode: 401);
             var session = games.Get(id);
             if (session is null) return Results.NotFound(new { error = "Игра не найдена." });
-            var seat = session.Claim(Clean(req.Name) ?? "Игрок", Kind(req.Kind));
+            var seat = session.Claim(user?.Username ?? Clean(req.Name) ?? "Игрок", Kind(req.Kind), userId: user?.Id);
             return seat is null
                 ? Results.Conflict(new { error = "Мест нет." })
                 : Results.Ok(new SeatTicket(session.Id, seat.Index, seat.Token!));
@@ -102,12 +110,13 @@ public static class GameEndpoints
 
         // History: finished matches kept in the database (empty without one). They are over, so their hidden cards may be
         // shown; the list carries names and scores only.
-        api.MapGet("/history", async (int? limit, IGameStore store, CancellationToken ct) =>
-            Results.Ok(await store.ListAsync(limit ?? 50, ct)));
+        api.MapGet("/history", async (int? limit, HttpContext http, IGameStore store, CancellationToken ct) =>
+            AuthEndpoints.Current(http) is null ? Results.Json(new { error = "Нужен вход." }, statusCode: 401) : Results.Ok(await store.ListAsync(limit ?? 50, ct)));
         // Training examples: every decision of the stored matches by seats of one kind (default people): what the seat saw
         // (its own view, legal actions included) and the action it chose. For an opponent model (AGENTS.md, open task 3).
-        api.MapGet("/history/decisions", async (string? kind, int? games, bool? forced, IGameStore store, CancellationToken ct) =>
+        api.MapGet("/history/decisions", async (string? kind, int? games, bool? forced, HttpContext http, IGameStore store, CancellationToken ct) =>
         {
+            if (AuthEndpoints.Current(http)?.Role != Auth.Roles.Admin) return Results.Json(new { error = "Только для администратора." }, statusCode: 403);
             var wanted = kind ?? SeatKinds.Human;
             var rows = new List<object>();
             foreach (var summary in await store.ListAsync(games ?? 50, ct))
@@ -123,8 +132,9 @@ public static class GameEndpoints
             }
             return Results.Ok(rows);
         });
-        api.MapGet("/history/{key:long}", async (long key, IGameStore store, CancellationToken ct) =>
-            await store.LoadAsync(key, ct) is { } g
+        api.MapGet("/history/{key:long}", async (long key, HttpContext http, IGameStore store, CancellationToken ct) =>
+            AuthEndpoints.Current(http) is null ? Results.Json(new { error = "Нужен вход." }, statusCode: 401)
+            : await store.LoadAsync(key, ct) is { } g
                 ? Results.Ok(new { review = g.Review(), seats = g.Seats, code = g.Code, finishedAt = g.FinishedAt })
                 : Results.NotFound(new { error = "Партия не найдена." }));
 

@@ -21,6 +21,10 @@ public sealed class Seat
     public string? Kind { get; set; }
     public string? Token { get; set; }
     public IBot? Bot { get; set; }
+    /// <summary>The signed-in account that took this seat (null for bots and agents).</summary>
+    public string? UserId { get; set; }
+    /// <summary>The built-in bot's name ("expert" …).</summary>
+    public string? BotName { get; set; }
     public bool Taken => Kind is not null;
     /// <summary>Open WebSocket connections of this seat.</summary>
     public int Connections { get; set; }
@@ -86,7 +90,7 @@ public sealed class GameSession
             System.Text.Encoding.UTF8.GetBytes(s.Token), System.Text.Encoding.UTF8.GetBytes(token)));
 
     /// <summary>Takes a free seat. Returns null when the table is full.</summary>
-    public Seat? Claim(string name, string kind, IBot? bot = null)
+    public Seat? Claim(string name, string kind, IBot? bot = null, string? userId = null, string? botName = null)
     {
         Seat? seat;
         lock (_lock)
@@ -96,6 +100,8 @@ public sealed class GameSession
             seat.Name = name;
             seat.Kind = kind;
             seat.Bot = bot;
+            seat.UserId = userId;
+            seat.BotName = botName;
             seat.Token = Seat.NewToken();
             seat.LastSeen = _time.GetUtcNow();
             if (Seats.All(s => s.Taken))
@@ -259,6 +265,20 @@ public sealed class GameSession
             return new FinishedGame(Id, CreatedAt, FinishedAt ?? _time.GetUtcNow(), State.Seed, State.Rules,
                 [.. Seats.Select(s => new FinishedSeat(s.Index, s.Name, s.Kind))],
                 State.Winner, [State.Scores[0], State.Scores[1]], State.History.Length, State.EndReason, [.. _journal]);
+        }
+    }
+
+    /// <summary>The finished match for the statistics and notifications (null while it is going).</summary>
+    public GameRecord? Record()
+    {
+        lock (_lock)
+        {
+            if (Status != SessionStatus.Finished) return null;
+            var r = Rules;
+            var combos = !r.CombinationsEnabled ? "none" : r.FourOfAKindEnabled ? "all" : r.HundredEnabled ? "noFours" : "noHundred";
+            return new GameRecord(Id, FinishedAt ?? _time.GetUtcNow(), r.TargetScore, combos, State.History.Length, State.Winner,
+                [State.Scores[0], State.Scores[1]], State.EndReason,
+                [.. Seats.Select(s => new GameRecordSeat(s.Name, s.Kind, s.UserId, s.BotName))]);
         }
     }
 

@@ -204,6 +204,27 @@ opponent model (open task 3): `GET /api/history/decisions?kind=human&games=50&fo
 `forced` (only one legal action; left out unless `forced=true`). `kind` is `human`, `agent` or `bot`. First data: 4 games of
 one player against the expert = 192 free decisions (154 plays, 16 bidding, 13 declarations, 9 shows).
 
+## Accounts, dashboards, settings (web shell)
+
+- **Login.** The web client starts at a login page; the left menu (Дашборд / Игры / История / Настройки) follows. At the
+  bottom the user's name opens a menu: «Пользователи» (admin only) and «Выйти» (everybody). Phones get a drawer menu.
+- **Admin** is not stored: name and password come from configuration `Admin:Username` / `Admin:Password`
+  (`appsettings.json`, better `appsettings.Local.json` which is git-ignored, or env `Admin__Password`). Empty password =
+  admin login disabled. The admin adds / stops / deletes users and sets their passwords (`/api/admin/users`).
+- **Users** live in `data/users.json` (PBKDF2 hashes; `Data:Dir` changes the folder, git-ignored), sessions are cookies
+  (`belote_session`, in memory: a restart signs everybody out). A stopped / deleted user is signed out at once.
+  Browser games need a login (`POST /api/games`, `/join` with kind `human`); **agents (`kind: "agent"`) stay open** — the
+  seat token is still the only credential in a game. `/api/history*` needs a login (`decisions`: admin).
+- **Dashboards** (`GET /api/me/dashboard`): from `data/games.jsonl` (`StatsStore`, one line per finished match with the
+  account ids of the seats, bot names, rules summary), so they work without SQL Server. By bot, by score target / combination
+  mode, against people, last 14 days, streaks, recent games. The admin may open another user's (`?userId=`).
+- **Settings popup:** per-user defaults of a new game (stored in the user record; the lobby form starts from them and can
+  be changed for one game). Admin tabs: **Туннель** (Cloudflare quick tunnel through `cloudflared`, `TunnelService`, for N
+  minutes or until stopped; `Tunnel:Executable` if it is not in Program Files / PATH) and **Telegram** (`TelegramService`:
+  bot token, chat, "result after every match" switch, keyword). Settings in `data/integrations.json`. A message to the bot
+  with exactly the keyword opens the tunnel and answers with the link; the first such message binds the chat when none is set,
+  later ones from other chats are ignored. The match result goes to the bound chat when `GameManager.GameFinished` fires.
+
 ## Public events
 
 `view.events` = what was said at the table in this hand, in order: `take` (with the card), `pass`, `choose` (suit /
@@ -230,7 +251,7 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
   J-Q-K is no longer offered (10-J-Q may be, from a longer run); the player chooses by declaring first. Bots pick the most
   valuable complete set (`Combinations.Best`; four kings + tierce 120 > hundred 100).
 - Declarations only during trick 1 before playing your card (`declare:<id>`, the opponent sees only the kind). Showing
-  (`show`, `BeloteGame.ShowTrick`): the only declarer, or the **senior** of two (stronger best combination: four > runs;
+  (`show`, `BeloteGame.ShowTrick`): **a lone declarer does not show at all** (nobody to compare with — no "бой комбинаций"; it counts by itself once the declarations are settled); with two declarers the **senior** of two (stronger best combination: four > runs;
   longer; higher card; trump run; full tie → the elder), may show in trick 2 before its card. If the senior shows, the
   junior may not show at all. If the senior plays its trick-2 card without showing, the junior may show — right away if it
   answers the senior in trick 2, else in trick 3 before its card. Not shown = does not count. Once nobody may show any
@@ -273,7 +294,11 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    play — done as `PlayInference` (off; arena `infer=1`, `temp=X`): deals weighted by "throws its cheapest losing card".
    Arena vs. expert (hands, 3000 pairs): **−0.07 ± 0.17** — no gain, so it stays off. The expert itself does not throw the
    cheapest card (it discards by exact search), so the model does not fit it; retry against human games later (with a
-   `temp` fitted to how people discard); (b) + (c) done as `InfoSetTricks` (off; arena `infoset=N`, `worlds=N`): `InfoSetSearch` over ALL consistent opponent
+   `temp` fitted to how people discard). People throw the cheapest card 69 of 73 times (95 %, the owner's games, can't win the
+   trick with a choice of 2+ cards of the suit). Arena against such an opponent (`cheap=1` makes the expert do the same; hands, 3000 pairs):
+   `infer=1,cheap=1` vs `cheap=1` **+0.04 ± 0.14**, `infer=1` vs `expert` **+0.05 ± 0.13**: still no gain, stays off.
+   `hide=0.3` (play a card the opponent already knows I hold, from a declared combination, over a new one when the value
+   is within 0.3) vs `expert`: **+0.05 ± 0.13**, no measurable effect (rare position), stays off (`HideMargin` 0); (b) + (c) done as `InfoSetTricks` (off; arena `infoset=N`, `worlds=N`): `InfoSetSearch` over ALL consistent opponent
    hands, one card of mine for the worlds I cannot tell apart (tests: equals the solver with one world, strictly below
    the clairvoyant value in ~10 % of moves). Arena vs. expert (hands, 2000 pairs): infoset=3 **−0.03 ± 0.21**,
    infoset=4 **−0.08 ± 0.21** — no gain, stays off. Likely reasons: the opponent is modelled as seeing my cards in each

@@ -1,8 +1,13 @@
 using System.Text.Json.Serialization;
 using Belote.Server.Endpoints;
+using Belote.Server.Auth;
 using Belote.Server.Games;
+using Belote.Server.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+// Personal overrides (the admin password, ...) that stay out of git.
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false);
+builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
@@ -16,6 +21,15 @@ if (builder.Configuration.GetConnectionString("Belote") is { Length: > 0 } conne
 else
     builder.Services.AddSingleton<IGameStore, NullGameStore>();
 builder.Services.AddSingleton<GameManager>();
+builder.Services.AddSingleton<DataPaths>();
+builder.Services.AddSingleton<UserStore>();
+builder.Services.AddSingleton<SessionStore>();
+builder.Services.AddSingleton<StatsStore>();
+builder.Services.AddSingleton<IntegrationSettings>();
+builder.Services.AddSingleton<TunnelService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<TunnelService>());
+builder.Services.AddSingleton<TelegramService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<TelegramService>());
 builder.Services.AddHostedService<GameClockService>();
 
 var app = builder.Build();
@@ -24,6 +38,19 @@ app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSecond
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+// Every finished match: the statistics for the dashboards and a short note to Telegram.
+var manager = app.Services.GetRequiredService<GameManager>();
+var stats = app.Services.GetRequiredService<StatsStore>();
+var telegram = app.Services.GetRequiredService<TelegramService>();
+manager.GameFinished += record =>
+{
+    stats.Add(record);
+    telegram.NotifyFinished(record);
+};
+
+_ = stats.ImportLegacyAsync(app.Services.GetRequiredService<IGameStore>(), app.Services.GetRequiredService<UserStore>());
+
+app.MapAuthEndpoints();
 app.MapGameEndpoints();
 
 // SPA: the built web client lives in wwwroot (npm run build in src/Belote.Web).

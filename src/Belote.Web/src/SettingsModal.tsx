@@ -1,0 +1,274 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api, type GameSettings, type Integrations, type Me } from './api'
+import { GameSettingsForm, MOVE_MAX, MOVE_MIN, RESERVE_MAX, clamp } from './GameSettingsForm'
+
+type Tab = 'game' | 'tunnel' | 'telegram'
+
+/** Popup "Настройки": defaults of a new game (everybody); Cloudflare tunnel and Telegram (admin). */
+export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () => void; onSaved: (me: Me) => void }) {
+  const [tab, setTab] = useState<Tab>('game')
+  const isAdmin = me.role === 'admin'
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'game', label: 'Игра' },
+    ...(isAdmin ? [{ id: 'tunnel' as const, label: 'Туннель' }, { id: 'telegram' as const, label: 'Telegram' }] : []),
+  ]
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Настройки">
+        <div className="modal-head">
+          <h2>Настройки</h2>
+          <button className="ghost" onClick={onClose} aria-label="Закрыть">
+            ✕
+          </button>
+        </div>
+        {tabs.length > 1 && (
+          <div className="tabs">
+            {tabs.map((t) => (
+              <button key={t.id} className={`tab ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="modal-body">
+          {tab === 'game' && <GameTab me={me} onSaved={onSaved} />}
+          {tab === 'tunnel' && isAdmin && <TunnelTab />}
+          {tab === 'telegram' && isAdmin && <TelegramTab />}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function GameTab({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
+  const [settings, setSettings] = useState<GameSettings>(me.settings)
+  const [bot, setBot] = useState(me.settings.bot)
+  const [bots, setBots] = useState<string[]>([])
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
+
+  useEffect(() => {
+    api.bots().then(setBots).catch(() => {})
+  }, [])
+
+  async function save() {
+    try {
+      const s = await api.saveSettings({
+        ...settings,
+        moveSeconds: clamp(settings.moveSeconds, MOVE_MIN, MOVE_MAX),
+        reserveSeconds: clamp(settings.reserveSeconds, 0, RESERVE_MAX),
+        bot,
+      })
+      onSaved({ ...me, settings: s })
+      setMsg({ ok: true, text: 'Сохранено. Эти значения будут в каждой новой игре.' })
+    } catch (e) {
+      setMsg({ ok: false, text: String((e as Error).message ?? e) })
+    }
+  }
+
+  return (
+    <div className="stack">
+      <p className="muted small">Значения по умолчанию для новой игры. В самой игре их можно поменять только на один раз.</p>
+      <GameSettingsForm settings={settings} bot={bot} bots={bots} onChange={(p) => setSettings({ ...settings, ...p })} onBot={setBot} />
+      <button className="primary" onClick={save}>
+        Сохранить
+      </button>
+      {msg && <div className={msg.ok ? 'form-ok' : 'form-error'}>{msg.text}</div>}
+    </div>
+  )
+}
+
+function useIntegrations() {
+  const [data, setData] = useState<Integrations>()
+  const [error, setError] = useState<string>()
+  const reload = useCallback(() => api.integrations().then(setData).catch((e) => setError(String(e.message ?? e))), [])
+  useEffect(() => {
+    reload()
+  }, [reload])
+  return { data, setData, error, setError, reload }
+}
+
+function TunnelTab() {
+  const { data, setData, error, setError, reload } = useIntegrations()
+  const [minutes, setMinutes] = useState<number>()
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  const tunnel = data?.tunnel
+  // While it is starting or has a time limit, keep the status fresh.
+  useEffect(() => {
+    if (tunnel?.state !== 'running' && tunnel?.state !== 'starting') return
+    const t = setInterval(reload, 5000)
+    return () => clearInterval(t)
+  }, [tunnel?.state, reload])
+
+  async function run(f: () => Promise<Integrations>) {
+    setBusy(true)
+    setError(undefined)
+    try {
+      setData(await f())
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!data) return <div className="muted">{error ?? 'Загрузка…'}</div>
+  const m = minutes ?? data.tunnelMinutes
+  const running = tunnel?.state === 'running'
+  return (
+    <div className="stack">
+      <p className="muted small">
+        Временный публичный адрес для этого сервера через Cloudflare (cloudflared, «быстрый туннель»). Любой, у кого есть ссылка, увидит страницу входа —
+        играть смогут только пользователи, которых вы создали.
+      </p>
+      <div className={`status-line ${running ? 'on' : ''}`}>
+        <i className="dot" />
+        {running ? 'Туннель открыт' : tunnel?.state === 'starting' ? 'Открываем туннель…' : tunnel?.state === 'error' ? 'Ошибка' : 'Туннель закрыт'}
+      </div>
+      {running && tunnel?.url && (
+        <div className="link-box">
+          <a href={tunnel.url} target="_blank" rel="noreferrer">
+            {tunnel.url}
+          </a>
+          <button
+            className="secondary small"
+            onClick={() => {
+              navigator.clipboard?.writeText(tunnel.url!)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            }}
+          >
+            {copied ? 'Скопировано' : 'Копировать'}
+          </button>
+        </div>
+      )}
+      {running && tunnel?.expiresAt && (
+        <div className="muted small">Закроется в {new Date(tunnel.expiresAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
+      )}
+      {tunnel?.state === 'error' && tunnel.error && <div className="form-error">{tunnel.error}</div>}
+      {!running && (
+        <label className="field inline">
+          <span>Держать открытым (минут, 0 — пока не остановлю)</span>
+          <input type="number" min={0} max={1440} value={m} onChange={(e) => setMinutes(Number(e.target.value))} />
+        </label>
+      )}
+      <div className="row-buttons">
+        {!running && (
+          <button className="primary" disabled={busy || tunnel?.state === 'starting'} onClick={() => run(() => api.startTunnel(clamp(m, 0, 1440)))}>
+            {busy ? 'Открываем…' : 'Открыть туннель'}
+          </button>
+        )}
+        {(running || tunnel?.state === 'starting') && (
+          <button className="danger" onClick={() => run(api.stopTunnel)}>
+            Остановить туннель
+          </button>
+        )}
+      </div>
+      {error && <div className="form-error">{error}</div>}
+    </div>
+  )
+}
+
+function TelegramTab() {
+  const { data, setData, error } = useIntegrations()
+  const [token, setToken] = useState('')
+  const [chatId, setChatId] = useState<string>()
+  const [keyword, setKeyword] = useState<string>()
+  const [notify, setNotify] = useState<boolean>()
+  const [minutes, setMinutes] = useState<number>()
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
+
+  if (!data) return <div className="muted">{error ?? 'Загрузка…'}</div>
+  const t = data.telegram
+
+  async function save() {
+    setMsg(undefined)
+    try {
+      setData(
+        await api.saveTelegram({
+          token,
+          chatId: chatId ?? t.chatId,
+          keyword: keyword ?? t.keyword,
+          notify: notify ?? t.notify,
+          tunnelMinutes: minutes ?? data!.tunnelMinutes,
+        }),
+      )
+      setToken('')
+      setMsg({ ok: true, text: 'Сохранено.' })
+    } catch (e) {
+      setMsg({ ok: false, text: String((e as Error).message ?? e) })
+    }
+  }
+
+  return (
+    <div className="stack">
+      <p className="muted small">
+        Создайте бота у @BotFather и вставьте его токен. После каждой партии бот пришлёт короткий итог. Ключевое слово: напишите его боту — откроется
+        туннель Cloudflare и бот ответит ссылкой.
+      </p>
+      <label className="field">
+        <span>Токен бота {t.hasToken && <span className="muted small">(сохранён {t.tokenHint}; пусто — не менять)</span>}</span>
+        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="123456:ABC…" autoComplete="off" />
+      </label>
+      <label className="field">
+        <span>Ключевое слово</span>
+        <input value={keyword ?? t.keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="например: открой" maxLength={100} autoComplete="off" />
+      </label>
+      <label className="field">
+        <span>Чат (заполняется само, когда вы впервые напишете боту ключевое слово)</span>
+        <input value={chatId ?? t.chatId} onChange={(e) => setChatId(e.target.value)} placeholder="id чата" autoComplete="off" />
+      </label>
+      <label className="field inline">
+        <span>Туннель по слову держать открытым (минут, 0 — без лимита)</span>
+        <input type="number" min={0} max={1440} value={minutes ?? data.tunnelMinutes} onChange={(e) => setMinutes(Number(e.target.value))} />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={notify ?? t.notify} onChange={(e) => setNotify(e.target.checked)} />
+        <span>Присылать результат после каждой партии</span>
+      </label>
+      <div className="row-buttons">
+        <button className="primary" onClick={save}>
+          Сохранить
+        </button>
+        <button
+          className="secondary"
+          disabled={!t.hasToken || !t.chatId}
+          onClick={() =>
+            api
+              .testTelegram()
+              .then(() => setMsg({ ok: true, text: 'Сообщение отправлено.' }))
+              .catch((e) => setMsg({ ok: false, text: String(e.message ?? e) }))
+          }
+        >
+          Проверить
+        </button>
+        {t.hasToken && (
+          <button
+            className="danger"
+            onClick={() =>
+              api
+                .unbindTelegram()
+                .then((d) => {
+                  setData(d)
+                  setChatId(undefined)
+                  setMsg({ ok: true, text: 'Бот отвязан.' })
+                })
+                .catch((e) => setMsg({ ok: false, text: String(e.message ?? e) }))
+            }
+          >
+            Отвязать
+          </button>
+        )}
+      </div>
+      {msg && <div className={msg.ok ? 'form-ok' : 'form-error'}>{msg.text}</div>}
+    </div>
+  )
+}

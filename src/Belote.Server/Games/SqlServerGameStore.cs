@@ -116,7 +116,7 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
                 SELECT TOP (@limit) GameKey, Code, FinishedAt, Seat0Name, Seat0Kind, Seat1Name, Seat1Kind, Winner, Score0, Score1, Hands, TargetScore, EndReason
                 FROM dbo.Games ORDER BY GameKey DESC
                 """, conn);
-            cmd.Parameters.AddWithValue("@limit", Math.Clamp(limit, 1, 500));
+            cmd.Parameters.AddWithValue("@limit", Math.Clamp(limit, 1, 5000));
             var list = new List<GameSummary>();
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))

@@ -244,8 +244,67 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = await res.json().catch(() => null)
+  // The login session ended (restart, user stopped): back to the login page.
+  if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event('belote-unauthorized'))
   if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`)
   return data as T
+}
+
+// ------------------------------------------------------------------ accounts
+
+export interface UserGameSettings extends GameSettings {
+  bot: string
+}
+
+export interface Me {
+  id: string
+  username: string
+  role: 'admin' | 'user'
+  settings: UserGameSettings
+}
+
+export interface AdminUser {
+  id: string
+  username: string
+  disabled: boolean
+  createdAt: string
+  isAdmin: boolean
+}
+
+export interface TunnelStatus {
+  state: 'stopped' | 'starting' | 'running' | 'error'
+  url?: string
+  expiresAt?: string
+  error?: string
+}
+
+export interface Integrations {
+  tunnel: TunnelStatus
+  tunnelMinutes: number
+  telegram: { hasToken: boolean; tokenHint: string; chatId: string; notify: boolean; keyword: string }
+}
+
+export interface Tally {
+  games: number
+  wins: number
+  losses: number
+}
+export interface NamedTally {
+  name: string
+  games: number
+  wins: number
+}
+export interface Dashboard {
+  total: Tally
+  avgHands: number
+  winStreak: number
+  bestStreak: number
+  byBot: { bot: string; games: number; wins: number; avgScoreDiff: number }[]
+  byTarget: NamedTally[]
+  byCombos: NamedTally[]
+  byOpponent: NamedTally[]
+  days: { day: string; games: number; wins: number }[]
+  recent: { finishedAt: string; opponent: string; scores: number[]; won?: boolean; targetScore: number; hands: number }[]
 }
 
 export const api = {
@@ -255,6 +314,26 @@ export const api = {
     request<SeatTicket>('POST', '/api/games', { name, opponent, bot, rules }),
   history: () => request<HistoryItem[]>('GET', '/api/history?limit=50'),
   join: (gameId: string, name: string) => request<SeatTicket>('POST', `/api/games/${gameId}/join`, { name }),
+
+  me: () => request<Me>('GET', '/api/auth/me'),
+  login: (username: string, password: string) => request<Me>('POST', '/api/auth/login', { username, password }),
+  logout: () => request<unknown>('POST', '/api/auth/logout'),
+  saveSettings: (s: UserGameSettings) => request<UserGameSettings>('PUT', '/api/me/settings', s),
+  dashboard: (userId?: string) => request<Dashboard>('GET', `/api/me/dashboard${userId ? `?userId=${encodeURIComponent(userId)}` : ''}`),
+
+  users: () => request<AdminUser[]>('GET', '/api/admin/users'),
+  addUser: (username: string, password: string) => request<AdminUser>('POST', '/api/admin/users', { username, password }),
+  removeUser: (id: string) => request<unknown>('DELETE', `/api/admin/users/${id}`),
+  setUserPassword: (id: string, password: string) => request<unknown>('POST', `/api/admin/users/${id}/password`, { password }),
+  setUserDisabled: (id: string, disabled: boolean) => request<unknown>('POST', `/api/admin/users/${id}/disabled`, { disabled }),
+
+  integrations: () => request<Integrations>('GET', '/api/admin/integrations'),
+  saveTelegram: (p: { token?: string; chatId?: string; notify?: boolean; keyword?: string; tunnelMinutes?: number }) =>
+    request<Integrations>('PUT', '/api/admin/telegram', p),
+  unbindTelegram: () => request<Integrations>('DELETE', '/api/admin/telegram'),
+  testTelegram: () => request<unknown>('POST', '/api/admin/telegram/test'),
+  startTunnel: (minutes: number) => request<Integrations>('POST', '/api/admin/tunnel/start', { minutes }),
+  stopTunnel: () => request<Integrations>('POST', '/api/admin/tunnel/stop'),
 }
 
 /** The finished match with both hands and the bots' reasons (players only, after the end). */

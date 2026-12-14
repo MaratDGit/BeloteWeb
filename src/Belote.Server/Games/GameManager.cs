@@ -60,11 +60,16 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
 
     private readonly ConcurrentDictionary<string, byte> _saved = new();
 
+    /// <summary>Raised once when a match ends (statistics, Telegram).</summary>
+    public event Action<GameRecord>? GameFinished;
+
     /// <summary>A finished match goes to the store once (a database, when one is configured).</summary>
     private void SaveWhenFinished(GameSession session)
     {
         if (session.Status != SessionStatus.Finished) return;
-        if (store is null || !_saved.TryAdd(session.Id, 0)) { log.LogDebug("Game {Id}: no store or already saved", session.Id); return; }
+        if (!_saved.TryAdd(session.Id, 0)) return;
+        if (session.Record() is { } record) GameFinished?.Invoke(record);
+        if (store is null) return;
         log.LogInformation("Game {Id} finished, saving with {Store}", session.Id, store.GetType().Name);
         if (session.Snapshot() is { } game) _ = store.SaveAsync(game);
     }
