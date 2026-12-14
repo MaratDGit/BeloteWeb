@@ -40,4 +40,14 @@ public class PlayInferenceTests
         var forced = View(new TrickView(0, ["AS", "QS"], 0, 14));
         Assert.Equal(1.0, ExpertBot.PlayLikelihood(forced, T.Cs("KD 9C"), Suit.Hearts, 4.0));
     }
+
+    [Fact]
+    public void Giving_the_nine_of_trump_under_the_jack_says_it_has_no_cheaper_trump()
+    {
+        // I led JH (trump), the opponent answered 9H (14 points) and cannot beat it: with KH (4) it would have given the king.
+        var view = View(new TrickView(0, ["JH", "9H"], 0, 34));
+        var noKing = ExpertBot.PlayLikelihood(view, T.Cs("AD AC"), Suit.Hearts, 4.0);
+        var hasKing = ExpertBot.PlayLikelihood(view, T.Cs("KH AC"), Suit.Hearts, 4.0);
+        Assert.True(noKing > 4 * hasKing, $"no king {noKing}, with king {hasKing}");
+    }
 }

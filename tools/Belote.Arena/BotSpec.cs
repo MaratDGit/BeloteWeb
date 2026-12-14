@@ -11,7 +11,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
 {
     private static readonly Dictionary<string, string[]> Known = new()
     {
-        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl"],
+        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide"],
         ["greedy"] = [],
         ["random"] = [],
     };
@@ -42,7 +42,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
             OpponentTakeThreshold = Double("take", 5.25), OpponentChooseThreshold = Double("choose", 5.0),
             InfoSetTricks = Int("infoset", 0), InfoSetMaxWorlds = Int("worlds", 400),
             PointsWhenDecided = Int("decided", 1) != 0, TieMargin = Double("tie", 0),
-            SmartDeclare = Int("smartdecl", 0) != 0 },
+            SmartDeclare = Int("smartdecl", 0) != 0, CheapDiscard = Int("cheap", 0) != 0, HideMargin = Double("hide", 0) },
         _ => Bots.Create(Name, seed),
     };
 

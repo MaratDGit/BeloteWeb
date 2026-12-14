@@ -67,6 +67,21 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// </summary>
     public bool PlayInference { get; init; }
 
+    /// <summary>
+    /// A human-like discipline for the arena (not for the server): when answering a lead it cannot beat, play the cheapest
+    /// legal card (fewest points, then the weakest) instead of the searched one. People do this about 95 % of the time, so
+    /// it is the opponent against which <see cref="PlayInference"/> is meant to be measured (arena: <c>cheap=1</c>).
+    /// </summary>
+    public bool CheapDiscard { get; init; }
+
+    /// <summary>
+    /// Hide information: among plays whose value is within this many units of the best, prefer a card the opponent already
+    /// knows I hold (it is in a combination I declared, e.g. the J of a declared J-Q-K) over one that would tell it
+    /// something new (the 9 of the same suit). The sampled search sees both as equal because it cannot value what the
+    /// opponent learns. 0 = off (arena: <c>hide=X</c>, try 0.3).
+    /// </summary>
+    public double HideMargin { get; init; }
+
     /// <summary>Play inference: softness of "throws the cheapest card" (points; larger = weaker evidence).</summary>
     public double DiscardTemperature { get; init; } = 4.0;
 
@@ -469,6 +484,12 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var contractor = v.Contractor!.Value;
         var upcard = UpcardOf(v);
 
+        if (CheapDiscard && led is { } lc && !candidates.Any(c => CardValues.Beats(c, lc, trump)))
+        {
+            var cheapest = candidates.OrderBy(c => CardValues.Points(c, trump, v.Rules)).ThenBy(c => (int)c.Rank).ThenBy(c => (int)c.Suit).First();
+            return new(Id(cheapest), explain ? new Explanation(ExplanationKinds.Forced) : null);
+        }
+
         var total = new double[candidates.Count];
         var weightSum = 0.0;
         // The declaration window of the opponent is over: its 9 cards at the start of play gave exactly what it declared.
@@ -532,6 +553,18 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 if (total[i] / div < floor) continue;
                 tied++;
                 if (Key(candidates[i]).CompareTo(Key(candidates[best])) < 0 && total[i] / div >= floor) best = i;
+            }
+        }
+        if (HideMargin > 0)
+        {
+            var known = v.Declarations[me].SelectMany(c => FromInfo(c).Cards).ToHashSet();
+            if (!known.Contains(candidates[best]))
+            {
+                var floor = total[best] / div - HideMargin;
+                var alt = -1;
+                for (var i = 0; i < candidates.Count; i++)
+                    if (known.Contains(candidates[i]) && total[i] / div >= floor && (alt < 0 || total[i] > total[alt])) alt = i;
+                if (alt >= 0) best = alt;
             }
         }
         if (!explain) return new(Id(candidates[best]));
