@@ -150,6 +150,9 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
    Target 101 (GitHub, `play=100,bid=40`, all combinations, 1000 pairs = 2000 matches): `match=1` vs `match=0` wins
    **51.4 % ± 1.4** (Elo +9), units per hand −0.03 ± 0.11 — as at 51, it does not hurt and gains a little; the
    `MatchOdds` table for 101 works. No change needed.
+   Target 101 without four of a kind and without "100" (1000 pairs): `match=1` vs `match=0` wins **50.6 % ± 1.4** (Elo +4),
+   units per hand −0.08 ± 0.09 — no gain here (likely because the `MatchOdds` outcome distribution was measured with all
+   combinations; re-measure it for this mode if match awareness is to help). Matches are longer (9.5 hands vs 8.5).
 7. Points when the match is decided (`PointsWhenDecided`, default on): the hand-points weight next to the match chance is
    0.01 while the match is open and rises to 1 as the win chance (from the scores before the hand) nears 0 or 1
    (`PointsWeight`), so a lost / won match is played for as many points as possible. It cannot lower the win chance.
@@ -168,7 +171,7 @@ hands mode, 16 threads): expert − greedy **+4.2 ± 0.6** units per hand; exper
 (more samples alone gain little — the next gains must come from the method). `ExpertBotTests` checks the
 Strength against GreedyBot in whole matches (GitHub, default `expert`, 300 pairs = 600 matches each): to 51 with all
 combinations **73.3 % ± 3.0** (Elo +176), to 51 without four of a kind **78.5 % ± 2.9** (+225), to 101 without four of a kind
-**86.3 % ± 2.5** (+320; greedy won no pair). A longer match and fewer lucky combinations favour the stronger player more.
+**86.3 % ± 2.5** (+320; greedy won no pair). To 101 without four of a kind and without "100": **88.3 % ± 2.4** (+352, +4.60 ± 0.25 units per hand; within noise of the previous, greedy won no pair). A longer match and fewer lucky combinations favour the stronger player more.
 Not measured: against people, "no combinations", to 101 with all combinations. solver against plain minimax over the engine's `LegalCards`. The server runs each bot once per position (`Seat.TryScheduleBot`)
 and the bot locks itself (the solver is not thread-safe).
 
