@@ -14,6 +14,7 @@ const string usage = """
       --seed S     first seed (default 1); seeds S .. S+N-1
       --threads T  parallel games (default: processor count)
       --target T   match target score (default from RuleSet)
+      --combos C   all (default) | no4 (without four of a kind) | none (no combinations; Belote still counts)
       --csv PATH   write one line per hand
       --save PATH  progress file: every finished pair is saved at once; run the same command again after a crash or
                    power cut and it goes on where it stopped (a larger --pairs extends a finished run)
@@ -54,6 +55,15 @@ try
             case "--seed": firstSeed = ulong.Parse(value, CultureInfo.InvariantCulture); break;
             case "--threads": threads = int.Parse(value, CultureInfo.InvariantCulture); break;
             case "--target": rules = rules with { TargetScore = int.Parse(value, CultureInfo.InvariantCulture) }; break;
+            case "--combos":
+                rules = value switch
+                {
+                    "all" => rules with { CombinationsEnabled = true, FourOfAKindEnabled = true },
+                    "no4" => rules with { CombinationsEnabled = true, FourOfAKindEnabled = false },
+                    "none" => rules with { CombinationsEnabled = false },
+                    _ => throw new ArgumentException("--combos is all, no4 or none."),
+                };
+                break;
             case "--csv": csv = value; break;
             case "--save": save = value; break;
             default: throw new ArgumentException($"Unknown option {args[i]}.");
