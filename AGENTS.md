@@ -32,6 +32,7 @@ src/
     InfoSetSearch.cs             endgame search over all consistent opponent hands (ExpertBot `InfoSetTricks`, off)
     Explanation.cs               BotDecision / Explanation: why a bot chose an action (structured, UI turns it into Russian)
     MatchReplay.cs               journal (seed + actions + explanations) -> MatchReview: every hand / step with both hands
+    BidFeatures.cs               numbers describing a bidding option (features of a learned evaluator, bidder's knowledge only)
     MatchOdds.cs                 chance to win the match from a score (DP over a measured hand-outcome distribution)
   Belote.Server/                 ASP.NET Core minimal API, serves the built web client from wwwroot
     Games/GameSession.cs         one server-authoritative match: seats, tokens, lock, clock, revision, long-poll wait
@@ -46,6 +47,7 @@ src/
     src/GameView.tsx             table over the seat WebSocket (bubbles, held trick, clocks)
     src/ReviewView.tsx           "Разбор партии": after the match, step by step with both hands and the bots' reasons
     src/index.css                felt table design + all animations (deal-in, fly-from-*, collect-*, bubble-*, flip-in)
+  Belote.Learn/                  self-play data for a learned bidding evaluator (`gen`; run on GitHub: Actions → Bidding data)
 tests/
   Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, showing, scoring, clocks, solver / infoset
                                  search / play inference, match odds, whole bot matches

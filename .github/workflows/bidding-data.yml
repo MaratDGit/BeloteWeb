@@ -1,0 +1,93 @@
+# Self-play data for the learned bidding evaluator (tools/Belote.Learn, `gen`). Heavy: it runs here, not on the dev machine.
+# The deals are split over `shards` parallel jobs; each uploads its JSON lines as an artifact (arena-style resume through
+# the Actions cache: run again with the same inputs and every shard skips the deals it already has).
+name: Bidding data
+
+on:
+  workflow_dispatch:
+    inputs:
+      first:
+        description: 'First seed'
+        required: true
+        default: '1'
+      count:
+        description: 'Number of deals in total (18 labelled options each)'
+        required: true
+        default: '4000'
+      play:
+        description: 'Samples per move of the playing bots (the label is the result of that play)'
+        required: true
+        default: '20'
+      shards:
+        description: 'Parallel jobs (1..20)'
+        required: true
+        default: '8'
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      per: ${{ steps.plan.outputs.per }}
+    steps:
+      - id: plan
+        env:
+          COUNT: ${{ inputs.count }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          set -e
+          [ "$SHARDS" -ge 1 ] && [ "$SHARDS" -le 20 ] || { echo "shards must be 1..20"; exit 1; }
+          echo "per=$(( (COUNT + SHARDS - 1) / SHARDS ))" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(seq 0 $((SHARDS - 1)) | paste -sd, - | sed 's/^/{\"shard\":[/; s/$/]}/')" >> "$GITHUB_OUTPUT"
+
+  gen:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.4xx'
+      - name: Build
+        run: dotnet build -c Release tools/Belote.Learn
+
+      - name: Shard
+        id: shard
+        env:
+          RUN: ${{ inputs.first }}|${{ needs.plan.outputs.per }}|${{ inputs.play }}|${{ matrix.shard }}
+        run: |
+          echo "key=bidding-$(printf '%s' "$RUN" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "first=$(( ${{ inputs.first }} + ${{ matrix.shard }} * ${{ needs.plan.outputs.per }} ))" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: data.jsonl
+          key: ${{ steps.shard.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.shard.outputs.key }}-
+
+      - name: Generate
+        run: |
+          dotnet tools/Belote.Learn/bin/Release/net10.0/Belote.Learn.dll gen \
+            --first "${{ steps.shard.outputs.first }}" --count "${{ needs.plan.outputs.per }}" \
+            --play "${{ inputs.play }}" --out data.jsonl
+
+      - name: Save progress
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data.jsonl
+          key: ${{ steps.shard.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bidding-data-${{ matrix.shard }}
+          path: data.jsonl
+          if-no-files-found: ignore
