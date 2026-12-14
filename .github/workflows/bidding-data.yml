@@ -6,6 +6,16 @@ name: Bidding data
 on:
   workflow_dispatch:
     inputs:
+      task:
+        description: 'gen = self-play labels; botvalue = what the expert bot thinks every option is worth (deals with seed % 5 == 0)'
+        required: true
+        type: choice
+        options: [gen, botvalue]
+        default: gen
+      bid:
+        description: 'botvalue only: bid samples of the bot (120 = the real bot)'
+        required: true
+        default: '120'
       first:
         description: 'First seed'
         required: true
@@ -61,7 +71,7 @@ jobs:
       - name: Shard
         id: shard
         env:
-          RUN: ${{ inputs.first }}|${{ needs.plan.outputs.per }}|${{ inputs.play }}|${{ matrix.shard }}
+          RUN: ${{ inputs.task }}|${{ inputs.bid }}|${{ inputs.first }}|${{ needs.plan.outputs.per }}|${{ inputs.play }}|${{ matrix.shard }}
         run: |
           echo "key=bidding-$(printf '%s' "$RUN" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
           echo "first=$(( ${{ inputs.first }} + ${{ matrix.shard }} * ${{ needs.plan.outputs.per }} ))" >> "$GITHUB_OUTPUT"
@@ -74,9 +84,10 @@ jobs:
 
       - name: Generate
         run: |
-          dotnet tools/Belote.Learn/bin/Release/net10.0/Belote.Learn.dll gen \
+          dotnet tools/Belote.Learn/bin/Release/net10.0/Belote.Learn.dll ${{ inputs.task }} \
             --first "${{ steps.shard.outputs.first }}" --count "${{ needs.plan.outputs.per }}" \
-            --play "${{ inputs.play }}" --out data.jsonl
+            $( [ "${{ inputs.task }}" = gen ] && echo --play "${{ inputs.play }}" || echo --bid "${{ inputs.bid }}" ) \
+            --out data.jsonl
 
       - name: Save progress
         if: always()
@@ -88,6 +99,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bidding-data-${{ matrix.shard }}
+          name: ${{ inputs.task }}-data-${{ matrix.shard }}
           path: data.jsonl
           if-no-files-found: ignore

@@ -9,6 +9,17 @@ using Belote.Engine;
 // contractor is written next to the features of the option. Heavy: run it on GitHub (Actions → Bidding data), not here.
 
 const string usage = """
+    Belote.Learn botvalue --first S --count N --out PATH [--bid B] [--threads T]
+      what the expert bot thinks every bidding option is worth (average result, no match awareness), for the deals
+      with seed % 5 == 0 in S .. S+N-1 (the test deals of `train`); heavy, run on GitHub
+    Belote.Learn compare --data a.jsonl ... --bot x.jsonl ...
+      real result vs the bot's value vs the linear model, on the same options
+
+
+    Belote.Learn train --data a.jsonl b.jsonl ... [--lambda L] [--out model.json]
+      ridge regression of the contractor's result on the option's features; reports the fit on held-out deals
+
+
     Belote.Learn gen --first S --count N --out PATH [--play P] [--threads T]
 
       --first S    first seed (seeds S .. S+N-1)
@@ -18,6 +29,9 @@ const string usage = """
       --threads T  parallel deals (default: processor count)
     """;
 
+if (args.Length >= 1 && args[0] == "train") return Trainer.Run(args);
+if (args.Length >= 1 && args[0] == "botvalue") return BotValues.Run(args);
+if (args.Length >= 1 && args[0] == "compare") return Trainer.Compare(args);
 if (args.Length < 1 || args[0] != "gen") { Console.WriteLine(usage); return 1; }
 
 try
@@ -122,4 +136,4 @@ static (int Units, bool Won)? PlayOut(MatchState start, int contractor, Suit? tr
     return (r.HandScore[contractor] - r.HandScore[1 - contractor], r.ContractorWon);
 }
 
-internal sealed record Row(ulong Seed, bool Elder, string Trump, bool Take, double[] X, int Y, bool Won);
+public sealed record Row(ulong Seed, bool Elder, string Trump, bool Take, double[] X, int Y, bool Won);
