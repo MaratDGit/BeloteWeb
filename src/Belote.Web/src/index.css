@@ -1697,3 +1697,7 @@ button:disabled {
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
 }
+
+/* Lobby: history of finished matches */
+.history-block { margin-top: 16px; }
+.history-block .won { color: var(--gold, #e8c46a); }

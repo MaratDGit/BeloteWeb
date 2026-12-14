@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'react'
-import { fetchReview, type ReviewHand, type ReviewResponse, type ReviewStep, type SeatTicket } from './api'
+import { fetchHistoryReview, fetchReview, type ReviewHand, type ReviewResponse, type ReviewStep, type SeatTicket } from './api'
 import { END_REASON, SUIT_SYMBOL, actionIdLabel, explanationText, factText, isRedSuit, stepText } from './cards'
 import { PlayingCard } from './PlayingCard'
 
 /**
  * The finished match, hand by hand and step by step: both hands, the table and, for a bot's move, why it chose it.
- * Opens after the match only (the server does not give hidden cards earlier).
+ * Opens after the match only (the server does not give hidden cards earlier). Either of a seat (`ticket`, just played)
+ * or of a stored match (`historyKey`, from the lobby history).
  */
-export function ReviewView({ ticket, onClose }: { ticket: SeatTicket; onClose: () => void }) {
+export function ReviewView({ ticket, historyKey, onClose }: { ticket?: SeatTicket; historyKey?: number; onClose: () => void }) {
   const [data, setData] = useState<ReviewResponse>()
   const [error, setError] = useState<string>()
   const [handIx, setHandIx] = useState(0)
   const [stepIx, setStepIx] = useState(0)
 
   useEffect(() => {
-    fetchReview(ticket)
-      .then(setData)
-      .catch((e) => setError(String(e.message ?? e)))
-  }, [ticket])
+    const load = ticket ? fetchReview(ticket) : historyKey != null ? fetchHistoryReview(historyKey) : Promise.reject(new Error('Нет партии'))
+    load.then(setData).catch((e) => setError(String(e.message ?? e)))
+  }, [ticket, historyKey])
 
   const hand = data?.review.hands[handIx]
   const steps = hand?.steps ?? []
@@ -43,8 +43,8 @@ export function ReviewView({ ticket, onClose }: { ticket: SeatTicket; onClose: (
   })
 
   const name = (s: number) => {
-    const n = data?.seats[s]?.name ?? (s === ticket.seat ? 'Вы' : 'Соперник')
-    return s === ticket.seat ? `${n} (вы)` : n
+    const n = data?.seats[s]?.name ?? (ticket ? (s === ticket.seat ? 'Вы' : 'Соперник') : `Игрок ${s + 1}`)
+    return ticket && s === ticket.seat ? `${n} (вы)` : n
   }
 
   return (

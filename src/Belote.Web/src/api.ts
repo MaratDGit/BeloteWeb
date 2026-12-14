@@ -193,6 +193,19 @@ export interface ReviewResponse {
   seats: SeatView[]
 }
 
+/** One finished match kept in the database (GET /api/history). */
+export interface HistoryItem {
+  key: number
+  code: string
+  finishedAt: string
+  seats: { index: number; name?: string; kind?: string }[]
+  winner?: number
+  scores: number[]
+  hands: number
+  targetScore: number
+  endReason?: string
+}
+
 export interface SeatTicket {
   gameId: string
   seat: number
@@ -238,6 +251,7 @@ export const api = {
   openGames: () => request<OpenGame[]>('GET', '/api/games'),
   create: (name: string, opponent: 'bot' | 'open', rules: GameSettings, bot?: string) =>
     request<SeatTicket>('POST', '/api/games', { name, opponent, bot, rules }),
+  history: () => request<HistoryItem[]>('GET', '/api/history?limit=50'),
   join: (gameId: string, name: string) => request<SeatTicket>('POST', `/api/games/${gameId}/join`, { name }),
 }
 
@@ -248,6 +262,9 @@ export async function fetchReview(t: SeatTicket): Promise<ReviewResponse> {
   if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`)
   return data as ReviewResponse
 }
+
+/** A stored match replayed from the database (no seat token: it is over, its cards may be shown). */
+export const fetchHistoryReview = (key: number) => request<ReviewResponse>('GET', `/api/history/${key}`)
 
 const TICKETS = 'belote-tickets'
 

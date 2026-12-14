@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { api, DEFAULT_SETTINGS, loadTicket, saveTicket, type GameSettings, type OpenGame, type SeatTicket } from './api'
-import { BOT_LABEL, comboLabel, settingsText, timerText } from './cards'
+import { api, DEFAULT_SETTINGS, loadTicket, saveTicket, type GameSettings, type HistoryItem, type OpenGame, type SeatTicket } from './api'
+import { BOT_LABEL, END_REASON, comboLabel, settingsText, timerText } from './cards'
 import { GameView } from './GameView'
+import { ReviewView } from './ReviewView'
 
 const NAME_KEY = 'belote-name'
 const SETTINGS_KEY = 'belote-settings'
@@ -37,6 +38,8 @@ export function App() {
   const [open, setOpen] = useState<OpenGame[]>([])
   const [error, setError] = useState<string>()
   const [settings, setSettings] = useState<GameSettings>(loadSettings)
+  const [past, setPast] = useState<HistoryItem[]>([])
+  const [reviewKey, setReviewKey] = useState<number>()
 
   function change(patch: Partial<GameSettings>) {
     const next = { ...settings, ...patch }
@@ -60,6 +63,7 @@ export function App() {
   useEffect(() => {
     if (ticket) return
     api.bots().then(setBots).catch(() => {})
+    api.history().then(setPast).catch(() => {})
     const load = () => api.openGames().then(setOpen).catch(() => {})
     load()
     const t = setInterval(load, 3000)
@@ -240,8 +244,55 @@ export function App() {
           </section>
         </div>
 
+        <section className="card-block history-block">
+          <div className="block-title">История партий</div>
+          {past.length === 0 ? (
+            <div className="muted empty-games">Пока нет сохранённых партий (они появляются после окончания матча, если подключена база).</div>
+          ) : (
+            <div className="games-table-wrap">
+              <table className="games-table">
+                <thead>
+                  <tr>
+                    <th>Когда</th>
+                    <th>Игроки</th>
+                    <th>Счёт</th>
+                    <th className="hide-sm">Раздач</th>
+                    <th className="hide-sm">Итог</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {past.map((h) => {
+                    const [a, b] = [h.seats[0], h.seats[1]]
+                    const nm = (s?: { name?: string }) => s?.name ?? 'игрок'
+                    return (
+                      <tr key={h.key}>
+                        <td className="muted">{new Date(h.finishedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+                        <td>
+                          <b className={h.winner === 0 ? 'won' : ''}>{nm(a)}</b> — <b className={h.winner === 1 ? 'won' : ''}>{nm(b)}</b>
+                        </td>
+                        <td>
+                          {h.scores[0]} : {h.scores[1]} <span className="muted small">до {h.targetScore}</span>
+                        </td>
+                        <td className="muted hide-sm">{h.hands}</td>
+                        <td className="muted hide-sm">{h.endReason && h.endReason !== 'score' ? (END_REASON[h.endReason] ?? h.endReason) : ''}</td>
+                        <td>
+                          <button className="secondary" onClick={() => setReviewKey(h.key)}>
+                            Разбор
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
         {error && <div className="error-toast static">{error}</div>}
       </div>
+      {reviewKey != null && <ReviewView historyKey={reviewKey} onClose={() => setReviewKey(undefined)} />}
     </div>
   )
 }
