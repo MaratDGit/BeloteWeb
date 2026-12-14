@@ -91,7 +91,7 @@ under long full load); big runs belong on GitHub: **Actions → Arena → Run wo
 bots, mode, pairs, seed, shards: the seeds are split over `shards` parallel jobs, default 4, up to 20, and a final job
 merges them; `Belote.Arena --merge a.arena.jsonl b.arena.jsonl` gives the same report as one run; report on the run
 page, CSV + progress files as an artifact). Each shard's progress file is kept in the
-Actions cache per (bots, mode, seed, pairs per shard, shard): a run that stopped (6 h limit, cancel) goes on when started again with the same
+Actions cache per (commit, bots, mode, target, combinations, seed, pairs per shard, shard): a run that stopped (6 h limit, cancel) goes on when started again with the same
 inputs. **Accept a bot change only when the arena shows it**: the 95% interval of "A − B, units per hand" above zero
 against the previous version.
 

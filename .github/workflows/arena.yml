@@ -2,7 +2,8 @@
 # Run it from the Actions tab: "Arena" → "Run workflow", fill in the bots and options.
 # The seeds are split over `shards` parallel jobs (each on its own runner), then one job merges them into the report.
 # Every shard keeps its progress in the Actions cache (--save): if a run stops (time limit, cancel), run it again with
-# exactly the same inputs and each shard goes on where it stopped. The report is shown on the run's page; the CSV and
+# exactly the same inputs on the same commit and each shard goes on where it stopped (the commit is part of the cache
+# key: a changed bot is never answered with the results of the old one). The report is shown on the run's page; the CSV and
 # the progress files are attached as an artifact.
 name: Arena
 
@@ -88,7 +89,7 @@ jobs:
       - name: Shard
         id: shard
         env:
-          RUN: ${{ inputs.bot_a }}|${{ inputs.bot_b }}|${{ inputs.mode }}|${{ inputs.target }}|${{ inputs.combos }}|${{ inputs.seed }}|${{ needs.plan.outputs.per }}|${{ matrix.shard }}
+          RUN: ${{ inputs.bot_a }}|${{ inputs.bot_b }}|${{ inputs.mode }}|${{ github.sha }}|${{ inputs.target }}|${{ inputs.combos }}|${{ inputs.seed }}|${{ needs.plan.outputs.per }}|${{ matrix.shard }}
         run: |
           echo "key=arena-$(printf '%s' "$RUN" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
           echo "seed=$(( ${{ inputs.seed }} + ${{ matrix.shard }} * ${{ needs.plan.outputs.per }} ))" >> "$GITHUB_OUTPUT"
