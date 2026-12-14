@@ -5,7 +5,7 @@ using Belote.Engine;
 namespace Belote.Server.Games;
 
 /// <summary>In-memory registry of sessions (lost on restart; persistence is on the roadmap, see AGENTS.md).</summary>
-public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, IConfiguration? config = null)
+public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, IConfiguration? config = null, IGameStore? store = null)
 {
     /// <summary>
     /// Accept a seed chosen by the client (<c>Games:AllowClientSeed</c>, off by default). The deal follows from the seed
@@ -36,6 +36,7 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
         var actualSeed = seed ?? NewSeed();
         var session = new GameSession(id, BeloteGame.NewMatch(actualSeed, rules), time);
         session.Changed += DriveBots;
+        session.Changed += SaveWhenFinished;
         _sessions[id] = session;
         log.LogInformation("Game {Id} created (seed {Seed})", id, actualSeed);
         return session;
@@ -49,8 +50,23 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
             s.Tick();
             var idle = s.Status == SessionStatus.Waiting && now - s.CreatedAt > TimeSpan.FromHours(2);
             var done = s.FinishedAt is { } f && now - f > TimeSpan.FromHours(6); // the review window needs the finished match for a while
-            if (idle || done) _sessions.TryRemove(s.Id, out _);
+            if (idle || done)
+            {
+                _sessions.TryRemove(s.Id, out _);
+                _saved.TryRemove(s.Id, out _);
+            }
         }
+    }
+
+    private readonly ConcurrentDictionary<string, byte> _saved = new();
+
+    /// <summary>A finished match goes to the store once (a database, when one is configured).</summary>
+    private void SaveWhenFinished(GameSession session)
+    {
+        if (session.Status != SessionStatus.Finished) return;
+        if (store is null || !_saved.TryAdd(session.Id, 0)) { log.LogDebug("Game {Id}: no store or already saved", session.Id); return; }
+        log.LogInformation("Game {Id} finished, saving with {Store}", session.Id, store.GetType().Name);
+        if (session.Snapshot() is { } game) _ = store.SaveAsync(game);
     }
 
     /// <summary>When a bot seat must act, it answers after <see cref="BotDelay"/> from its own observation.</summary>

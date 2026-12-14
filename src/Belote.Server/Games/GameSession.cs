@@ -250,6 +250,18 @@ public sealed class GameSession
         }
     }
 
+    /// <summary>The finished match for storage (null while it is going). Seat names / kinds as they were at the end.</summary>
+    public FinishedGame? Snapshot()
+    {
+        lock (_lock)
+        {
+            if (Status != SessionStatus.Finished) return null;
+            return new FinishedGame(Id, CreatedAt, FinishedAt ?? _time.GetUtcNow(), State.Seed, State.Rules,
+                [.. Seats.Select(s => new FinishedSeat(s.Index, s.Name, s.Kind))],
+                State.Winner, [State.Scores[0], State.Scores[1]], State.History.Length, State.EndReason, [.. _journal]);
+        }
+    }
+
     /// <summary>
     /// The whole finished match with both hands and the bots' reasons, or null while it is still going (the hidden cards
     /// must not leave the server before the end).
