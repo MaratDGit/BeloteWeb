@@ -72,29 +72,29 @@ public class PlayTests
         var dealer = 1 - elder;
         m = BeloteGame.Apply(m, dealer, BeloteGame.LegalActions(m, dealer).Last(a => a.Type == ActionTypes.Play && a.Belote != true).Id);
 
-        // Second trick: not resolved yet, the declarer may show before playing.
+        // Second trick: the dealer declared nothing, so the elder has nobody to compare with: no "show", it just counts.
         Assert.False(m.Hand.DeclarationsResolved);
         Assert.DoesNotContain(BeloteGame.LegalActions(m, m.ToAct!.Value), a => a.Type == ActionTypes.Declare);
         m = PlayUntil(m, s => s.ToAct == elder);
-        Assert.Contains(BeloteGame.LegalActions(m, elder), a => a.Id == "show");
-        m = BeloteGame.Apply(m, elder, "show");
-        Assert.NotNull(PlayerView.For(m, dealer).Declarations[elder][0].Cards);
+        Assert.DoesNotContain(BeloteGame.LegalActions(m, elder), a => a.Id == "show");
         m = PlayUntil(m, s => s.Hand.Tricks.Length == 2);
 
         Assert.True(m.Hand.DeclarationsResolved);
-        if (m.Hand.Declared[dealer].Length == 0 || !m.Hand.Shown[dealer])
-            Assert.Equal(elder, m.Hand.DeclarationWinner);
+        Assert.Equal(elder, m.Hand.DeclarationWinner);
     }
 
     [Fact]
-    public void Declaration_not_shown_does_not_count()
+    public void Declaration_of_two_players_not_shown_does_not_count()
     {
+        // Both declare, nobody shows: nothing counts. (The elder's tierce is declared; the dealer's is set directly.)
         var m = MatchWhere(x => x.Hand.Upcard.Rank != Rank.Jack
             && Combinations.Find(BeloteGame.Apply(x, x.Hand.Elder, "take").Hand.Hands[x.Hand.Elder], x.Rules).Count > 0);
         m = BeloteGame.Apply(m, m.Hand.Elder, "take");
         var elder = m.Hand.Elder;
         m = BeloteGame.Apply(m, elder, BeloteGame.LegalActions(m, elder).First(a => a.Type == ActionTypes.Declare).Id);
-        m = PlayUntil(m, s => s.Hand.Tricks.Length == 2); // plays cards only, never "show"
+        var dealer = 1 - elder;
+        m = m with { Hand = m.Hand with { Declared = m.Hand.Declared.SetItem(dealer, m.Hand.Declared[elder]) } };
+        m = PlayUntil(m, s => s.Hand.Tricks.Length == 3); // plays cards only, never "show"
         Assert.True(m.Hand.DeclarationsResolved);
         Assert.Null(m.Hand.DeclarationWinner);
     }

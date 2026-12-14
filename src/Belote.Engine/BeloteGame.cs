@@ -311,7 +311,8 @@ public static class BeloteGame
         // declarations count; the oldest shown one wins.
         if (!h.DeclarationsResolved && ((h.Tricks.Length >= 2 && !MayStillShow(h, 0) && !MayStillShow(h, 1)) || h.Hands[0].Length == 0))
         {
-            IReadOnlyList<Combination> Counted(int s) => h.Shown[s] ? h.Declared[s] : [];
+            // A lone declarer needs no showing; with two declarers only the shown ones are compared.
+            IReadOnlyList<Combination> Counted(int s) => h.Shown[s] || h.Declared[1 - s].Length == 0 ? h.Declared[s] : [];
             h = h with
             {
                 DeclarationsResolved = true,
@@ -328,7 +329,8 @@ public static class BeloteGame
     /// The trick (0-based) before whose card <paramref name="seat"/> may show its declarations, or null if it may not
     /// (nothing declared, already shown, or no longer allowed). "Объявленную надо показать во второй руке":
     /// <list type="bullet">
-    /// <item>alone, or the senior of two declarers (stronger best combination; equal → the trump run; else the player on
+    /// <item>alone: no showing at all, the declaration counts by itself;</item>
+    /// <item>the senior of two declarers (stronger best combination; equal → the trump run; else the player on
     /// move, <see cref="Combinations.Winner"/>): in the second trick (index 1), before playing its card;</item>
     /// <item>the junior: only if the senior did not show before playing its second-trick card — then right away in the
     /// second trick if it answers the senior there, else in the third trick (index 2) before its card. Once the senior
@@ -339,7 +341,8 @@ public static class BeloteGame
     {
         if (h.Declared[seat].Length == 0 || h.Shown[seat]) return null;
         var other = 1 - seat;
-        if (h.Declared[other].Length == 0) return 1;
+        // Alone with a declaration: nobody to compare with, so no showing ("бой комбинаций") — it simply counts.
+        if (h.Declared[other].Length == 0) return null;
         var senior = Combinations.Winner([h.Declared[0], h.Declared[1]], h.Elder, h.Trump);
         if (senior != other) return 1;
         if (h.Shown[other]) return null;

@@ -139,15 +139,15 @@ public class ShowTests
     }
 
     [Fact]
-    public void Only_declarer_shows_in_trick_two_only()
+    public void Only_declarer_needs_no_show_and_counts_by_itself()
     {
         var m = AfterFirstTrick(ElderCards, DealerCards, "AD", "10D", declareDealer: false);
         var elder = m.Hand.Elder;
-        Assert.True(CanShow(m, elder));
+        Assert.False(CanShow(m, elder));
         m = PlayFirstCard(m);
         m = PlayFirstCard(m);
         Assert.True(m.Hand.DeclarationsResolved);
-        Assert.Null(m.Hand.DeclarationWinner);
+        Assert.Equal(elder, m.Hand.DeclarationWinner);
         Assert.False(CanShow(m, elder));
     }
 
