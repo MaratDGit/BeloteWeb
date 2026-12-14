@@ -91,6 +91,15 @@ public static class GameEndpoints
                 : Results.Json(new { error = r.Error, state = session.Observe(seat) }, statusCode: r.Status);
         });
 
+        // The whole finished match (both hands, bots' reasons) for the review window. Players only, after the end.
+        api.MapGet("/games/{id}/review", (string id, HttpContext http, GameManager games) =>
+        {
+            if (Resolve(id, http, games) is not var (session, _)) return Results.Unauthorized();
+            return session.Review() is { } review
+                ? Results.Ok(new { review, seats = session.Seats.Select(s => new SeatView(s.Index, s.Name, s.Kind, true)) })
+                : Results.Json(new { error = "Партия ещё идёт." }, statusCode: 409);
+        });
+
         api.MapPost("/games/{id}/resign", (string id, HttpContext http, GameManager games) =>
         {
             if (Resolve(id, http, games) is not var (session, seat)) return Results.Unauthorized();

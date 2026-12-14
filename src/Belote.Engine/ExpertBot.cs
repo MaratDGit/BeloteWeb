@@ -40,6 +40,20 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public bool MatchAware { get; init; } = true;
 
     /// <summary>
+    /// Match aware play counts hand points only as a tie-break (0.01 per unit) while the match is open. When the match is
+    /// already decided (win chance near 0 or 1 before the hand) the chance cannot move, so hand points count in full
+    /// (<see cref="PointsWeight"/>) — the bot then simply takes as many points as it can. Cannot lower the win chance.
+    /// </summary>
+    public bool PointsWhenDecided { get; init; } = true;
+
+    /// <summary>
+    /// Play: cards whose average value is within this many units of the best one are equal for practical purposes (the
+    /// estimate is noisy); among them the cheapest card is played (no trump, fewest points, weakest), so a trump or a
+    /// valuable card is not spent for nothing. 0 = off (always the arithmetic best).
+    /// </summary>
+    public double TieMargin { get; init; } = 0.02;
+
+    /// <summary>
     /// Soft inference from the opponent's card play: when it gave a trick away it usually threw its cheapest card, so
     /// deals where it threw a 10 while holding a king are less likely (<see cref="PlayLikelihood"/>). Off by default until
     /// the arena confirms it (arena: <c>infer=1</c>).
@@ -79,26 +93,34 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
     public string ChooseAction(PlayerView view)
     {
-        lock (_dd) return Decide(view); // the solver and the random generator are not thread-safe
+        lock (_dd) return Decide(view, explain: false).ActionId; // the solver and the random generator are not thread-safe
     }
 
-    private string Decide(PlayerView view)
+    /// <summary>Like <see cref="ChooseAction"/>, with the reason: options compared, average values, what it knew.</summary>
+    public BotDecision Decide(PlayerView view)
+    {
+        lock (_dd) return Decide(view, explain: true);
+    }
+
+    private BotDecision Decide(PlayerView view, bool explain)
     {
         var actions = view.LegalActions;
         if (actions.Count == 0) throw new InvalidOperationException("No legal actions.");
+        BotDecision Simple(string id, string kind) => new(id, explain ? new Explanation(kind) : null);
         // Give up a hand that is lost for certain (changes no score, only saves time).
-        if (Bots.SafeConcedeAction(view) is { } concede) return concede;
-        if (actions.Count(a => a.Type != ActionTypes.Concede) == 1) return actions.First(a => a.Type != ActionTypes.Concede).Id;
+        if (Bots.SafeConcedeAction(view) is { } concede) return Simple(concede, ExplanationKinds.Concede);
+        if (actions.Count(a => a.Type != ActionTypes.Concede) == 1)
+            return Simple(actions.First(a => a.Type != ActionTypes.Concede).Id, ExplanationKinds.Forced);
 
         // Declaring only adds points (the opponent learns the cards, which it would see when shown anyway).
-        if (Bots.BestDeclareAction(view) is { } declare) return declare;
+        if (Bots.BestDeclareAction(view) is { } declare) return Simple(declare, ExplanationKinds.Declare);
 
         // "show" is offered only when it counts: to the only / senior declarer, or to the junior after the senior did
         // not show (BeloteGame.ShowTrick). Showing then always scores, so always show.
         if (actions.Any(a => a.Type == ActionTypes.Show))
-            return ActionTypes.Show;
+            return Simple(ActionTypes.Show, ExplanationKinds.Show);
 
-        return view.Phase == nameof(MatchPhase.Bidding) ? Bid(view) : Play(view);
+        return view.Phase == nameof(MatchPhase.Bidding) ? Bid(view, explain) : Play(view, explain);
     }
 
     // ------------------------------------------------------------------ helpers on the view
@@ -339,7 +361,21 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var target = v.Rules.TargetScore;
         var iDealNext = v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me;
         var chance = MatchOdds.WinChance(v.Scores[me] + handScore[me], v.Scores[1 - me] + handScore[1 - me], iDealNext, target);
-        return chance * MatchOdds.UnitsPerChance(target) + 0.01 * units;
+        return chance * MatchOdds.UnitsPerChance(target) + PointsWeight(v, me, iDealNext, target) * units;
+    }
+
+    /// <summary>
+    /// Weight of hand units next to the match chance: 0.01 (tie-break) while the match is open, up to 1 when it is
+    /// decided (chance of the scores before this hand near 0 or 1: <c>4c(1−c)</c> near 0). Constant for one decision, so
+    /// <see cref="Worth"/> still grows with my units and falls with the opponent's (the solver stays exact).
+    /// </summary>
+    private double PointsWeight(PlayerView v, int me, bool iDealNext, int target)
+    {
+        if (!PointsWhenDecided) return 0.01;
+        var c = MatchOdds.WinChance(v.Scores[me], v.Scores[1 - me], iDealNext, target);
+        var open = 4 * c * (1 - c); // 1 = coin flip, 0 = decided
+        var decided = 1 - open;
+        return 0.01 + 0.99 * decided * decided * decided * decided;
     }
 
     private static int[] CombosNow(PlayerView v, IReadOnlyList<Card> oppHand, IReadOnlyList<Card> myHand)
@@ -387,12 +423,12 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
     // ------------------------------------------------------------------ play
 
-    private string Play(PlayerView v)
+    private BotDecision Play(PlayerView v, bool explain)
     {
         var plays = v.LegalActions.Where(a => a.Type == ActionTypes.Play).ToList();
         var candidates = plays.Select(a => Card.Parse(a.Card!)).Distinct().ToList();
         string Id(Card c) => (plays.FirstOrDefault(a => a.Card == c.Code && a.Belote == true) ?? plays.First(a => a.Card == c.Code)).Id;
-        if (candidates.Count == 1) return Id(candidates[0]);
+        if (candidates.Count == 1) return new(Id(candidates[0]), explain ? new Explanation(ExplanationKinds.Forced) : null);
 
         var me = v.Seat;
         var opp = 1 - me;
@@ -410,7 +446,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
         if (InfoSetTricks > 0 && myHand.Count <= InfoSetTricks
             && EndgameByInfoSets(v, k, myHand, led, candidates, upcard, oppHadChance) is { } chosen)
-            return Id(chosen);
+            return new(Id(chosen), explain ? new Explanation(ExplanationKinds.Play, Facts: FactsOf(k, trump)) : null);
 
         for (var s = 0; s < playSamples; s++)
         {
@@ -452,7 +488,40 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var best = 0;
         for (var i = 1; i < candidates.Count; i++)
             if (total[i] > total[best] + 1e-9) best = i;
-        return Id(candidates[best]);
+        var div = weightSum > 0 ? weightSum : 1;
+        var arithmeticBest = best;
+        var tied = 0;
+        if (TieMargin > 0)
+        {
+            // Practically equal moves: keep the expensive card (trump, points) for later, play the cheapest.
+            var floor = total[best] / div - TieMargin;
+            (int Trump, int Points, int Strength) Key(Card c) =>
+                (trump is { } t && c.Suit == t ? 1 : 0, CardValues.Points(c, trump, v.Rules), CardValues.Strength(c, trump));
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                if (total[i] / div < floor) continue;
+                tied++;
+                if (Key(candidates[i]).CompareTo(Key(candidates[best])) < 0 && total[i] / div >= floor) best = i;
+            }
+        }
+        if (!explain) return new(Id(candidates[best]));
+        var options = candidates.Select((c, i) => new ExplainOption(Id(c), total[i] / div, i == best))
+            .OrderByDescending(o => o.Value).ToList();
+        var weighted = MatchAware ? PointsWeight(v, me, v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me, v.Rules.TargetScore) : 1.0;
+        return new(Id(candidates[best]), new Explanation(ExplanationKinds.Play, playSamples, options, Facts: FactsOf(k, trump),
+            PointsWeight: weighted, TieMargin: tied > 1 && best != arithmeticBest ? TieMargin : null));
+    }
+
+    /// <summary>What the bot knew for sure about the opponent's hand (public information only).</summary>
+    private static List<ExplainFact> FactsOf(Knowledge k, Suit? trump)
+    {
+        var facts = new List<ExplainFact>();
+        foreach (var s in Deck.Suits)
+            if (k.Void[(int)s]) facts.Add(new ExplainFact("void", Card.SuitCode(s)));
+        if (k.NoTrumps) facts.Add(new ExplainFact("no-trumps"));
+        else if (k.TrumpCeiling != int.MaxValue) facts.Add(new ExplainFact("no-higher-trump"));
+        foreach (var c in k.KnownOpp) facts.Add(new ExplainFact("holds", c.Code));
+        return facts;
     }
 
     /// <summary>
@@ -537,11 +606,11 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// (round 2) by the opponent model; if it passes too, I choose later in round 2 — knowing then only what I know now
     /// plus its pass, so that choice is the best option on average over the deals where it passed.
     /// </summary>
-    private string Bid(PlayerView v)
+    private BotDecision Bid(PlayerView v, bool explain)
     {
         var options = v.LegalActions.Where(a => a.Type is ActionTypes.Take or ActionTypes.Choose).ToList();
         var pass = v.LegalActions.FirstOrDefault(a => a.Type == ActionTypes.Pass);
-        if (options.Count == 0) return pass!.Id;
+        if (options.Count == 0) return new(pass!.Id, explain ? new Explanation(ExplanationKinds.Forced) : null);
 
         var rules = v.Rules;
         var me = v.Seat;
@@ -559,6 +628,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var later = modelPass && round1 ? SecondRoundContracts(me, upcard.Suit, rules) : [];
 
         var total = new double[now.Count];
+        var myCombos = new double[now.Count];
+        var oppCombos = new double[now.Count];
         var laterTotal = new double[later.Count];
         double passNow = 0, laterPass = 0, weightSum = 0;
         for (var s = 0; s < bidSamples; s++)
@@ -574,7 +645,12 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             weightSum += w;
             double Value(Contract c) => ContractValue(v, my6, opp6, upcard, stock, c);
 
-            for (var i = 0; i < now.Count; i++) total[i] += w * Value(now[i]);
+            for (var i = 0; i < now.Count; i++)
+            {
+                total[i] += w * Value(now[i]);
+                myCombos[i] += w * _lastCombos[me]; // combination points that count in this imagined deal
+                oppCombos[i] += w * _lastCombos[opp];
+            }
             if (!modelPass) continue;
 
             if (round1 && iAmElder)
@@ -619,7 +695,13 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 bestId = options[i].Id;
             }
         }
-        return bestId ?? options[0].Id;
+        var chosen = bestId ?? options[0].Id;
+        if (!explain) return new(chosen);
+        var shown = options.Select((o, i) => new ExplainOption(o.Id, total[i] / weightSum, o.Id == chosen,
+            myCombos[i] / weightSum, oppCombos[i] / weightSum)).ToList();
+        if (pass is not null) shown.Add(new ExplainOption(pass.Id, passValue, pass.Id == chosen));
+        return new(chosen, new Explanation(ExplanationKinds.Bid, bidSamples, shown.OrderByDescending(o => o.Value).ToList(),
+            passValue, pass is null ? null : BidMargin));
     }
 
     private static List<Contract> SecondRoundContracts(int contractor, Suit upcardSuit, RuleSet rules)
@@ -667,6 +749,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             ContractValue(v, my6, opp6, upcard, stock, new Contract(opp, trump, false)));
     }
 
+    /// <summary>Counted combination points per seat in the deal last valued by <see cref="ContractValue"/> (for the explanation).</summary>
+    private int[] _lastCombos = new int[2];
+
     /// <summary>My result-unit advantage (me − opponent) for a contract in one fully known deal, solved exactly.</summary>
     private double ContractValue(PlayerView v, List<Card> my6, List<Card> opp6, Card upcard, List<Card> stock, Contract contract)
     {
@@ -694,6 +779,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         ];
         var combos = new int[2];
         if (Combinations.Winner(decl, v.Elder, trump) is { } winner) combos[winner] = decl[winner].Sum(c => c.Value);
+        _lastCombos = combos;
         var belote = new int[2];
         if (trump is { } t)
             for (var seat = 0; seat < 2; seat++)

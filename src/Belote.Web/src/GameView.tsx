@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { EventView, HandResultView, LegalAction, Observation, PlayerView, SeatTicket, TrickView } from './api'
 import { END_REASON, SUIT_NAME, SUIT_SYMBOL, actionLabel, combinationLabel, eventText, isRedSuit, settingsText } from './cards'
 import { PlayingCard } from './PlayingCard'
+import { ReviewView } from './ReviewView'
 
 /** Live game over the seat WebSocket (reconnects automatically; the server keeps the seat for 240 s). */
 function useGameSocket(ticket: SeatTicket) {
@@ -181,6 +182,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
   const bubbles = useBubbles(v)
   const held = useHeldTrick(v)
   const [showHistory, setShowHistory] = useState(false)
+  const [showReview, setShowReview] = useState(false)
 
   if (!obs || !v) return <div className="loading">Подключение… {error}</div>
 
@@ -236,6 +238,11 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
         <button className="ghost" onClick={() => setShowHistory((x) => !x)}>
           Таблица
         </button>
+        {obs.status === 'Finished' && (
+          <button className="ghost" onClick={() => setShowReview(true)}>
+            Разбор
+          </button>
+        )}
         <button className="ghost" onClick={() => send({ type: 'resign' })} disabled={obs.status !== 'Playing'}>
           Сдаться
         </button>
@@ -502,7 +509,9 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
         </div>
       )}
 
-      {obs.status === 'Finished' && !held && (
+      {showReview && <ReviewView ticket={ticket} onClose={() => setShowReview(false)} />}
+
+      {obs.status === 'Finished' && !held && !showReview && (
         <div className="overlay">
           <div className={`modal result ${v.winner === me ? 'win' : 'lose'}`}>
             <div className="result-icon">{v.winner === me ? '🏆' : '♠'}</div>
@@ -511,6 +520,9 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
               {v.scores[me]} : {v.scores[opp]}
             </p>
             <p className="muted">{END_REASON[v.endReason ?? ''] ?? v.endReason}</p>
+            <button className="action gold big" onClick={() => setShowReview(true)}>
+              Разбор партии
+            </button>
             <button className="primary" onClick={onLeave}>
               Новая игра
             </button>

@@ -48,7 +48,7 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
         {
             s.Tick();
             var idle = s.Status == SessionStatus.Waiting && now - s.CreatedAt > TimeSpan.FromHours(2);
-            var done = s.FinishedAt is { } f && now - f > TimeSpan.FromHours(1);
+            var done = s.FinishedAt is { } f && now - f > TimeSpan.FromHours(6); // the review window needs the finished match for a while
             if (idle || done) _sessions.TryRemove(s.Id, out _);
         }
     }
@@ -72,8 +72,8 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
             {
                 var obs = session.Observe(seat);
                 if (obs.View.LegalActions.Count == 0) return;
-                var id = seat.Bot.ChooseAction(obs.View);
-                var r = session.Submit(seat, id, version);
+                var decision = seat.Bot.Decide(obs.View);
+                var r = session.Submit(seat, decision.ActionId, version, decision.Explanation);
                 if (!r.Ok) log.LogWarning("Bot {Bot} in {Game}: {Error}", seat.Bot.Name, session.Id, r.Error);
             }
             catch (Exception ex)

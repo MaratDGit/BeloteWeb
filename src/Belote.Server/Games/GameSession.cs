@@ -66,6 +66,8 @@ public sealed class GameSession
     public int Revision { get; private set; }
     public DateTimeOffset? FinishedAt { get; private set; }
 
+    private readonly List<JournalStep> _journal = [];
+
     /// <summary>Raised (outside the lock) after every change; the bot driver listens to it.</summary>
     public event Action<GameSession>? Changed;
 
@@ -109,7 +111,7 @@ public sealed class GameSession
 
     public sealed record SubmitResult(bool Ok, string? Error = null, int Status = 200);
 
-    public SubmitResult Submit(Seat seat, string actionId, int? expectedVersion = null)
+    public SubmitResult Submit(Seat seat, string actionId, int? expectedVersion = null, Explanation? explanation = null)
     {
         lock (_lock)
         {
@@ -121,6 +123,7 @@ public sealed class GameSession
             try
             {
                 var next = BeloteGame.Apply(State, seat.Index, actionId);
+                _journal.Add(new JournalStep(seat.Index, actionId, explanation, _time.GetUtcNow()));
                 SetState(next);
             }
             catch (RuleViolationException ex)
@@ -244,6 +247,19 @@ public sealed class GameSession
                     || now - s.LastSeen < TimeSpan.FromSeconds(30))).ToArray(),
                 clock,
                 view);
+        }
+    }
+
+    /// <summary>
+    /// The whole finished match with both hands and the bots' reasons, or null while it is still going (the hidden cards
+    /// must not leave the server before the end).
+    /// </summary>
+    public MatchReview? Review()
+    {
+        lock (_lock)
+        {
+            if (Status != SessionStatus.Finished) return null;
+            return MatchReplay.Build(State.Seed, State.Rules, _journal, State);
         }
     }
 

@@ -30,6 +30,8 @@ src/
     ExpertBot.cs                 strong bot: card counting + inference + sampled deals + exact search (see below)
     DoubleDummySolver.cs         exact minimax over all move sequences of the rest of a hand (both hands known)
     InfoSetSearch.cs             endgame search over all consistent opponent hands (ExpertBot `InfoSetTricks`, off)
+    Explanation.cs               BotDecision / Explanation: why a bot chose an action (structured, UI turns it into Russian)
+    MatchReplay.cs               journal (seed + actions + explanations) -> MatchReview: every hand / step with both hands
     MatchOdds.cs                 chance to win the match from a score (DP over a measured hand-outcome distribution)
   Belote.Server/                 ASP.NET Core minimal API, serves the built web client from wwwroot
     Games/GameSession.cs         one server-authoritative match: seats, tokens, lock, clock, revision, long-poll wait
@@ -42,6 +44,7 @@ src/
     src/App.tsx                  lobby: table of open games (player, code, target, combinations, timer) + one settings
                                  panel (name, target, combinations, clock, bot) for both "create game" and "play vs bot"
     src/GameView.tsx             table over the seat WebSocket (bubbles, held trick, clocks)
+    src/ReviewView.tsx           "Разбор партии": after the match, step by step with both hands and the bots' reasons
     src/index.css                felt table design + all animations (deal-in, fly-from-*, collect-*, bubble-*, flip-in)
 tests/
   Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, showing, scoring, clocks, solver / infoset
@@ -140,6 +143,14 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
    Arena (GitHub, match mode, `play=100,bid=40`, 2 × 400 pairs, seeds 1 and 10001): match wins 52.3 % ± 2.1 and
    51.6 % ± 2.0, together **≈ 52.0 % ± 1.5** (Elo ≈ +14), units per hand unchanged (−0.08 ± 0.18) — it trades a
    little hand score for match wins near the target. Accepted.
+7. Points when the match is decided (`PointsWhenDecided`, default on): the hand-points weight next to the match chance is
+   0.01 while the match is open and rises to 1 as the win chance (from the scores before the hand) nears 0 or 1
+   (`PointsWeight`), so a lost / won match is played for as many points as possible. It cannot lower the win chance.
+   Tie margin (`TieMargin`, default 0.02 units; 0 = old behaviour): plays whose average is within it of the best are
+   equal (the estimate is noisy); the cheapest card (no trump, fewest points, weakest) is played, so a trump is not spent
+   for nothing. **Not yet measured in the arena** (keys `decided=0|1`, `tie=X`; `tie=0` = old play): run on GitHub before trusting the tie margin, e.g. `expert expert:tie=0 --mode match`.
+   Bidding already values the opponent's combinations: every sampled deal gives both hands, `Combinations.Best` counts
+   them; the review shows the expected combination points of both sides per option (`MyCombos` / `OppCombos`).
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
 always announces Belote. Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took
 the trump, the hand is lost for certain (`Bots.ContractCertainlyLost`: even all cards left in play could not beat the
@@ -153,6 +164,17 @@ and the bot locks itself (the solver is not thread-safe).
 
 Ideas for later: information-set search instead of independent deals (the "strategy fusion" weakness of sampling), an
 opponent model learned from human games, soft inference from the opponent's card play tuned on human games (see open task 1).
+
+## Match review (after the match)
+
+`GameSession` keeps a journal of every applied action (`JournalStep`: seat, action id, the bot's `Explanation`, time).
+`GET /api/games/{id}/review` (seat token, only when the match is `Finished`, else 409) replays seed + journal through
+the engine (`MatchReplay.Build`) and returns every hand and step with BOTH hands (hidden cards leave the server only
+after the end) plus `view.explanation` for bot moves. `IBot.Decide(view)` returns the action with an `Explanation`
+(`ChooseAction` stays for the arena and tests; ExpertBot builds the explanation only through `Decide`): kind (forced /
+declare / show / concede / bid / play), options with their average values, samples, facts about the opponent's hand
+(public information only: void suits, no trumps, cards it certainly holds). Texts are Russian, in `cards.ts`
+(`explanationText`, `factText`). Finished sessions stay in memory 6 h (persistence is still open).
 
 ## Public events
 

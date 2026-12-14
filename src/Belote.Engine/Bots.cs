@@ -10,6 +10,9 @@ public interface IBot
 
     /// <summary>Returns the id of one of <see cref="PlayerView.LegalActions"/>.</summary>
     string ChooseAction(PlayerView view);
+
+    /// <summary>The chosen action with the reason for it (shown in the review after the match). Default: no reason.</summary>
+    BotDecision Decide(PlayerView view) => new(ChooseAction(view));
 }
 
 public static class Bots
@@ -105,6 +108,8 @@ public sealed class RandomBot(ulong seed) : IBot
         if (actions.Count == 0) throw new InvalidOperationException("No legal actions.");
         return actions[(int)_rng.NextBelow((ulong)actions.Count)].Id;
     }
+
+    public BotDecision Decide(PlayerView view) => new(ChooseAction(view), new Explanation(ExplanationKinds.Random));
 }
 
 /// <summary>
@@ -128,6 +133,8 @@ public sealed class GreedyBot : IBot
         if (view.Phase == nameof(MatchPhase.Bidding)) return Bid(view, hand, actions);
         return Play(view, hand, actions);
     }
+
+    public BotDecision Decide(PlayerView view) => new(ChooseAction(view), new Explanation(ExplanationKinds.Heuristic));
 
     private static int TrumpStrength(List<Card> hand, Suit suit) =>
         hand.Where(c => c.Suit == suit).Sum(c => c.Rank switch { Rank.Jack => 4, Rank.Nine => 3, Rank.Ace => 2, _ => 1 });

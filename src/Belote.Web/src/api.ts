@@ -118,6 +118,81 @@ export interface Observation {
   view: PlayerView
 }
 
+/** Why a bot chose its action (Belote.Engine.Explanation). Values: higher = better for the bot. */
+export interface ExplainOption {
+  actionId: string
+  value: number
+  chosen: boolean
+  /** Bidding: expected counted combination points of the bot / of its opponent over the imagined deals. */
+  myCombos?: number
+  oppCombos?: number
+}
+
+export interface ExplainFact {
+  /** void (arg = suit) | no-trumps | no-higher-trump | holds (arg = card) */
+  code: string
+  arg?: string
+}
+
+export interface Explanation {
+  kind: 'forced' | 'declare' | 'show' | 'concede' | 'bid' | 'play' | 'heuristic' | 'random'
+  samples: number
+  options?: ExplainOption[]
+  passValue?: number
+  margin?: number
+  facts?: ExplainFact[]
+  /** Weight of hand points next to the match chance: ~0.01 while the match is open, up to 1 when it is decided. */
+  pointsWeight?: number
+  /** Set when several cards were practically equal and the cheapest one was played. */
+  tieMargin?: number
+}
+
+export interface ReviewStep {
+  seat: number
+  actionId: string
+  type: LegalAction['type']
+  card?: string
+  suit?: string
+  takeUpcard?: boolean
+  belote?: boolean
+  combination?: CombinationInfo
+  phase: 'Bidding' | 'Playing'
+  /** Both hands just before the action. */
+  hands: string[][]
+  trick: string[]
+  trickLeader: number
+  trump?: string
+  contractor?: number
+  tricksWon: number[]
+  cardPoints: number[]
+  completedTrick?: TrickView
+  explanation?: Explanation
+  at?: string
+}
+
+export interface ReviewHand {
+  number: number
+  dealer: number
+  upcard: string
+  startingHands: string[][]
+  scoresBefore: number[]
+  steps: ReviewStep[]
+  result?: HandResultView
+}
+
+export interface MatchReview {
+  targetScore: number
+  scores: number[]
+  winner?: number
+  endReason?: string
+  hands: ReviewHand[]
+}
+
+export interface ReviewResponse {
+  review: MatchReview
+  seats: SeatView[]
+}
+
 export interface SeatTicket {
   gameId: string
   seat: number
@@ -164,6 +239,14 @@ export const api = {
   create: (name: string, opponent: 'bot' | 'open', rules: GameSettings, bot?: string) =>
     request<SeatTicket>('POST', '/api/games', { name, opponent, bot, rules }),
   join: (gameId: string, name: string) => request<SeatTicket>('POST', `/api/games/${gameId}/join`, { name }),
+}
+
+/** The finished match with both hands and the bots' reasons (players only, after the end). */
+export async function fetchReview(t: SeatTicket): Promise<ReviewResponse> {
+  const res = await fetch(`/api/games/${t.gameId}/review`, { headers: { authorization: `Bearer ${t.token}` } })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error ?? `HTTP ${res.status}`)
+  return data as ReviewResponse
 }
 
 const TICKETS = 'belote-tickets'

@@ -1,4 +1,4 @@
-import type { CombinationInfo, EventView, GameSettings, LegalAction } from './api'
+import type { CombinationInfo, EventView, ExplainFact, Explanation, GameSettings, LegalAction } from './api'
 
 export const SUIT_SYMBOL: Record<string, string> = { C: '♣', D: '♦', H: '♥', S: '♠', NT: 'Бой' }
 export const SUIT_NAME: Record<string, string> = { C: 'трефы', D: 'бубны', H: 'черви', S: 'пики', NT: 'без козыря' }
@@ -108,4 +108,109 @@ export function timerText(s: GameSettings): string {
 export function settingsText(s: GameSettings): string {
   const combos = !s.combinationsEnabled ? 'без комбинаций' : s.fourOfAKindEnabled ? 'все комбинации' : 'комбинации без 4 карт'
   return `до ${s.targetScore} · ${combos} · ${timerText(s)}`
+}
+
+/** Label of an action from its id only ("play:QH+belote", "choose:H+take", "pass"). */
+export function actionIdLabel(id: string): string {
+  const [type, rest = ''] = id.split(':')
+  switch (type) {
+    case 'take':
+      return 'Беру'
+    case 'pass':
+      return 'Пас'
+    case 'choose': {
+      const [suit, extra] = rest.split('+')
+      return `${suit === 'NT' ? 'Бой' : SUIT_SYMBOL[suit]}${extra === 'take' ? ' + карта' : ' без карты'}`
+    }
+    case 'play': {
+      const [card, extra] = rest.split('+')
+      return `${cardLabel(card)}${extra === 'belote' ? ' + Блот' : ''}`
+    }
+    case 'show':
+      return 'Показать комбинации'
+    case 'concede':
+      return 'Сбросить карты'
+    case 'declare':
+      return 'Объявить комбинацию'
+    default:
+      return id
+  }
+}
+
+/** Short Russian description of the step itself ("Играет Д♥", "Берёт козырь"). */
+export function stepText(s: { type: LegalAction['type']; card?: string; suit?: string; takeUpcard?: boolean; belote?: boolean; combination?: CombinationInfo }): string {
+  switch (s.type) {
+    case 'take':
+      return 'Берёт предложенную карту'
+    case 'pass':
+      return 'Пас'
+    case 'choose':
+      return `${s.suit === 'NT' ? 'Бой' : `Козырь ${SUIT_SYMBOL[s.suit!]}`}${s.takeUpcard ? ', берёт карту' : ', без карты'}`
+    case 'declare':
+      return `Объявляет: ${combinationLabel(s.combination!)}`
+    case 'show':
+      return 'Показывает комбинации'
+    case 'play':
+      return `Ходит ${cardLabel(s.card!)}${s.belote ? ' и объявляет Блот' : ''}`
+    case 'concede':
+      return 'Сбрасывает карты'
+  }
+}
+
+export function factText(f: ExplainFact): string {
+  switch (f.code) {
+    case 'void':
+      return `нет карт масти ${SUIT_SYMBOL[f.arg!]} (не ответил на неё)`
+    case 'no-trumps':
+      return 'нет козырей (не побил и не покозырял)'
+    case 'no-higher-trump':
+      return 'нет козыря старше сыгранного'
+    case 'holds':
+      return `точно есть ${cardLabel(f.arg!)}`
+    default:
+      return f.code
+  }
+}
+
+const num = (x: number) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1)
+
+/** Plain-language reason of a bot's decision (the numbers are listed separately). */
+export function explanationText(e: Explanation): string {
+  switch (e.kind) {
+    case 'forced':
+      return 'Допустимый ход был один — выбора не было.'
+    case 'declare':
+      return 'Объявил комбинацию: это только добавляет очки, а соперник увидел бы эти карты при показе всё равно.'
+    case 'show':
+      return 'Показал комбинации: показ предлагается, только когда он засчитывается, поэтому он всегда выгоден.'
+    case 'concede':
+      return 'Раздача проиграна наверняка: даже все оставшиеся карты не дали бы выиграть. Сброс не меняет счёт и экономит время.'
+    case 'heuristic':
+      return 'Простой бот играет по готовым правилам (сила козыря, самая дешёвая карта, перебить как можно дешевле) и ничего не считает.'
+    case 'random':
+      return 'Случайный бот выбирает любой допустимый ход.'
+    case 'bid': {
+      const opts = e.options ?? []
+      const best = opts.find((o) => o.chosen)
+      const pass = e.passValue
+      const lead = `Бот не видит ваших карт, поэтому ${e.samples} раз случайно «раздал» их соперника (с учётом того, что тот уже сказал) и в каждой раздаче разыграл партию до конца точной прикидкой. Комбинации соперника (терц, пятьдесят, сто, каре) тоже учтены: они следуют из ваших 6 карт и предложенной карты.`
+      if (best && best.actionId === 'pass' && pass !== undefined)
+        return `${lead} Ни один контракт не оказался лучше паса${e.margin ? ` хотя бы на ${e.margin}` : ''}: пас в среднем даёт ${num(pass)}.`
+      if (best && pass !== undefined)
+        return `${lead} «${actionIdLabel(best.actionId)}» даёт в среднем ${num(best.value)}, пас — ${num(pass)}${e.margin ? `; контракт берут, только если он лучше паса больше чем на ${e.margin}` : ''}.`
+      return lead
+    }
+    case 'play': {
+      const opts = e.options ?? []
+      const [a, b] = opts
+      const lead = `Бот ${e.samples} раз случайно «раздал» скрытые карты соперника (с учётом всего, что тот показал) и в каждой раздаче точно досчитал партию до конца.`
+      const decided = (e.pointsWeight ?? 0) > 0.5 ? ' Партия уже решена, поэтому бот просто берёт как можно больше очков раздачи.' : ''
+      if (e.tieMargin) {
+        const chosen = opts.find((o) => o.chosen)
+        return `${lead} Несколько ходов почти равноценны (разница меньше ${e.tieMargin}), поэтому бот сыграл самую дешёвую карту «${chosen ? actionIdLabel(chosen.actionId) : ''}»: козыри и ценные карты зря не тратятся.${decided}`
+      }
+      if (a && b) return `${lead} «${actionIdLabel(a.actionId)}» в среднем лучше всех: ${num(a.value)}, следующий вариант «${actionIdLabel(b.actionId)}» — ${num(b.value)}.${decided}`
+      return lead + decided
+    }
+  }
 }

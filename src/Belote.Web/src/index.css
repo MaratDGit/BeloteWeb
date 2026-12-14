@@ -1445,3 +1445,255 @@ button:disabled {
     animation-delay: 0ms !important;
   }
 }
+
+/* ---------------------------------------------------------------- review (разбор партии) */
+
+.review {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #0d3022, #071c13);
+  color: var(--text);
+  animation: fade-in 0.25s;
+}
+.review-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--panel-border);
+  flex-wrap: wrap;
+}
+.review-sub {
+  flex: 1;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.review-msg {
+  padding: 40px;
+  text-align: center;
+  color: var(--muted);
+}
+.review-hands {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px;
+  overflow-x: auto;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.rh-tab {
+  flex: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 5px 14px;
+  cursor: pointer;
+}
+.rh-tab.on {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: rgba(232, 196, 106, 0.12);
+}
+.review-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(240px, 340px) 1fr;
+}
+.review-steps {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+.rs button {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 8px;
+  cursor: pointer;
+  font: inherit;
+}
+.rs button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.rs.on button {
+  border-color: var(--gold);
+  background: rgba(232, 196, 106, 0.12);
+}
+.rs-n {
+  flex: none;
+  width: 1.6em;
+  text-align: right;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.rs-who {
+  flex: none;
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--gold);
+  font-size: 0.85em;
+}
+.rs-t {
+  flex: 1;
+}
+.rs-why {
+  flex: none;
+  width: 1.4em;
+  height: 1.4em;
+  line-height: 1.4em;
+  text-align: center;
+  border-radius: 50%;
+  background: rgba(232, 196, 106, 0.25);
+  color: var(--gold);
+  font-size: 0.8em;
+  font-weight: 700;
+}
+.rs.end .rs-t {
+  font-weight: 700;
+}
+.review-detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 16px;
+  gap: 10px;
+}
+.rv-card {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rv-card h3 {
+  margin: 0;
+  color: var(--gold);
+}
+.rv-meta {
+  font-size: 0.95em;
+}
+.rv-trump.red {
+  color: #ff8d95;
+}
+.rv-player {
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid transparent;
+}
+.rv-player.mover {
+  border-color: rgba(232, 196, 106, 0.5);
+}
+.rv-name {
+  margin-bottom: 4px;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.rv-hand {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rv-played {
+  outline: 3px solid var(--gold);
+  transform: translateY(-6px);
+}
+.rv-row {
+  display: flex;
+  gap: 8px;
+}
+.rv-onTable {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.rv-tc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.rv-trick {
+  margin: 0;
+  color: var(--gold);
+}
+.rv-why {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(232, 196, 106, 0.08);
+  border: 1px solid var(--panel-border);
+}
+.rv-why p {
+  margin: 6px 0;
+}
+.rv-why-title {
+  color: var(--gold);
+  font-weight: 700;
+}
+.rv-options {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0;
+}
+.rv-options th {
+  text-align: left;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.rv-options td {
+  padding: 3px 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.rv-options tr.chosen td {
+  color: var(--gold);
+  font-weight: 700;
+}
+.rv-options .bar-cell {
+  width: 40%;
+}
+.rv-options .bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--gold);
+  opacity: 0.8;
+}
+.rv-options .bar.dim {
+  background: rgba(242, 245, 241, 0.45);
+}
+.rv-facts ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+.review-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+@media (max-width: 760px) {
+  .review-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 30% 1fr;
+  }
+  .review-steps {
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+}

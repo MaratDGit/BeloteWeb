@@ -17,6 +17,7 @@ see the seat's hand or act for it.
 | `GET /api/games/{id}/state[?since=<revision>&waitMs=<=30000]` | Observation of your seat. With `since` + `waitMs` it is a long poll: it returns as soon as anything changes. |
 | `POST /api/games/{id}/actions {actionId, expectedVersion?}` | Act. 400 = illegal, 409 = not your turn yet / stale `expectedVersion`; the body carries `error` and the fresh `state`. |
 | `POST /api/games/{id}/resign` | Give up. |
+| `GET /api/games/{id}/review` | Only after the match (else 409): the whole match as `{review, seats}` — every hand and step with both hands, and the bots' `explanation` per move. |
 | `GET /api/games/{id}/ws?token=` (WebSocket) | Server pushes `{"type":"state","state":Observation}` on every change; send `{"type":"action","actionId":"...","expectedVersion":N}`, `{"type":"resign"}` or `{"type":"ping"}`. Errors come as `{"type":"error","error":"..."}`. |
 
 ## Observation
