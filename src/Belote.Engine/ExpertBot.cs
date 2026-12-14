@@ -389,8 +389,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         if (!MatchAware) return units;
         var target = v.Rules.TargetScore;
         var iDealNext = v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me;
-        var chance = MatchOdds.WinChance(v.Scores[me] + handScore[me], v.Scores[1 - me] + handScore[1 - me], iDealNext, target);
-        return chance * MatchOdds.UnitsPerChance(target) + PointsWeight(v, me, iDealNext, target) * units;
+        var profile = MatchOdds.ProfileOf(v.Rules);
+        var chance = MatchOdds.WinChance(v.Scores[me] + handScore[me], v.Scores[1 - me] + handScore[1 - me], iDealNext, target, profile);
+        return chance * MatchOdds.UnitsPerChance(target, profile) + PointsWeight(v, me, iDealNext, target) * units;
     }
 
     /// <summary>
@@ -401,7 +402,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     private double PointsWeight(PlayerView v, int me, bool iDealNext, int target)
     {
         if (!PointsWhenDecided) return 0.01;
-        var c = MatchOdds.WinChance(v.Scores[me], v.Scores[1 - me], iDealNext, target);
+        var c = MatchOdds.WinChance(v.Scores[me], v.Scores[1 - me], iDealNext, target, MatchOdds.ProfileOf(v.Rules));
         var open = 4 * c * (1 - c); // 1 = coin flip, 0 = decided
         var decided = 1 - open;
         return 0.01 + 0.99 * decided * decided * decided * decided;

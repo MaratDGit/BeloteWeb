@@ -13,8 +13,23 @@ namespace Belote.Engine;
 /// target. Pure and deterministic.
 /// </para>
 /// </summary>
+/// <summary>Which measured distribution of one hand's result applies: it depends on the combinations in play.</summary>
+public enum OddsProfile
+{
+    /// <summary>All combinations (also used for the settings that were not measured separately).</summary>
+    AllCombinations,
+    /// <summary>Without four of a kind and without "100" (runs of three and four only).</summary>
+    NoHundredNoFours,
+}
+
 public static class MatchOdds
 {
+    /// <summary>The distribution that matches the game settings (<see cref="OddsProfile.AllCombinations"/> when not measured).</summary>
+    public static OddsProfile ProfileOf(RuleSet rules) =>
+        rules.CombinationsEnabled && !rules.FourOfAKindEnabled && !rules.HundredEnabled && HandOutcomesNoHundredNoFours.Count > 0
+            ? OddsProfile.NoHundredNoFours
+            : OddsProfile.AllCombinations;
+
     /// <summary>
     /// (elder units, dealer units, how often) of one hand between two expert bots, default rules (scores in tens, tens
     /// round up only from 6). Generated from the arena (first hands of 4000 games, the elder gets +0.99 units on average):
@@ -58,21 +73,52 @@ public static class MatchOdds
         (35, 2, 2), (35, 3, 2), (36, 0, 16), (36, 2, 6),
     ];
 
+    /// <summary>
+    /// The same as <see cref="HandOutcomes"/> for the game without four of a kind and without "100" (GitHub arena, hands mode,
+    /// first hands of 12000 games: <c>Belote.Arena "expert:play=100,bid=40" "expert:play=100,bid=40" --combos no100 --pairs 6000
+    /// --seed 100000</c>, counted like <see cref="HandOutcomes"/>).
+    /// </summary>
+    public static readonly IReadOnlyList<(int Elder, int Dealer, int Count)> HandOutcomesNoHundredNoFours =
+    [
+        // 12000 hands
+        (0, 16, 355), (0, 18, 469), (0, 20, 174), (0, 21, 200), (0, 22, 28), (0, 23, 69), (0, 25, 11), (0, 26, 7),
+        (0, 28, 9), (1, 15, 51), (1, 17, 50), (1, 19, 36), (1, 20, 39), (1, 21, 1), (1, 22, 56), (1, 27, 2),
+        (2, 14, 86), (2, 16, 152), (2, 18, 138), (2, 19, 27), (2, 20, 10), (2, 21, 128), (2, 23, 18), (2, 26, 6),
+        (3, 13, 136), (3, 15, 165), (3, 17, 83), (3, 18, 28), (3, 19, 4), (3, 20, 79), (3, 22, 8), (4, 12, 208),
+        (4, 14, 198), (4, 16, 111), (4, 17, 23), (4, 18, 5), (4, 19, 76), (4, 21, 8), (5, 11, 178), (5, 13, 209),
+        (5, 15, 144), (5, 16, 30), (5, 17, 9), (5, 18, 40), (5, 21, 18), (5, 23, 5), (6, 10, 79), (6, 12, 234),
+        (6, 14, 130), (6, 15, 59), (6, 16, 9), (6, 17, 38), (6, 19, 3), (7, 9, 19), (7, 11, 151), (7, 13, 89),
+        (7, 14, 79), (7, 15, 10), (7, 16, 38), (7, 21, 6), (8, 10, 10), (8, 12, 64), (8, 13, 81), (8, 14, 7),
+        (8, 15, 42), (8, 17, 6), (9, 7, 22), (9, 11, 3), (9, 12, 23), (9, 13, 7), (9, 14, 26), (9, 16, 3),
+        (10, 6, 188), (10, 8, 32), (10, 12, 2), (10, 13, 16), (10, 15, 3), (10, 16, 1), (10, 23, 2), (11, 5, 305),
+        (11, 7, 220), (11, 9, 16), (11, 10, 2), (12, 4, 304), (12, 6, 445), (12, 8, 88), (12, 9, 45), (12, 14, 2),
+        (13, 3, 233), (13, 5, 460), (13, 7, 148), (13, 8, 114), (13, 9, 12), (13, 10, 9), (14, 2, 141), (14, 4, 342),
+        (14, 6, 140), (14, 7, 128), (14, 8, 12), (14, 9, 41), (15, 1, 74), (15, 3, 315), (15, 5, 147), (15, 6, 123),
+        (15, 7, 10), (15, 8, 40), (15, 10, 4), (16, 0, 190), (16, 2, 194), (16, 4, 151), (16, 5, 41), (16, 6, 5),
+        (16, 7, 37), (17, 1, 72), (17, 3, 117), (17, 4, 75), (17, 5, 7), (17, 6, 35), (17, 8, 2), (18, 0, 313),
+        (18, 2, 148), (18, 3, 79), (18, 4, 7), (18, 5, 56), (18, 7, 1), (19, 1, 36), (19, 2, 37), (19, 3, 9),
+        (19, 4, 108), (19, 5, 2), (19, 6, 3), (20, 0, 103), (20, 1, 55), (20, 2, 18), (20, 3, 117), (20, 5, 5),
+        (21, 0, 192), (21, 1, 10), (21, 2, 162), (21, 4, 20), (21, 5, 41), (21, 7, 3), (22, 0, 13), (22, 1, 78),
+        (22, 3, 7), (23, 0, 60), (23, 2, 24), (23, 5, 5), (23, 10, 2), (24, 1, 4), (25, 0, 7), (25, 3, 4),
+        (26, 0, 15), (26, 2, 2), (28, 0, 36), (30, 0, 2), (31, 0, 1),
+    ];
+
     private sealed record Table(double[,,] Win, double[] Tie, double UnitsPerChance);
 
-    private static readonly ConcurrentDictionary<int, Table> Tables = new();
+    private static readonly ConcurrentDictionary<(OddsProfile, int), Table> Tables = new();
 
     /// <summary>
     /// My chance to win the match when the scores are <paramref name="mine"/> : <paramref name="theirs"/> before a hand
     /// that I deal (<paramref name="iDeal"/>) or the opponent deals. Scores at or over the target are final unless equal.
     /// </summary>
-    public static double WinChance(int mine, int theirs, bool iDeal, int target) => Value(Get(target), mine, theirs, iDeal ? 1 : 0, target);
+    public static double WinChance(int mine, int theirs, bool iDeal, int target, OddsProfile profile = OddsProfile.AllCombinations) =>
+        Value(Get(profile, target), mine, theirs, iDeal ? 1 : 0, target);
 
     /// <summary>
     /// How many result units one unit of win chance is worth at the start of a match (about 100 for target 51): lets a
     /// win chance be used where result units were used before (margins, tie-breaks) on the same scale.
     /// </summary>
-    public static double UnitsPerChance(int target) => Get(target).UnitsPerChance;
+    public static double UnitsPerChance(int target, OddsProfile profile = OddsProfile.AllCombinations) => Get(profile, target).UnitsPerChance;
 
     private static double Value(Table t, int a, int b, int d, int target)
     {
@@ -81,12 +127,13 @@ public static class MatchOdds
         return t.Win[a, b, d];
     }
 
-    private static Table Get(int target) => Tables.GetOrAdd(target, Build);
+    private static Table Get(OddsProfile profile, int target) => Tables.GetOrAdd((profile, target), k => Build(k.Item1, k.Item2));
 
-    private static Table Build(int target)
+    private static Table Build(OddsProfile profile, int target)
     {
-        var total = HandOutcomes.Sum(o => (double)o.Count);
-        var outcomes = HandOutcomes.Select(o => (o.Elder, o.Dealer, P: o.Count / total)).ToArray();
+        var source = profile == OddsProfile.NoHundredNoFours && HandOutcomesNoHundredNoFours.Count > 0 ? HandOutcomesNoHundredNoFours : HandOutcomes;
+        var total = source.Sum(o => (double)o.Count);
+        var outcomes = source.Select(o => (o.Elder, o.Dealer, P: o.Count / total)).ToArray();
 
         // Equal scores at or over the target: another hand; it decides if the units differ, else yet another.
         // d = 1: I deal the next hand.
