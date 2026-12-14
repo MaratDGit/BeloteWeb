@@ -262,6 +262,13 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    show its cards). Showing is already offered only when it counts. **Not measured yet**: run `expert:smartdecl=1` vs
    `expert` on GitHub. Next, if it pays: the elder (declares blind) by the chance that the dealer outranks it.
 
+(f) learned bidding evaluator (`tools/Belote.Learn`, `BidFeatures`): 61 504 labelled options (self-play, 4000 deals) and a
+   linear model on 23 features: test R² 0.21, well calibrated; products of trump cards add only +0.003. Against the bot's own
+   sampled value on the same 6044 options of 400 unseen deals: real-result correlation **bot 0.459, model 0.451, average
+   0.462**; the option each would pick in round 2 really scored +2.24 / +2.16 / +2.25 (random −5.53, best in hindsight
+   +9.44). So the sampled evaluator is NOT biased enough to lose to a model trained on real play: replacing it gains no
+   strength (only speed); what is left to the hindsight is hidden information. Not worth plugging into `Bid` for strength.
+
 Settled (no longer open): Belote always stays with its announcer, also in a lost hand; "бой" only in the second round;
 a sequence tie goes to the one declared earlier (the player on move); Belote only with the first of K+Q; Belote and a
 run with the same K / Q both count; both over the target → the higher score wins, exactly 51 is enough; the dealer

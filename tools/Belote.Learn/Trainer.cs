@@ -89,12 +89,14 @@ public static class Trainer
         }
         var cb = Corr(j => j.Bot); var cm = Corr(j => j.Model);
         Console.WriteLine($"correlation with the real result: bot {cb:0.000} (R² {cb * cb:0.000}), linear model {cm:0.000} (R² {cm * cm:0.000})");
+        var cx = Corr(j => (j.Bot + j.Model) / 2);
+        Console.WriteLine($"average of bot and model: correlation {cx:0.000} (R² {cx * cx:0.000})");
         Console.WriteLine($"mean: real {joined.Average(j => j.R.Y):0.00}, bot {joined.Average(j => j.Bot):0.00}, model {joined.Average(j => j.Model):0.00}");
 
         // Pick the best option of every group with 2+ options: what the pick really scored (noisy, but on the same options).
         var groups = joined.GroupBy(j => j.Group).Where(g => g.Count() > 1).ToList();
         double Pick(Func<(Row R, double Bot, double Model, string Group), double> f) => groups.Average(g => g.MaxBy(f).R.Y);
-        Console.WriteLine($"round 2 groups ({groups.Count}): real result of the option picked by: bot {Pick(j => j.Bot):0.00}, model {Pick(j => j.Model):0.00}, " +
+        Console.WriteLine($"round 2 groups ({groups.Count}): real result of the option picked by: bot {Pick(j => j.Bot):0.00}, model {Pick(j => j.Model):0.00}, average {Pick(j => (j.Bot + j.Model) / 2):0.00}, " +
                           $"random {groups.Average(g => g.Average(j => j.R.Y)):0.00}, best in hindsight {groups.Average(g => g.Max(j => j.R.Y)):0.00}");
         return 0;
     }
