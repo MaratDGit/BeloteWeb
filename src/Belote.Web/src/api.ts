@@ -133,7 +133,7 @@ export interface ExplainOption {
 }
 
 export interface ExplainFact {
-  /** void (arg = suit) | no-trumps | no-higher-trump | holds (arg = card) */
+  /** void (arg = suit) | no-trumps | no-higher-trump | holds (arg = card) | not-holds (arg = card) */
   code: string
   arg?: string
 }
@@ -149,6 +149,21 @@ export interface Explanation {
   pointsWeight?: number
   /** Set when several cards were practically equal and the cheapest one was played. */
   tieMargin?: number
+  /** The bot's card map before the move (unseen cards only, Belote.Engine.CardMap). */
+  cards?: ExplainCard[]
+  /** Imagined deals that disagreed with the card map and were not used. */
+  rejected?: number
+  /** A trump rule changed the card: last / spare (the opponent has no trumps), safe (no 9 / A of trump led while the
+   *  jack may be with the opponent), draw (own contract: a trump led to pull the opponent's trumps). */
+  trumpRule?: 'last' | 'spare' | 'safe' | 'draw'
+}
+
+/** One card of the bot's card map. */
+export interface ExplainCard {
+  card: string
+  place: 'opponent' | 'stock' | 'unknown' | 'out'
+  /** Unknown cards: chance that the opponent holds it, over the sampled deals (0..1). */
+  oppChance?: number
 }
 
 export interface ReviewStep {

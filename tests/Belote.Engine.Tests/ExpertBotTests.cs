@@ -150,6 +150,130 @@ public class ExpertBotTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>A first hand where the elder takes the offered card and then holds the king of trump.</summary>
+    private static MatchState ElderTookAndHoldsKing(bool withQueen)
+    {
+        var m = T.MatchWhere(x =>
+        {
+            if (x.Hand.Upcard.Rank is Rank.Jack or Rank.King or Rank.Queen) return false;
+            var after = BeloteGame.Apply(x, x.Hand.Elder, "take");
+            var t = after.Hand.Trump!.Value;
+            var elder = after.Hand.Hands[after.Hand.Elder];
+            return elder.Contains(new Card(Rank.King, t)) && elder.Contains(new Card(Rank.Queen, t)) == withQueen
+                && !after.Hand.Hands[after.Hand.Dealer].Contains(new Card(Rank.Queen, t));
+        });
+        return BeloteGame.Apply(m, m.Hand.Elder, "take");
+    }
+
+    [Fact]
+    public void King_of_trump_without_belote_means_no_queen()
+    {
+        var m = ElderTookAndHoldsKing(withQueen: false);
+        var t = Card.SuitCode(m.Hand.Trump!.Value);
+        var after = BeloteGame.Apply(m, m.Hand.Elder, $"play:K{t}");
+        Assert.Equal([T.C($"Q{t}")], ExpertBot.NotHeldByBelote(PlayerView.For(after, m.Hand.Dealer)));
+        // The bot reports it as a fact and decides without crashing.
+        var view = PlayerView.For(after, m.Hand.Dealer);
+        var decision = new ExpertBot(5, 30, 10).Decide(view);
+        if (decision.Explanation?.Facts is { } facts)
+            Assert.Contains(facts, f => f.Code == "not-holds" && f.Arg == $"Q{t}");
+        // Switched off: no such fact.
+        var off = new ExpertBot(5, 30, 10) { BeloteInference = false }.Decide(view);
+        Assert.DoesNotContain(off.Explanation?.Facts ?? [], f => f.Code == "not-holds");
+    }
+
+    [Fact]
+    public void Announced_belote_tells_nothing_about_a_missing_card()
+    {
+        var m = ElderTookAndHoldsKing(withQueen: true);
+        var t = Card.SuitCode(m.Hand.Trump!.Value);
+        var after = BeloteGame.Apply(m, m.Hand.Elder, $"play:K{t}+belote");
+        Assert.Empty(ExpertBot.NotHeldByBelote(PlayerView.For(after, m.Hand.Dealer)));
+    }
+
+    [Fact]
+    public void Keeps_the_last_trump_for_the_last_trick_when_the_opponent_has_none()
+    {
+        var situations = 0;
+        var kept = 0;
+        for (ulong seed = 1; seed <= 8; seed++)
+        {
+            IBot[] bots = [new ExpertBot(seed, 30, 8), new ExpertBot(seed + 70, 30, 8)];
+            var state = BeloteGame.NewMatch(seed);
+            while (state.Phase != MatchPhase.MatchOver)
+            {
+                var seat = state.ToAct!.Value;
+                var view = PlayerView.For(state, seat);
+                var d = bots[seat].Decide(view);
+                var hand = state.Hand.Hands[seat];
+                var trump = state.Hand.Trump;
+                if (state.Phase == MatchPhase.Playing && ExpertBot.TrumpControl(view, hand, trump) is { } mine)
+                {
+                    // The rule's premise is true: the opponent holds no trump.
+                    Assert.DoesNotContain(state.Hand.Hands[1 - seat], c => c.Suit == trump);
+                    var plays = view.LegalActions.Where(a => a.Type == ActionTypes.Play).Select(a => Card.Parse(a.Card!)).Distinct().ToList();
+                    var options = d.Explanation?.Options;
+                    if (mine == 1 && hand.Length > 1 && plays.Any(c => c.Suit != trump) && options is { Count: > 1 })
+                    {
+                        situations++;
+                        var chosen = options.Single(o => o.Chosen);
+                        if (chosen.ActionId.StartsWith("play:") && Card.Parse(chosen.ActionId[5..].Split('+')[0]).Suit == trump)
+                        {
+                            // The last trump went only because it was clearly worth more than any other card.
+                            var bestPlain = options.Where(o => Card.Parse(o.ActionId[5..].Split('+')[0]).Suit != trump).Max(o => o.Value);
+                            Assert.True(chosen.Value > bestPlain + 1.0 - 1e-9);
+                        }
+                    }
+                }
+                if (d.Explanation?.TrumpRule is "last" or "spare") kept++;
+                state = BeloteGame.Apply(state, seat, d.ActionId);
+            }
+        }
+        Assert.True(situations > 0);
+        Assert.True(kept > 0); // the rule changed some moves
+    }
+
+    [Fact]
+    public void Does_not_risk_the_nine_or_ace_of_trump_and_draws_trumps_in_its_contract()
+    {
+        var rules = new Dictionary<string, int>();
+        for (ulong seed = 1; seed <= 8; seed++)
+        {
+            IBot[] bots = [new ExpertBot(seed, 30, 8), new ExpertBot(seed + 70, 30, 8)];
+            var state = BeloteGame.NewMatch(seed);
+            while (state.Phase != MatchPhase.MatchOver)
+            {
+                var seat = state.ToAct!.Value;
+                var view = PlayerView.For(state, seat);
+                var d = bots[seat].Decide(view);
+                if (d.Explanation is { TrumpRule: { } rule, Options: { } options })
+                {
+                    rules[rule] = rules.GetValueOrDefault(rule) + 1;
+                    var trump = state.Hand.Trump!.Value;
+                    var card = Card.Parse(d.ActionId[5..].Split('+')[0]);
+                    var jack = new Card(Rank.Jack, trump);
+                    if (rule == "safe")
+                    {
+                        // Led a safe card; the jack of trump was not mine and not played.
+                        Assert.Empty(view.CurrentTrick);
+                        Assert.False(card.Suit == trump && card.Rank is Rank.Nine or Rank.Ace);
+                        Assert.DoesNotContain(jack, state.Hand.Hands[seat]);
+                    }
+                    if (rule == "draw")
+                    {
+                        // Own contract, a trump led, it cost at most the margin.
+                        Assert.Equal(seat, state.Hand.Contractor);
+                        Assert.Empty(view.CurrentTrick);
+                        Assert.Equal(trump, card.Suit);
+                        Assert.True(options.Single(o => o.Chosen).Value >= options.Max(o => o.Value) - 0.5 - 1e-9);
+                    }
+                }
+                state = BeloteGame.Apply(state, seat, d.ActionId);
+            }
+        }
+        Assert.True(rules.GetValueOrDefault("draw") > 0);
+    }
+
     private static CombinationInfo[] Declared(string hand) =>
         [.. Combinations.Find(T.Cs(hand), RuleSet.Default).Select(c => CombinationInfo.From(c, false))];
 

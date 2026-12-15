@@ -60,10 +60,20 @@ public class MatchReplayTests
             var options = s.Explanation!.Options!;
             var chosen = Assert.Single(options, o => o.Chosen);
             Assert.Equal(s.ActionId, chosen.ActionId);
-            // A play is the best average, or within the tie margin of it (then the cheapest card is played);
-            // a bid may pick "pass" over a contract only inside the bid margin.
+            // A play is the best average, or within the tie margin of it (then the cheapest card is played), or a
+            // plain card instead of a trump within the trump-control margin; a bid may pick "pass" over a contract
+            // only inside the bid margin.
+            var bot = new ExpertBot(0);
+            var allowed = s.Explanation.TrumpRule switch
+            {
+                "last" => bot.KeepLastTrumpMargin,
+                "spare" => bot.SpareTrumpMargin,
+                "safe" => bot.SafeTrumpMargin,
+                "draw" => bot.DrawTrumpMargin,
+                _ => bot.TieMargin,
+            };
             if (s.Explanation.Kind == ExplanationKinds.Play)
-                Assert.True(chosen.Value >= options.Max(o => o.Value) - new ExpertBot(0).TieMargin - 1e-9);
+                Assert.True(chosen.Value >= options.Max(o => o.Value) - allowed - 1e-9);
         }
     }
 

@@ -30,6 +30,7 @@ src/
     ExpertBot.cs                 strong bot: card counting + inference + sampled deals + exact search (see below)
     DoubleDummySolver.cs         exact minimax over all move sequences of the rest of a hand (both hands known)
     InfoSetSearch.cs             endgame search over all consistent opponent hands (ExpertBot `InfoSetTricks`, off)
+    CardMap.cs                   the bots' validation layer: all 24 cards placed (mine / played / opponent / stock / unknown)
     Explanation.cs               BotDecision / Explanation: why a bot chose an action (structured, UI turns it into Russian)
     MatchReplay.cs               journal (seed + actions + explanations) -> MatchReview: every hand / step with both hands
     BidFeatures.cs               numbers describing a bidding option (features of a learned evaluator, bidder's knowledge only)
@@ -122,13 +123,22 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
    or the stock (sizes known).
 2. Hard inference from `view.tricks` / `view.events`: did not follow suit → void; did not trump → no trumps; did not
    overtrump → no trump above the led one; took the offered card (`take` event carries it) → holds it; declared a
-   combination (its id gives the exact cards) → holds them; Belote → holds the other of K/Q.
+   combination (its id gives the exact cards) → holds them; Belote → holds the other of K/Q; played K or Q of trump
+   WITHOUT Belote while the other was still out → does not hold the other (`NotHeldByBelote`, `BeloteInference`, arena
+   `belinf=0|1`, default on; fact `not-holds` in the review). **Not measured on the arena yet** (bots always announce,
+   so the inference is exact between bots; the gain is expected against people).
 3. Soft inference (sample weights): bidding words (pass / take / choose) vs. the trump strength of the imagined hand.
    Declarations, almost hard (`DeclarationTrust` 0.04 per difference, up to 24 redraws per sample): once the opponent's
    declare window is over, its starting 9 cards (hand + played) must give exactly the combinations it declared.
    No declaration + 10 and J of a suit played → it did not hold 9 or Q of that suit with them; a declared tierce
    10-J-Q → no 9 / K of that suit (it would be a fifty); the same for every run and four of a kind.
-4. Sampling: `playSamples` (400) deals consistent with 2., weighted by 3.; in each the rest of the hand is solved exactly
+   Card map (`CardMap`, the validation layer before every move): from 1.–2. every one of the 24 cards gets a place —
+   mine, played, out of play (the offered card nobody took), certainly the opponent's, certainly in the stock, unknown —
+   closed by counting (the opponent's certain cards fill its hand → the rest is in the stock; just enough possible cards →
+   all are its). Deals are drawn from the map and each one is checked against it (`Consistent`); impossible evidence
+   (e.g. a person who did not announce Belote) is dropped (`Contradiction`, all unseen cards unknown). The review shows
+   the map before each bot move with, for every unknown card, the weighted share of deals in which the opponent held it.
+4. Sampling: `playSamples` (400) deals consistent with 2. (the card map), weighted by 3.; in each the rest of the hand is solved exactly
    by `DoubleDummySolver` (all move sequences, memoized minimax; ~1 ms for a full 9+9 hand) and turned into the real hand
    score with `BeloteGame.ComputeScore` (contractor threshold, combinations, Belote, tens). Best average wins.
    The solver optimizes (card points, then tricks) — `SolveOutcome` = `points * 16 + tricks`. The hand score only grows
@@ -161,6 +171,18 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
    for nothing. **Arena (GitHub, match mode, 400 pairs, `tie=0.02` vs `tie=0`): −0.12 ± 0.22 units per hand, match wins 49.0 % ± 1.6 (Elo −7) — no gain, so it is off** (keys `decided=0|1`, `tie=X`).
    Bidding already values the opponent's combinations: every sampled deal gives both hands, `Combinations.Best` counts
    them; the review shows the expected combination points of both sides per option (`MyCombos` / `OppCombos`).
+8. Trump control (`TrumpControl`): when my trumps + played trumps = 6 (the opponent and the stock have none), my last
+   trump is kept for the last trick unless playing it now is worth more than `KeepLastTrumpMargin` (1.0 unit) over the
+   best other card, and with 2+ trumps a trump is not spent when another card is within `SpareTrumpMargin` (0.3)
+   (arena `keeptrump=X`, `sparetrump=X`, 0 = off). The sampled search undervalues it (strategy fusion: in each imagined
+   deal it knows which plain card wins the last trick). Rare: ~4 changed moves in 8 bot matches. **Not measured on the
+   arena yet** (`expert` vs `expert:keeptrump=0,sparetrump=0`). The review explains it (`Explanation.TrumpRule`).
+9. Safe trump leads (`SafeTrumpMargin`, 1.0, arena `safetrump=X`): while the jack of trump may be with the opponent
+   (card map: its or unknown), the 9 / ace of trump is not led when another trump could be, unless the risky lead is
+   worth more than the margin over the best safe card (a critical position). Drawing trumps (`DrawTrumpMargin`, 0.5,
+   arena `drawtrump=X`): in my own contract, while the opponent may hold trumps, I lead a safe trump when it costs at
+   most the margin. In 8 bot matches: draw changed 15 moves, safe 1 (the search rarely leads them anyway). **Not
+   measured on the arena yet** (`expert` vs `expert:safetrump=0,drawtrump=0`). Review: `TrumpRule` "safe" / "draw".
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
 always announces Belote. Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took
 the trump, the hand is lost for certain (`Bots.ContractCertainlyLost`: even all cards left in play could not beat the

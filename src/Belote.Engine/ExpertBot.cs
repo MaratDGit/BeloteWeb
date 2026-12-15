@@ -82,6 +82,42 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// </summary>
     public double HideMargin { get; init; }
 
+    /// <summary>
+    /// Trump control: when all 6 trumps are mine or already played (my trumps + played trumps = 6, so the opponent has
+    /// none), my trumps are sure tricks. Then my last trump is kept for the last trick (+10) unless playing it now is
+    /// worth more than this many units over the best other card. The sampled search undervalues this: in each imagined
+    /// deal it knows which plain card will win the last trick (strategy fusion), so spending the trump early looks free.
+    /// 0 = off (arena: <c>keeptrump=X</c>).
+    /// </summary>
+    public double KeepLastTrumpMargin { get; init; } = 1.0;
+
+    /// <summary>
+    /// Same situation with two or more trumps: a trump is not spent when another card is within this many units of it
+    /// (the trump wins any trick later just as well). 0 = off (arena: <c>sparetrump=X</c>).
+    /// </summary>
+    public double SpareTrumpMargin { get; init; } = 0.3;
+
+    /// <summary>
+    /// No risky trump lead: while the jack of trump may be in the opponent's hand (not mine, not played), I do not lead
+    /// the 9 or the ace of trump (the jack would take it, 14 / 11 points) when I hold another trump to lead instead —
+    /// unless the risky lead is worth more than this many units over the best safe card (a critical position where only
+    /// the risk can win the hand or the match). 0 = off (arena: <c>safetrump=X</c>).
+    /// </summary>
+    public double SafeTrumpMargin { get; init; } = 1.0;
+
+    /// <summary>
+    /// Drawing trumps: when I chose the trump and lead while the opponent may still hold trumps, I lead a (safe) trump
+    /// to pull its trumps out if that costs at most this many units against the best card. 0 = off (arena:
+    /// <c>drawtrump=X</c>).
+    /// </summary>
+    public double DrawTrumpMargin { get; init; } = 0.5;
+
+    /// <summary>
+    /// The opponent played K or Q of trump without announcing Belote (and the other was still out) → it does not hold
+    /// the other one (<see cref="NotHeldByBelote"/>). Arena key <c>belinf=0|1</c>.
+    /// </summary>
+    public bool BeloteInference { get; init; } = true;
+
     /// <summary>Play inference: softness of "throws the cheapest card" (points; larger = weaker evidence).</summary>
     public double DiscardTemperature { get; init; } = 4.0;
 
@@ -128,7 +164,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     {
         var actions = view.LegalActions;
         if (actions.Count == 0) throw new InvalidOperationException("No legal actions.");
-        BotDecision Simple(string id, string kind) => new(id, explain ? new Explanation(kind) : null);
+        BotDecision Simple(string id, string kind) => new(id, explain ? new Explanation(kind, Cards: MapForReview(view)) : null);
         // Give up a hand that is lost for certain (changes no score, only saves time).
         if (Bots.SafeConcedeAction(view) is { } concede) return Simple(concede, ExplanationKinds.Concede);
         if (actions.Count(a => a.Type != ActionTypes.Concede) == 1)
@@ -236,11 +272,17 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         public readonly List<Card> Unseen = [];
         public readonly List<Card> OppPlayed = [];
 
+        /// <summary>Cards the opponent certainly does not hold beyond voids and trump limits (see <see cref="NotHeldByBelote"/>).</summary>
+        public readonly HashSet<Card> NotHeld = [];
+        /// <summary>All 24 cards placed from the evidence above (the validation layer, see <see cref="CardMap"/>).</summary>
+        public CardMap Map = null!;
+
         public bool Allowed(Card c, Suit? trump) =>
-            !Void[(int)c.Suit] && !(trump is { } t && c.Suit == t && (NoTrumps || CardValues.Strength(c, t) > TrumpCeiling));
+            !Void[(int)c.Suit] && !NotHeld.Contains(c)
+            && !(trump is { } t && c.Suit == t && (NoTrumps || CardValues.Strength(c, t) > TrumpCeiling));
     }
 
-    private static Knowledge Infer(PlayerView v)
+    private static Knowledge Infer(PlayerView v, bool beloteInference)
     {
         var k = new Knowledge();
         var trump = Trump(v);
@@ -296,7 +338,46 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             if (!mine.Contains(c) && !played.Contains(c) && c != visibleUpcard)
                 k.Unseen.Add(c);
         k.KnownOpp.RemoveWhere(c => !k.Unseen.Contains(c));
+        if (beloteInference)
+            foreach (var c in NotHeldByBelote(v))
+                if (k.Unseen.Contains(c) && !k.KnownOpp.Contains(c)) k.NotHeld.Add(c);
+        k.Map = new CardMap(v, k.KnownOpp, c => k.Allowed(c, trump));
         return k;
+    }
+
+    /// <summary>
+    /// Belote is announced with the first of K+Q of trump. When the opponent played the first of them without announcing
+    /// it, and the other was not played before, it did not hold the other one (bots always announce; people nearly always).
+    /// Returns that other card (at most one), or nothing.
+    /// </summary>
+    public static IReadOnlyList<Card> NotHeldByBelote(PlayerView v)
+    {
+        if (Trump(v) is not { } t) return [];
+        var opp = 1 - v.Seat;
+        if (v.BeloteSeat is not null) return []; // someone announced it: the opponent's K / Q tell nothing more
+        var king = new Card(Rank.King, t);
+        var queen = new Card(Rank.Queen, t);
+        // Every card played in this hand, in order, with who played it.
+        var plays = new List<(int Seat, Card Card)>();
+        foreach (var tr in v.Tricks)
+        {
+            plays.Add((tr.Leader, Card.Parse(tr.Cards[0])));
+            plays.Add((1 - tr.Leader, Card.Parse(tr.Cards[1])));
+        }
+        for (var i = 0; i < v.CurrentTrick.Count; i++)
+            plays.Add((i == 0 ? v.Leader : 1 - v.Leader, Card.Parse(v.CurrentTrick[i])));
+
+        var played = new HashSet<Card>();
+        foreach (var (seat, card) in plays)
+        {
+            if (seat == opp && (card == king || card == queen))
+            {
+                var other = card == king ? queen : king;
+                return played.Contains(other) ? [] : [other];
+            }
+            played.Add(card);
+        }
+        return [];
     }
 
     /// <summary>
@@ -341,13 +422,12 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         return taken is null ? null : Card.Parse(taken.Card!);
     }
 
-    /// <summary>One deal of the unseen cards consistent with the hard evidence. Returns the opponent's hand.</summary>
-    private List<Card> SampleOpponent(Knowledge k, int oppCount, Suit? trump)
+    /// <summary>One deal of the unseen cards that agrees with the card map: the opponent's certain cards plus unknown ones.</summary>
+    private List<Card> SampleOpponent(CardMap map)
     {
-        var hand = k.KnownOpp.Take(oppCount).ToList();
-        var need = oppCount - hand.Count;
-        var pool = k.Unseen.Where(c => !k.KnownOpp.Contains(c) && k.Allowed(c, trump)).ToList();
-        if (pool.Count < need) pool = k.Unseen.Where(c => !k.KnownOpp.Contains(c)).ToList(); // contradictory evidence
+        var hand = map.Cards(CardPlaces.Opponent).ToList();
+        var need = map.OpponentCount - hand.Count;
+        var pool = map.Cards(CardPlaces.Unknown).ToList();
         for (var i = 0; i < need && i < pool.Count; i++)
         {
             var j = i + (int)_rng.NextBelow((ulong)(pool.Count - i));
@@ -491,13 +571,14 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var plays = v.LegalActions.Where(a => a.Type == ActionTypes.Play).ToList();
         var candidates = plays.Select(a => Card.Parse(a.Card!)).Distinct().ToList();
         string Id(Card c) => (plays.FirstOrDefault(a => a.Card == c.Code && a.Belote == true) ?? plays.First(a => a.Card == c.Code)).Id;
-        if (candidates.Count == 1) return new(Id(candidates[0]), explain ? new Explanation(ExplanationKinds.Forced) : null);
+        if (candidates.Count == 1)
+            return new(Id(candidates[0]), explain ? new Explanation(ExplanationKinds.Forced, Cards: MapForReview(v)) : null);
 
         var me = v.Seat;
         var opp = 1 - me;
         var trump = Trump(v);
         var myHand = v.Hand.Select(Card.Parse).ToList();
-        var k = Infer(v);
+        var k = Infer(v, BeloteInference);
         var led = v.CurrentTrick.Count == 1 ? Card.Parse(v.CurrentTrick[0]) : (Card?)null;
         var contractor = v.Contractor!.Value;
         var upcard = UpcardOf(v);
@@ -505,7 +586,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         if (CheapDiscard && led is { } lc && !candidates.Any(c => CardValues.Beats(c, lc, trump)))
         {
             var cheapest = candidates.OrderBy(c => CardValues.Points(c, trump, v.Rules)).ThenBy(c => (int)c.Rank).ThenBy(c => (int)c.Suit).First();
-            return new(Id(cheapest), explain ? new Explanation(ExplanationKinds.Forced) : null);
+            return new(Id(cheapest), explain ? new Explanation(ExplanationKinds.Forced, Cards: k.Map.ForReview()) : null);
         }
 
         var total = new double[candidates.Count];
@@ -515,8 +596,11 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
         if (InfoSetTricks > 0 && myHand.Count <= InfoSetTricks
             && EndgameByInfoSets(v, k, myHand, led, candidates, upcard, oppHadChance) is { } chosen)
-            return new(Id(chosen), explain ? new Explanation(ExplanationKinds.Play, Facts: FactsOf(k, trump)) : null);
+            return new(Id(chosen), explain ? new Explanation(ExplanationKinds.Play, Facts: FactsOf(k, trump), Cards: k.Map.ForReview()) : null);
 
+        // Validation layer: every imagined deal must agree with the card map; chance of each unknown card being the opponent's.
+        var oppChance = new Dictionary<Card, double>();
+        var rejected = 0;
         for (var s = 0; s < playSamples; s++)
         {
             List<Card> oppHand = [];
@@ -524,7 +608,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             var mismatch = int.MaxValue;
             for (var attempt = 0; attempt < DeclarationRetries && mismatch > 0; attempt++)
             {
-                var h = SampleOpponent(k, v.OpponentCardCount, trump);
+                var h = SampleOpponent(k.Map);
                 var o = h.Concat(k.OppPlayed).ToList();
                 var m = oppHadChance ? DeclarationMismatch(v, opp, o) : 0;
                 if (m >= mismatch) continue;
@@ -533,6 +617,12 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
             w *= Math.Pow(DeclarationTrust, mismatch);
             if (PlayInference) w *= PlayLikelihood(v, oppHand, trump, DiscardTemperature);
+            if (!k.Map.Consistent(oppHand))
+            {
+                rejected++;
+                continue;
+            }
+            foreach (var c in oppHand) oppChance[c] = oppChance.GetValueOrDefault(c) + w;
 
             _dd.Setup(myHand, oppHand, trump, v.Rules);
             var inPlay = _dd.PointsInPlay() + (led is { } l ? CardValues.Points(l, trump, v.Rules) : 0);
@@ -585,13 +675,72 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 if (alt >= 0) best = alt;
             }
         }
+        string? trumpRule = null;
+        int BestWhere(Func<Card, bool> ok)
+        {
+            var alt = -1;
+            for (var i = 0; i < candidates.Count; i++)
+                if (ok(candidates[i]) && (alt < 0 || total[i] > total[alt])) alt = i;
+            return alt;
+        }
+        bool Within(int alt, double margin) => margin > 0 && alt >= 0 && total[alt] / div >= total[best] / div - margin;
+        var leading = v.CurrentTrick.Count == 0;
+        if (trump is { } tr && leading && myHand.Count > 1)
+        {
+            var jack = new Card(Rank.Jack, tr);
+            var jackOut = k.Map.PlaceOf(jack) is CardPlaces.Opponent or CardPlaces.Unknown;
+            bool Risky(Card c) => jackOut && c.Suit == tr && c.Rank is Rank.Nine or Rank.Ace;
+            var oppMayHaveTrumps = Deck.Ranks.Any(r => k.Map.PlaceOf(new Card(r, tr)) is CardPlaces.Opponent or CardPlaces.Unknown);
+            // 1. No risky 9 / ace of trump while the jack may be with the opponent and another trump can be led.
+            if (Risky(candidates[best]) && myHand.Any(c => c.Suit == tr && !Risky(c)))
+            {
+                var alt = BestWhere(c => !Risky(c));
+                if (Within(alt, SafeTrumpMargin)) (best, trumpRule) = (alt, "safe");
+            }
+            // 2. My contract: pull the opponent's trumps out with a safe trump while it costs little.
+            if (contractor == me && oppMayHaveTrumps && candidates[best].Suit != tr)
+            {
+                var alt = BestWhere(c => c.Suit == tr && !Risky(c));
+                if (Within(alt, DrawTrumpMargin)) (best, trumpRule) = (alt, "draw");
+            }
+        }
+        if (TrumpControl(v, myHand, trump) is { } myTrumps && myHand.Count > 1 && candidates[best].Suit == trump)
+        {
+            var margin = myTrumps == 1 ? KeepLastTrumpMargin : SpareTrumpMargin;
+            var alt = -1;
+            for (var i = 0; i < candidates.Count; i++)
+                if (candidates[i].Suit != trump && (alt < 0 || total[i] > total[alt])) alt = i;
+            if (margin > 0 && alt >= 0 && total[alt] / div >= total[best] / div - margin)
+            {
+                best = alt;
+                trumpRule = myTrumps == 1 ? "last" : "spare";
+            }
+        }
         if (!explain) return new(Id(candidates[best]));
         var options = candidates.Select((c, i) => new ExplainOption(Id(c), total[i] / div, i == best))
             .OrderByDescending(o => o.Value).ToList();
         var weighted = MatchAware ? PointsWeight(v, me, v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me, v.Rules.TargetScore) : 1.0;
         return new(Id(candidates[best]), new Explanation(ExplanationKinds.Play, playSamples, options, Facts: FactsOf(k, trump),
-            PointsWeight: weighted, TieMargin: tied > 1 && best != arithmeticBest ? TieMargin : null));
+            PointsWeight: weighted, TieMargin: tied > 1 && best != arithmeticBest ? TieMargin : null,
+            Cards: k.Map.ForReview(oppChance.ToDictionary(x => x.Key, x => x.Value / div)), Rejected: rejected, TrumpRule: trumpRule));
     }
+
+    /// <summary>
+    /// The number of trumps in my hand when every trump of the deck is mine or already played (my trumps + played
+    /// trumps = 6: the opponent and the stock have none); null otherwise, in "бой" and without trumps in my hand.
+    /// </summary>
+    public static int? TrumpControl(PlayerView v, IReadOnlyCollection<Card> myHand, Suit? trump)
+    {
+        if (trump is not { } t) return null;
+        var mine = myHand.Count(c => c.Suit == t);
+        if (mine == 0) return null;
+        var played = v.Tricks.SelectMany(x => x.Cards).Concat(v.CurrentTrick).Count(code => Card.Parse(code).Suit == t);
+        return mine + played == Deck.Ranks.Count ? mine : null;
+    }
+
+    /// <summary>The card map of a play-phase view for the review (null while bidding: nothing is known yet).</summary>
+    private IReadOnlyList<ExplainCard>? MapForReview(PlayerView v) =>
+        v.Phase == nameof(MatchPhase.Playing) ? Infer(v, BeloteInference).Map.ForReview() : null;
 
     /// <summary>What the bot knew for sure about the opponent's hand (public information only).</summary>
     private static List<ExplainFact> FactsOf(Knowledge k, Suit? trump)
@@ -602,6 +751,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         if (k.NoTrumps) facts.Add(new ExplainFact("no-trumps"));
         else if (k.TrumpCeiling != int.MaxValue) facts.Add(new ExplainFact("no-higher-trump"));
         foreach (var c in k.KnownOpp) facts.Add(new ExplainFact("holds", c.Code));
+        foreach (var c in k.NotHeld) facts.Add(new ExplainFact("not-holds", c.Code));
         return facts;
     }
 
@@ -615,9 +765,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var me = v.Seat;
         var opp = 1 - me;
         var trump = Trump(v);
-        var known = k.KnownOpp.ToList();
+        var known = k.Map.Cards(CardPlaces.Opponent).ToList();
         var need = v.OpponentCardCount - known.Count;
-        var pool = k.Unseen.Where(c => !k.KnownOpp.Contains(c) && k.Allowed(c, trump)).ToList();
+        var pool = k.Map.Cards(CardPlaces.Unknown).ToList();
         if (need < 0 || pool.Count < need || Binomial(pool.Count, need) > InfoSetMaxWorlds) return null;
 
         var worlds = new List<IReadOnlyList<Card>>();

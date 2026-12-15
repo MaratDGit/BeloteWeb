@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { fetchHistoryReview, fetchReview, type ReviewHand, type ReviewResponse, type ReviewStep, type SeatTicket } from './api'
-import { END_REASON, SUIT_SYMBOL, actionIdLabel, explanationText, factText, isRedSuit, stepText } from './cards'
+import { fetchHistoryReview, fetchReview, type Explanation, type ReviewHand, type ReviewResponse, type ReviewStep, type SeatTicket } from './api'
+import { END_REASON, SUIT_SYMBOL, actionIdLabel, cardLabel, explanationText, factText, isRed, isRedSuit, stepText } from './cards'
 import { PlayingCard } from './PlayingCard'
 
 /**
@@ -280,6 +280,43 @@ function Why({ s }: { s: ReviewStep }) {
             ))}
           </ul>
         </div>
+      )}
+      {e.cards && e.cards.length > 0 && <CardMapView e={e} />}
+    </div>
+  )
+}
+
+/** The bot's card map before the move: where every unseen card is, as far as it could tell. */
+function CardMapView({ e }: { e: Explanation }) {
+  const cards = e.cards!
+  const of = (place: string) => cards.filter((c) => c.place === place)
+  const unknown = of('unknown').sort((a, b) => (b.oppChance ?? 0) - (a.oppChance ?? 0))
+  const row = (title: string, list: typeof cards) =>
+    list.length > 0 && (
+      <div className="rv-map-row">
+        <span className="rv-map-title">{title}</span>
+        <span className="rv-map-cards">
+          {list.map((c) => (
+            <span key={c.card} className={`rv-map-card ${isRed(c.card) ? 'red' : ''}`}>
+              {cardLabel(c.card)}
+              {c.oppChance != null && <small> {Math.round(c.oppChance * 100)}%</small>}
+            </span>
+          ))}
+        </span>
+      </div>
+    )
+  return (
+    <div className="rv-map">
+      <b>Карта карт бота перед ходом:</b>
+      {row('Точно у соперника', of('opponent'))}
+      {row('Точно в колоде', of('stock'))}
+      {row('Неизвестно (шанс, что у соперника)', unknown)}
+      {row('Не в игре', of('out'))}
+      {e.rejected != null && e.samples > 0 && (
+        <p className="muted small">
+          Проверено раскладов: {e.samples - e.rejected} из {e.samples} согласны с картой
+          {e.rejected > 0 ? `, ${e.rejected} отброшено` : ''}.
+        </p>
       )}
     </div>
   )

@@ -1,0 +1,102 @@
+using Belote.Engine;
+
+namespace Belote.Engine.Tests;
+
+public class CardMapTests
+{
+    /// <summary>The first hand right after the elder took the offered card: play has started, nothing played yet.</summary>
+    private static MatchState PlayStarted()
+    {
+        var m = T.MatchWhere(x => x.Hand.Upcard.Rank != Rank.Jack);
+        return BeloteGame.Apply(m, m.Hand.Elder, "take");
+    }
+
+    [Fact]
+    public void Places_every_card_and_counts_match_the_view()
+    {
+        var m = PlayStarted();
+        var seat = m.Hand.Dealer;
+        var view = PlayerView.For(m, seat);
+        var map = new CardMap(view, [], _ => true);
+        Assert.False(map.Contradiction);
+        Assert.Equal(view.OpponentCardCount, map.OpponentCount);
+        Assert.Equal(view.StockCount, map.StockCount);
+        Assert.Equal(view.Hand.Count, map.Cards(CardPlaces.Mine).Count);
+        Assert.Equal(view.OpponentCardCount + view.StockCount, map.Cards(CardPlaces.Unknown).Count);
+        // Nothing passed as known here, so even the taken offered card is just unknown; every card has a place.
+        Assert.All(Deck.Standard24, c => Assert.NotNull(map.PlaceOf(c)));
+    }
+
+    [Fact]
+    public void Certain_cards_filling_the_hand_put_the_rest_in_the_stock()
+    {
+        var m = PlayStarted();
+        var seat = m.Hand.Dealer;
+        var opp = m.Hand.Hands[1 - seat];
+        var map = new CardMap(PlayerView.For(m, seat), opp, _ => true);
+        Assert.Equal(opp.OrderBy(c => c.Suit).ThenBy(c => c.Rank), map.Cards(CardPlaces.Opponent).OrderBy(c => c.Suit).ThenBy(c => c.Rank));
+        Assert.Empty(map.Cards(CardPlaces.Unknown));
+        Assert.Equal(m.Hand.Stock.Length, map.Cards(CardPlaces.Stock).Count);
+        Assert.True(map.Consistent(opp));
+        Assert.False(map.Consistent([.. opp.Skip(1), m.Hand.Stock[0]]));
+    }
+
+    [Fact]
+    public void Exactly_enough_possible_cards_are_all_the_opponents()
+    {
+        var m = PlayStarted();
+        var seat = m.Hand.Dealer;
+        var opp = m.Hand.Hands[1 - seat].ToHashSet();
+        // Evidence rules out every stock card: the remaining unknown cards are exactly the opponent's hand.
+        var map = new CardMap(PlayerView.For(m, seat), [], opp.Contains);
+        Assert.Equal(opp.Count, map.Cards(CardPlaces.Opponent).Count);
+        Assert.All(map.Cards(CardPlaces.Opponent), c => Assert.Contains(c, opp));
+        Assert.Empty(map.Cards(CardPlaces.Unknown));
+    }
+
+    [Fact]
+    public void Impossible_evidence_is_dropped()
+    {
+        var m = PlayStarted();
+        var seat = m.Hand.Dealer;
+        // Nothing may be the opponent's: cannot be true.
+        var map = new CardMap(PlayerView.For(m, seat), [], _ => false);
+        Assert.True(map.Contradiction);
+        Assert.Empty(map.Cards(CardPlaces.Opponent));
+        Assert.Empty(map.Cards(CardPlaces.Stock));
+        Assert.True(map.Consistent(m.Hand.Hands[1 - seat]));
+    }
+
+    [Fact]
+    public void Expert_card_map_never_contradicts_the_real_cards_between_bots()
+    {
+        // Bots always announce Belote and declare what they hold, so every certain place must be true.
+        for (ulong seed = 1; seed <= 2; seed++)
+        {
+            IBot[] bots = [new ExpertBot(seed, 24, 8), new ExpertBot(seed + 50, 24, 8)];
+            var state = BeloteGame.NewMatch(seed);
+            var checkedMoves = 0;
+            while (state.Phase != MatchPhase.MatchOver)
+            {
+                var seat = state.ToAct!.Value;
+                var view = PlayerView.For(state, seat);
+                var d = bots[seat].Decide(view);
+                if (state.Phase == MatchPhase.Playing && d.Explanation?.Cards is { } cards)
+                {
+                    var oppHand = state.Hand.Hands[1 - seat];
+                    foreach (var c in cards)
+                    {
+                        var card = Card.Parse(c.Card);
+                        if (c.Place == CardPlaces.Opponent) Assert.Contains(card, oppHand);
+                        if (c.Place == CardPlaces.Stock) Assert.DoesNotContain(card, oppHand);
+                        if (c.Place == CardPlaces.Out) Assert.Equal(state.Hand.Upcard, card);
+                    }
+                    if (d.Explanation.Rejected is { } r) Assert.Equal(0, r);
+                    checkedMoves++;
+                }
+                state = BeloteGame.Apply(state, seat, d.ActionId);
+            }
+            Assert.True(checkedMoves > 20);
+        }
+    }
+}

@@ -184,6 +184,8 @@ export function factText(f: ExplainFact): string {
       return 'нет козыря старше сыгранного'
     case 'holds':
       return `точно есть ${cardLabel(f.arg!)}`
+    case 'not-holds':
+      return `нет ${cardLabel(f.arg!)} (сыграл вторую карту Блота, не сказав «Блот»)`
     default:
       return f.code
   }
@@ -222,6 +224,20 @@ export function explanationText(e: Explanation): string {
       const [a, b] = opts
       const lead = `Бот ${e.samples} раз случайно «раздал» скрытые карты соперника (с учётом всего, что тот показал) и в каждой раздаче точно досчитал партию до конца.`
       const decided = (e.pointsWeight ?? 0) > 0.5 ? ' Партия уже решена, поэтому бот просто берёт как можно больше очков раздачи.' : ''
+      if (e.trumpRule) {
+        const chosen = opts.find((o) => o.chosen)
+        const card = `«${chosen ? actionIdLabel(chosen.actionId) : ''}»`
+        switch (e.trumpRule) {
+          case 'last':
+            return `${lead} Все козыри — у бота или уже сыграны, у соперника козырей нет. Поэтому бот сыграл ${card}, а не козырь: последний козырь он бережёт, чтобы взять им последнюю взятку (+10).${decided}`
+          case 'spare':
+            return `${lead} Все козыри — у бота или уже сыграны, у соперника козырей нет. Поэтому бот сыграл ${card}, а не козырь: козырь и позже возьмёт любую взятку.${decided}`
+          case 'safe':
+            return `${lead} Козырной валет может быть у соперника, поэтому бот не рискует девяткой или тузом козыря и ходит ${card}. Рисковать он стал бы, только если бы без риска раздачу или партию не выиграть.${decided}`
+          case 'draw':
+            return `${lead} Козырь назначил бот, а у соперника ещё могут быть козыри: бот ходит ${card}, чтобы выбить их, раз это почти ничего не стоит.${decided}`
+        }
+      }
       if (e.tieMargin) {
         const chosen = opts.find((o) => o.chosen)
         return `${lead} Несколько ходов почти равноценны (разница меньше ${e.tieMargin}), поэтому бот сыграл самую дешёвую карту «${chosen ? actionIdLabel(chosen.actionId) : ''}»: козыри и ценные карты зря не тратятся.${decided}`
