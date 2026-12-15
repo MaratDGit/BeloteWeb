@@ -175,14 +175,16 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
    trump is kept for the last trick unless playing it now is worth more than `KeepLastTrumpMargin` (1.0 unit) over the
    best other card, and with 2+ trumps a trump is not spent when another card is within `SpareTrumpMargin` (0.3)
    (arena `keeptrump=X`, `sparetrump=X`, 0 = off). The sampled search undervalues it (strategy fusion: in each imagined
-   deal it knows which plain card wins the last trick). Rare: ~4 changed moves in 8 bot matches. **Not measured on the
-   arena yet** (`expert` vs `expert:keeptrump=0,sparetrump=0`). The review explains it (`Explanation.TrumpRule`).
+   deal it knows which plain card wins the last trick). Rare: ~4 changed moves in 8 bot matches. Arena (GitHub, hands,
+   `play=100,bid=40`, 10000 pairs) vs `keeptrump=0,sparetrump=0`: **+0.06 ± 0.09** (z = +1.3) — leaning positive, not
+   significant; kept on (asked for by the owner, no harm). The review explains it (`Explanation.TrumpRule`).
 9. Safe trump leads (`SafeTrumpMargin`, 1.0, arena `safetrump=X`): while the jack of trump may be with the opponent
    (card map: its or unknown), the 9 / ace of trump is not led when another trump could be, unless the risky lead is
    worth more than the margin over the best safe card (a critical position). Drawing trumps (`DrawTrumpMargin`, 0.5,
    arena `drawtrump=X`): in my own contract, while the opponent may hold trumps, I lead a safe trump when it costs at
-   most the margin. In 8 bot matches: draw changed 15 moves, safe 1 (the search rarely leads them anyway). **Not
-   measured on the arena yet** (`expert` vs `expert:safetrump=0,drawtrump=0`). Review: `TrumpRule` "safe" / "draw".
+   most the margin. In 8 bot matches: draw changed 15 moves, safe 1 (the search rarely leads them anyway). Arena
+   (GitHub, hands, `play=100,bid=40`, 10000 pairs) vs `safetrump=0,drawtrump=0`: **+0.01 ± 0.09** — no effect between
+   bots; kept on (asked for by the owner, no harm; the gain is expected against people). Review: `TrumpRule` "safe" / "draw".
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
 always announces Belote. Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took
 the trump, the hand is lost for certain (`Bots.ContractCertainlyLost`: even all cards left in play could not beat the
