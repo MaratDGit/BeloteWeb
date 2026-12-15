@@ -28,10 +28,24 @@ public static class Bots
         var used = view.Declarations[view.Seat].SelectMany(c => c.Cards ?? []).Select(Card.Parse).ToHashSet();
         var free = view.Hand.Select(Card.Parse).Where(c => !used.Contains(c));
         var trump = GreedyBot.ParseTrump(view.Trump);
-        var best = Combinations.Best(free, view.Rules, view.Trump == LegalAction.NoTrumpCode, trump)
-            .Where(c => c.Value > 0).Select(c => c.Id).ToHashSet();
+        var bestSet = Combinations.Best(free, view.Rules, view.Trump == LegalAction.NoTrumpCode, trump).Where(c => c.Value > 0).ToList();
+        // The opponent already announced a stronger kind (four > hundred > fifty > tierce): mine could never count, so
+        // do not tell it what I hold. Only the kind is known to me, which is enough: a higher kind always wins.
+        if (bestSet.Count > 0 && view.Declarations[1 - view.Seat].Count > 0
+            && view.Declarations[1 - view.Seat].Max(c => KindRank(Enum.Parse<CombinationKind>(c.Kind))) > bestSet.Max(c => KindRank(c.Kind)))
+            return null;
+        var best = bestSet.Select(c => c.Id).ToHashSet();
         return declares.FirstOrDefault(a => best.Contains(a.Combination!.Id))?.Id;
     }
+
+    /// <summary>Strength of a kind when two players' best combinations are compared: four of a kind, then the longer run.</summary>
+    private static int KindRank(CombinationKind k) => k switch
+    {
+        CombinationKind.FourOfAKind => 4,
+        CombinationKind.Hundred => 3,
+        CombinationKind.Fifty => 2,
+        _ => 1,
+    };
 
     /// <summary>
     /// "concede" when it is offered and changes nothing but the time: I took the trump, I lose the hand for certain

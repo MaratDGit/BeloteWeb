@@ -155,6 +155,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var me = v.Seat;
         if (v.Tricks.Count != 0 || v.Leader == me || v.CurrentTrick.Count == 0) return false;
         if (v.Declarations[1 - me].Count == 0) return false;
+        if (v.Declarations[1 - me].Any(c => c.Hidden)) return false; // only its kind is known: cannot tell what outranks what
         var trump = Trump(v);
         var noTrump = v.Trump == LegalAction.NoTrumpCode;
         var mine = v.Declarations[me].Select(FromInfo).ToList();
@@ -280,7 +281,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         foreach (var e in v.Events.Where(e => e.Seat == opp))
         {
             if (e.Combinations is not null)
-                foreach (var c in e.Combinations)
+                foreach (var c in e.Combinations.Where(c => !c.Hidden))
                     foreach (var card in FromInfo(c).Cards) k.KnownOpp.Add(card);
             if (e.Type == GameEventTypes.Belote && e.Card is not null && trump is { } tr)
             {
@@ -368,7 +369,21 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public static int DeclarationMismatch(IReadOnlyList<Card> startingHand, IEnumerable<CombinationInfo> declaredCombos, RuleSet rules, bool noTrump)
     {
         // Overlapping combinations: the player picks one way to declare — the closest way counts.
-        var declared = declaredCombos.Where(c => c.Value > 0).Select(c => c.Id).ToHashSet();
+        var declaredList = declaredCombos.Where(c => c.Value > 0).ToList();
+        if (declaredList.Any(c => c.Hidden))
+        {
+            // Only the kinds were announced: compare how many of each kind (the id carries no suit / high card).
+            var want = declaredList.GroupBy(c => c.Kind).ToDictionary(g => g.Key, g => g.Count());
+            var bestKinds = int.MaxValue;
+            foreach (var choice in Combinations.Choices(startingHand, rules, noTrump))
+            {
+                var have = choice.Where(c => c.Value > 0).GroupBy(c => c.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
+                var diff = want.Keys.Concat(have.Keys).Distinct().Sum(k => Math.Abs(want.GetValueOrDefault(k) - have.GetValueOrDefault(k)));
+                bestKinds = Math.Min(bestKinds, diff);
+            }
+            return bestKinds;
+        }
+        var declared = declaredList.Select(c => c.Id).ToHashSet();
         var best = int.MaxValue;
         foreach (var choice in Combinations.Choices(startingHand, rules, noTrump))
         {
@@ -436,7 +451,10 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         // Not resolved yet: assume both sides show what they declared (my declarations are known to me).
         IReadOnlyList<Combination>[] decl = [[], []];
         decl[me] = v.Declarations[me].Select(FromInfo).ToList();
-        decl[1 - me] = v.Declarations[1 - me].Select(FromInfo).ToList();
+        // The opponent's announced-by-kind combinations: take what the imagined hand holds (it matches the kinds).
+        decl[1 - me] = v.Declarations[1 - me].Any(c => c.Hidden)
+            ? Combinations.Best(oppHand, v.Rules, v.Trump == LegalAction.NoTrumpCode, trump)
+            : v.Declarations[1 - me].Select(FromInfo).ToList();
         if (v.Tricks.Count == 0 && v.Phase == nameof(MatchPhase.Playing))
         {
             // Still in the first trick: the opponent may yet declare what it holds.

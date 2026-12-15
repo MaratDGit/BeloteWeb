@@ -70,8 +70,8 @@ export function DashboardPage({ userId }: { userId?: string }) {
         <section className="panel">
           <h3>Победы</h3>
           <div className="ring-wrap">
-            <div className="ring" style={{ ['--p' as string]: `${rate}%` }}>
-              <div className="ring-in">
+            <div className="win-ring" style={{ ['--p' as string]: `${rate}%` }}>
+              <div className="win-ring-in">
                 <b>{rate}%</b>
                 <span className="muted small">побед</span>
               </div>

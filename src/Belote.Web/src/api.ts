@@ -8,6 +8,8 @@ export interface CombinationInfo {
   length: number
   value: number
   cards?: string[]
+  /** Only the kind was announced: suit and high card are not known to this observer yet. */
+  hidden?: boolean
 }
 
 export interface LegalAction {
@@ -34,6 +36,8 @@ export interface EventView {
   takeUpcard?: boolean
   combinations?: CombinationInfo[]
   card?: string
+  /** Declaration only: the answer to the same kind ("Пятьдесят до Т"); false = the kind alone ("Пятьдесят"). */
+  full?: boolean
 }
 
 export interface HandResultView {

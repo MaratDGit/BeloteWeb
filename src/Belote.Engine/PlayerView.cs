@@ -71,7 +71,7 @@ public sealed record PlayerView
         var last = h.Tricks.Length > 0 ? h.Tricks[^1] : null;
 
         IReadOnlyList<CombinationInfo> Decl(int s) => h.Declared[s]
-            .Select(c => CombinationInfo.From(c, showCards: s == seat || h.Shown[s]))
+            .Select(c => EventView.Visible(h, s, seat, c) ? CombinationInfo.From(c, showCards: s == seat || h.Shown[s]) : CombinationInfo.Mask(c))
             .ToArray();
 
         return new PlayerView
@@ -109,21 +109,38 @@ public sealed record PlayerView
             Winner = state.Winner,
             EndReason = state.EndReason,
             Tricks = h.Tricks.Select(TrickView.From).ToArray(),
-            Events = h.Events.Select(e => EventView.From(e, seat)).ToArray(),
+            Events = h.Events.Select(e => EventView.From(e, seat, h)).ToArray(),
             LegalActions = BeloteGame.LegalActions(state, seat),
         };
     }
 }
 
-public sealed record EventView(int Seat, string Type, string? Suit, bool? TakeUpcard, IReadOnlyList<CombinationInfo>? Combinations, string? Card)
+/// <param name="Full">Declarations only: the announcement says the high card too ("50 до Т"): the answer to an opponent's
+/// declaration of the same kind. The first announcement of a kind says the kind only ("50").</param>
+public sealed record EventView(int Seat, string Type, string? Suit, bool? TakeUpcard, IReadOnlyList<CombinationInfo>? Combinations, string? Card, bool? Full = null)
 {
-    /// <summary>A declaration's cards are visible to the opponent only in the "show" event.</summary>
-    public static EventView From(GameEvent e, int observer) => new(
+    /// <summary>
+    /// Whether <paramref name="observer"/> may know the suit and high card of a declared combination of <paramref name="owner"/>:
+    /// its owner, after it was shown, once the declarations are settled, or when the answering player (the dealer, who
+    /// moves second in the first trick) named it in reply to the same kind declared by the other ("50 до Т").
+    /// </summary>
+    public static bool Visible(HandState h, int owner, int observer, Combination c) =>
+        owner == observer || h.Shown[owner] || h.DeclarationsResolved || Answers(h, owner, c);
+
+    /// <summary>The combination is an answer to the opponent's declaration of the same kind: announced in full.</summary>
+    public static bool Answers(HandState h, int owner, Combination c) =>
+        owner == h.Dealer && h.Declared[1 - owner].Any(d => d.Kind == c.Kind);
+
+    /// <summary>A declaration's cards are visible to the opponent only in the "show" event; suit / high card as <see cref="Visible"/>.</summary>
+    public static EventView From(GameEvent e, int observer, HandState h) => new(
         e.Seat, e.Type, e.Suit, e.TakeUpcard,
         e.Combinations.IsDefaultOrEmpty
             ? null
-            : e.Combinations.Select(c => CombinationInfo.From(c, showCards: e.Seat == observer || e.Type == GameEventTypes.Show)).ToArray(),
-        e.Card?.Code);
+            : e.Combinations.Select(c => e.Type == GameEventTypes.Show || Visible(h, e.Seat, observer, c)
+                ? CombinationInfo.From(c, showCards: e.Seat == observer || e.Type == GameEventTypes.Show)
+                : CombinationInfo.Mask(c)).ToArray(),
+        e.Card?.Code,
+        e.Type == GameEventTypes.Declare && !e.Combinations.IsDefaultOrEmpty ? e.Combinations.All(c => Answers(h, e.Seat, c)) : null);
 }
 
 public sealed record TrickView(int Leader, IReadOnlyList<string> Cards, int Winner, int Points)

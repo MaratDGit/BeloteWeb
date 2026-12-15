@@ -225,6 +225,17 @@ one player against the expert = 192 free decisions (154 plays, 16 bidding, 13 de
   with exactly the keyword opens the tunnel and answers with the link; the first such message binds the chat when none is set,
   later ones from other chats are ignored. The match result goes to the bound chat when `GameManager.GameFinished` fires.
 
+## Announcing declarations (as in the real game)
+
+The first to declare (the elder, who leads trick 1) says **only the kind**: "Терц", "Пятьдесят", "Сто", "Каре". The other
+player sees no suit and no high card (`CombinationInfo.hidden = true`, id = just the kind, no suit / high card). The
+dealer, if it holds the **same kind**, answers in full: "Пятьдесят до Т" (+ "с козырем" when the run is in the trump
+suit); `EventView.full = true` marks such an announcement and the elder sees that combination in full. Everything is
+revealed after "show" and once the declarations are settled (`EventView.Visible`). Bots work from the same view: the
+sampler compares the announced kinds (`DeclarationMismatch` by kind when hidden) and takes the opponent's combinations from
+the imagined hand (`CombosNow`). Public event `declare` and `view.declarations` follow this masking, so external agents
+see the same as people (documented ids of own `declare:` actions do not change).
+
 ## Public events
 
 `view.events` = what was said at the table in this hand, in order: `take` (with the card), `pass`, `choose` (suit /
@@ -251,7 +262,7 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
   J-Q-K is no longer offered (10-J-Q may be, from a longer run); the player chooses by declaring first. Bots pick the most
   valuable complete set (`Combinations.Best`; four kings + tierce 120 > hundred 100).
 - Declarations only during trick 1 before playing your card (`declare:<id>`, the opponent sees only the kind). Showing
-  (`show`, `BeloteGame.ShowTrick`): **a lone declarer does not show at all** (nobody to compare with — no "бой комбинаций"; it counts by itself once the declarations are settled); with two declarers the **senior** of two (stronger best combination: four > runs;
+  (`show`, `BeloteGame.ShowTrick`): the only declarer, or the **senior** of two (stronger best combination: four > runs;
   longer; higher card; trump run; full tie → the elder), may show in trick 2 before its card. If the senior shows, the
   junior may not show at all. If the senior plays its trick-2 card without showing, the junior may show — right away if it
   answers the senior in trick 2, else in trick 3 before its card. Not shown = does not count. Once nobody may show any

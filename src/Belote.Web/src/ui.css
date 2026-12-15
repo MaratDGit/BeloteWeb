@@ -373,7 +373,7 @@ a.primary {
   gap: 24px;
   flex-wrap: wrap;
 }
-.ring {
+.win-ring {
   --p: 0%;
   width: 150px;
   height: 150px;
@@ -382,7 +382,7 @@ a.primary {
   place-items: center;
   background: conic-gradient(#4fd68c var(--p), rgba(200, 32, 47, 0.55) 0);
 }
-.ring-in {
+.win-ring-in {
   width: 112px;
   height: 112px;
   border-radius: 50%;
@@ -392,7 +392,7 @@ a.primary {
   justify-content: center;
   background: #0a2a1a;
 }
-.ring-in b {
+.win-ring-in b {
   font-size: 1.9rem;
 }
 .legend {
@@ -689,11 +689,11 @@ a.primary {
     max-height: 92dvh;
     border-radius: 20px 20px 0 0;
   }
-  .ring {
+  .win-ring {
     width: 130px;
     height: 130px;
   }
-  .ring-in {
+  .win-ring-in {
     width: 96px;
     height: 96px;
   }
@@ -709,4 +709,61 @@ a.primary {
 }
 .modal-head .ghost {
   flex: none;
+}
+
+/* ---- no blinking caret / tap flash when clicking anywhere (text is selectable only in fields) */
+html,
+body {
+  -webkit-tap-highlight-color: transparent;
+  caret-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+input,
+textarea,
+.selectable {
+  caret-color: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+button:focus:not(:focus-visible),
+[tabindex]:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ---- suit choice in bidding */
+.choose-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.seg {
+  display: inline-flex;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+}
+.seg-btn {
+  padding: 8px 14px;
+  font-weight: 600;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+}
+.seg-btn.on {
+  background: var(--gold);
+  color: #2a1a05;
+}
+.suit-buttons {
+  display: flex;
+  gap: 6px;
+}
+.suit-btn {
+  min-width: 48px;
+  font-size: 1.35rem;
+  line-height: 1;
+  padding: 8px 12px;
+}
+.suit-btn.red {
+  color: #ff8a93;
 }

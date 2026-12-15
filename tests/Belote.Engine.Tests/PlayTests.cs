@@ -72,11 +72,13 @@ public class PlayTests
         var dealer = 1 - elder;
         m = BeloteGame.Apply(m, dealer, BeloteGame.LegalActions(m, dealer).Last(a => a.Type == ActionTypes.Play && a.Belote != true).Id);
 
-        // Second trick: the dealer declared nothing, so the elder has nobody to compare with: no "show", it just counts.
+        // Second trick: not resolved yet, the declarer shows before playing.
         Assert.False(m.Hand.DeclarationsResolved);
         Assert.DoesNotContain(BeloteGame.LegalActions(m, m.ToAct!.Value), a => a.Type == ActionTypes.Declare);
         m = PlayUntil(m, s => s.ToAct == elder);
-        Assert.DoesNotContain(BeloteGame.LegalActions(m, elder), a => a.Id == "show");
+        Assert.Contains(BeloteGame.LegalActions(m, elder), a => a.Id == "show");
+        m = BeloteGame.Apply(m, elder, "show");
+        Assert.NotNull(PlayerView.For(m, dealer).Declarations[elder][0].Cards);
         m = PlayUntil(m, s => s.Hand.Tricks.Length == 2);
 
         Assert.True(m.Hand.DeclarationsResolved);
@@ -84,9 +86,9 @@ public class PlayTests
     }
 
     [Fact]
-    public void Declaration_of_two_players_not_shown_does_not_count()
+    public void Declaration_not_shown_does_not_count()
     {
-        // Both declare, nobody shows: nothing counts. (The elder's tierce is declared; the dealer's is set directly.)
+        // Nobody shows: nothing counts. (The elder's tierce is declared; the dealer's is set directly.)
         var m = MatchWhere(x => x.Hand.Upcard.Rank != Rank.Jack
             && Combinations.Find(BeloteGame.Apply(x, x.Hand.Elder, "take").Hand.Hands[x.Hand.Elder], x.Rules).Count > 0);
         m = BeloteGame.Apply(m, m.Hand.Elder, "take");

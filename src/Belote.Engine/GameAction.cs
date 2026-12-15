@@ -58,8 +58,22 @@ public sealed record LegalAction(
 }
 
 /// <summary>JSON-friendly description of a combination. Cards are null when the observer may not see them yet.</summary>
-public sealed record CombinationInfo(string Id, string Kind, string? Suit, string HighRank, int Length, int Value, IReadOnlyList<string>? Cards)
+public sealed record CombinationInfo(string Id, string Kind, string? Suit, string HighRank, int Length, int Value, IReadOnlyList<string>? Cards, bool Hidden = false)
 {
+    /// <summary>
+    /// What the opponent knows of a combination that was only announced by its kind ("Терц", "Пятьдесят"): no suit, no
+    /// high card (the id is just the kind), the length / value of the kind's minimum.
+    /// </summary>
+    public static CombinationInfo Mask(Combination c) => new(
+        c.Kind.ToString().ToLowerInvariant(),
+        c.Kind.ToString(),
+        null,
+        "",
+        c.Kind switch { CombinationKind.Tierce => 3, CombinationKind.Fifty => 4, CombinationKind.Hundred => 5, _ => 4 },
+        c.Kind switch { CombinationKind.Tierce => 20, CombinationKind.Fifty => 50, _ => 100 },
+        null,
+        Hidden: true);
+
     public static CombinationInfo From(Combination c, bool showCards) => new(
         c.Id,
         c.Kind.ToString(),

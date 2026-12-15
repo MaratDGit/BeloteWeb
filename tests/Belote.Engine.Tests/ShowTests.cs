@@ -139,15 +139,15 @@ public class ShowTests
     }
 
     [Fact]
-    public void Only_declarer_needs_no_show_and_counts_by_itself()
+    public void Only_declarer_shows_in_trick_two_only()
     {
         var m = AfterFirstTrick(ElderCards, DealerCards, "AD", "10D", declareDealer: false);
         var elder = m.Hand.Elder;
-        Assert.False(CanShow(m, elder));
+        Assert.True(CanShow(m, elder));
         m = PlayFirstCard(m);
         m = PlayFirstCard(m);
         Assert.True(m.Hand.DeclarationsResolved);
-        Assert.Equal(elder, m.Hand.DeclarationWinner);
+        Assert.Null(m.Hand.DeclarationWinner); // not shown = does not count
         Assert.False(CanShow(m, elder));
     }
 
@@ -165,5 +165,79 @@ public class ShowTests
         var noTrump = AfterFirstTrick(elder9, dealer9, "AD", "10D", trump: null);
         Assert.Equal(1, BeloteGame.ShowTrick(noTrump.Hand, e)); // "бой": the player on move (the elder) is senior
         Assert.Equal(1, BeloteGame.ShowTrick(noTrump.Hand, 1 - e)); // the junior answers the elder's lead in trick 2
+    }
+
+    [Fact]
+    public void First_declarer_announces_the_kind_only_the_answer_names_the_high_card()
+    {
+        var m = AfterFirstTrick(ElderCards, DealerCards, "9D", "10D"); // both declared a tierce
+        var elder = m.Hand.Elder;
+        var dealer = 1 - elder;
+        var elderTierce = m.Hand.Declared[elder];
+        var dealerTierce = m.Hand.Declared[dealer];
+        m = m with { Hand = m.Hand with { Events = [
+            new GameEvent(elder, GameEventTypes.Declare, Combinations: elderTierce),
+            new GameEvent(dealer, GameEventTypes.Declare, Combinations: dealerTierce)] } };
+
+        // The dealer sees only "Терц" of the elder, no suit / high card.
+        var dealerView = PlayerView.For(m, dealer);
+        Assert.All(dealerView.Declarations[elder], c => { Assert.True(c.Hidden); Assert.Null(c.Suit); Assert.Equal("", c.HighRank); });
+        Assert.All(dealerView.Declarations[dealer], c => Assert.False(c.Hidden)); // its own
+        var elderDeclare = dealerView.Events.First(e => e.Seat == elder);
+        Assert.False(elderDeclare.Full ?? false);
+        Assert.True(elderDeclare.Combinations![0].Hidden);
+
+        // The elder hears the dealer's answer in full: "Терц до Д".
+        var elderView = PlayerView.For(m, elder);
+        Assert.All(elderView.Declarations[dealer], c => { Assert.False(c.Hidden); Assert.Equal("C", c.Suit); });
+        var answer = elderView.Events.First(e => e.Seat == dealer);
+        Assert.True(answer.Full);
+        // ... and its own first announcement is still only the kind in speech.
+        Assert.False(elderView.Events.First(e => e.Seat == elder).Full ?? false);
+    }
+
+    [Fact]
+    public void Dealer_declaring_another_kind_or_alone_says_the_kind_only()
+    {
+        var m = AfterFirstTrick(ElderCards, DealerCards, "9D", "10D", declareElder: false); // only the dealer declared
+        var dealer = 1 - m.Hand.Elder;
+        m = m with { Hand = m.Hand with { Events = [new GameEvent(dealer, GameEventTypes.Declare, Combinations: m.Hand.Declared[dealer])] } };
+        var elderView = PlayerView.For(m, m.Hand.Elder);
+        Assert.All(elderView.Declarations[dealer], c => Assert.True(c.Hidden));
+        Assert.False(elderView.Events[0].Full ?? false);
+    }
+
+    [Fact]
+    public void Bot_does_not_declare_a_tierce_against_an_announced_fifty_but_does_against_a_tierce()
+    {
+        // Elder: fifty 9-10-J-Q of spades (declared, already led AD). Dealer: tierce 10-J-Q of clubs, to move in trick 1.
+        const string elder50 = "9S 10S JS QS AD KD 9D 9H 10H";
+        var m = AfterFirstTrick(elder50, DealerCards, "AD", "10D");
+        var elder = m.Hand.Elder;
+        var dealer = 1 - elder;
+        m = m with { Hand = m.Hand with
+        {
+            Tricks = [],
+            CurrentTrick = [Card.Parse("AD")],
+            Leader = elder,
+        } };
+        var hands = new ImmutableArray<Card>[2];
+        hands[elder] = [.. Cs(elder50).Where(c => c != Card.Parse("AD"))];
+        hands[dealer] = [.. Cs(DealerCards)];
+        var declared = new ImmutableArray<Combination>[2];
+        declared[elder] = [.. Combinations.Find(Cs(elder50), m.Rules, false)];
+        declared[dealer] = [];
+        m = m with { Hand = m.Hand with { Hands = [hands[0], hands[1]], Declared = [declared[0], declared[1]] } };
+        Assert.Contains(declared[elder], c => c.Kind == CombinationKind.Fifty);
+
+        var view = PlayerView.For(m, dealer);
+        Assert.Contains(view.LegalActions, a => a.Type == ActionTypes.Declare); // it could declare the tierce ...
+        Assert.Null(Bots.BestDeclareAction(view)); // ... but a tierce never beats a fifty
+
+        // Against a tierce it does declare.
+        m = m with { Hand = m.Hand with { Declared = [declared[0].Take(0).ToImmutableArray(), declared[1]] } };
+        var tierceOnly = Combinations.Find(Cs("9S 10S JS AD KD 9D 9H 10H AC"), m.Rules, false).ToImmutableArray();
+        m = m with { Hand = m.Hand with { Declared = elder == 0 ? [tierceOnly, ImmutableArray<Combination>.Empty] : [ImmutableArray<Combination>.Empty, tierceOnly] } };
+        Assert.NotNull(Bots.BestDeclareAction(PlayerView.For(m, dealer)));
     }
 }

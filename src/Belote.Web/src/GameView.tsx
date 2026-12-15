@@ -9,6 +9,7 @@ function useGameSocket(ticket: SeatTicket) {
   const [obs, setObs] = useState<Observation>()
   const [error, setError] = useState<string>()
   const [connected, setConnected] = useState(false)
+  const [gone, setGone] = useState(false)
   const wsRef = useRef<WebSocket | null>(null)
 
   useEffect(() => {
@@ -26,8 +27,15 @@ function useGameSocket(ticket: SeatTicket) {
           setError(undefined)
         } else if (msg.type === 'error') setError(msg.error)
       }
-      ws.onclose = () => {
+      ws.onclose = async () => {
         setConnected(false)
+        if (stopped) return
+        // The game or the seat no longer exists (server restarted, old link): stop retrying.
+        const res = await fetch(`/api/games/${ticket.gameId}/state`, { headers: { authorization: `Bearer ${ticket.token}` } }).catch(() => null)
+        if (res && (res.status === 401 || res.status === 404)) {
+          setGone(true)
+          return
+        }
         if (!stopped) retry = setTimeout(connect, 2000)
       }
     }
@@ -40,7 +48,7 @@ function useGameSocket(ticket: SeatTicket) {
   }, [ticket.gameId, ticket.token])
 
   const send = (msg: object) => wsRef.current?.send(JSON.stringify(msg))
-  return { obs, error, connected, send }
+  return { obs, error, connected, gone, send }
 }
 
 function useNow(ms = 250) {
@@ -120,14 +128,14 @@ function seconds(ms: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-function SpeechBubble({ bubble, side }: { bubble?: Bubble; side: 'top' | 'bottom' }) {
+function SpeechBubble({ bubble, side, trump }: { bubble?: Bubble; side: 'top' | 'bottom'; trump?: string }) {
   if (!bubble) return <div className={`speech-slot ${side}`} />
   const e = bubble.event
   const special = e.type === 'belote' || e.type === 'rebelote' || e.type === 'take' || e.type === 'choose'
   return (
     <div className={`speech-slot ${side}`}>
       <div key={bubble.id} className={`speech ${special ? 'loud' : ''} ${e.type === 'show' ? 'long' : ''}`}>
-        <div className="speech-text">{eventText(e)}</div>
+        <div className="speech-text">{eventText(e, trump)}</div>
         {e.type === 'show' && (
           <div className="reveal">
             {(e.combinations ?? []).flatMap((c) =>
@@ -170,7 +178,7 @@ function Avatar({ name, active, moveLeft, moveSeconds, reserve, online }: {
 }
 
 export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () => void }) {
-  const { obs, error, connected, send } = useGameSocket(ticket)
+  const { obs, error, connected, gone, send } = useGameSocket(ticket)
   const now = useNow()
   const receivedAt = useRef(0)
   const lastRevision = useRef(-1)
@@ -184,7 +192,22 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
   const [showHistory, setShowHistory] = useState(false)
   const [showReview, setShowReview] = useState(false)
 
-  if (!obs || !v) return <div className="loading">Подключение… {error}</div>
+  // The game is gone (server restarted / stale link): back to the lobby instead of connecting forever.
+  useEffect(() => {
+    if (gone) onLeave()
+  }, [gone, onLeave])
+
+  if (!obs || !v)
+    return (
+      <div className="loading">
+        {gone ? 'Игра не найдена — возможно, сервер перезапускался.' : <>Подключение… {error}</>}
+        <div>
+          <button className="secondary" style={{ marginTop: 16 }} onClick={onLeave}>
+            К играм
+          </button>
+        </div>
+      </div>
+    )
 
   const me = v.seat
   const opp = 1 - me
@@ -281,7 +304,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
                 />
               ))}
             </div>
-            <SpeechBubble bubble={bubbles[opp]} side="top" />
+            <SpeechBubble bubble={bubbles[opp]} side="top" trump={v.trump} />
           </section>
 
           {/* Center */}
@@ -354,7 +377,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
 
           {/* Me */}
           <section className="seat me">
-            <SpeechBubble bubble={bubbles[me]} side="bottom" />
+            <SpeechBubble bubble={bubbles[me]} side="bottom" trump={v.trump} />
             <div className={`my-hand ${myTurn ? 'turn' : ''}`}>
               {v.hand.map((c, i) => {
                 const canPlay = playable.has(c)
@@ -439,8 +462,8 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
             v.declarations[s].length > 0 ? (
               <div key={s} className="decl">
                 <div className="decl-title">{s === me ? 'Ваши комбинации' : `Комбинации: ${name(s)}`}</div>
-                {v.declarations[s].map((c) => (
-                  <div key={c.id} className="decl-line">
+                {v.declarations[s].map((c, i) => (
+                  <div key={c.id + i} className="decl-line">
                     {combinationLabel(c)}
                   </div>
                 ))}
@@ -451,7 +474,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
                       : '✗ не засчитано'
                     : v.shown[s]
                       ? 'показано'
-                      : 'объявлено'}
+                      : 'объявлено — покажите во 2-й взятке'}
                 </div>
               </div>
             ) : null,
@@ -535,10 +558,12 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
 
 /** Bidding choices: take / pass, or a grid of suits (with / without the offered card) in the second round. */
 function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: LegalAction) => void }) {
+  const [withCard, setWithCard] = useState(true)
   const take = actions.find((a) => a.type === 'take')
   const pass = actions.find((a) => a.type === 'pass')
   const choose = actions.filter((a) => a.type === 'choose')
   const suits = [...new Set(choose.map((a) => a.suit!))]
+  const canChooseCard = choose.some((a) => a.takeUpcard) && choose.some((a) => !a.takeUpcard)
   return (
     <div className="bidding">
       {take && (
@@ -546,18 +571,32 @@ function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: Leg
           Беру
         </button>
       )}
-      {suits.map((s) => (
-        <div key={s} className="choose-group">
-          <span className={`choose-suit ${isRedSuit(s) ? 'red' : ''}`}>{SUIT_SYMBOL[s]}</span>
-          {choose
-            .filter((a) => a.suit === s)
-            .map((a) => (
-              <button key={a.id} className="action small" onClick={() => onAct(a)} title={a.takeUpcard ? 'с предложенной картой' : 'без предложенной карты'}>
-                {a.takeUpcard ? '+ карта' : 'без карты'}
+      {suits.length > 0 && (
+        <div className="choose-panel">
+          {canChooseCard && (
+            <div className="seg" role="group" aria-label="Предложенная карта">
+              <button className={`seg-btn ${withCard ? 'on' : ''}`} onClick={() => setWithCard(true)}>
+                С картой
               </button>
-            ))}
+              <button className={`seg-btn ${!withCard ? 'on' : ''}`} onClick={() => setWithCard(false)}>
+                Без карты
+              </button>
+            </div>
+          )}
+          <div className="suit-buttons">
+            {suits.map((s) => {
+              const a = choose.find((x) => x.suit === s && (canChooseCard ? !!x.takeUpcard === withCard : true))
+              return (
+                a && (
+                  <button key={s} className={`action suit-btn ${isRedSuit(s) ? 'red' : ''}`} onClick={() => onAct(a)}>
+                    {s === 'NT' ? 'Бой' : SUIT_SYMBOL[s]}
+                  </button>
+                )
+              )
+            })}
+          </div>
         </div>
-      ))}
+      )}
       {pass && (
         <button className="action big" onClick={() => onAct(pass)}>
           Пас

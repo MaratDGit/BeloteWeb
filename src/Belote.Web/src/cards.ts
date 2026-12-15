@@ -36,6 +36,7 @@ export function combinationName(c: CombinationInfo) {
 }
 
 export function combinationLabel(c: CombinationInfo) {
+  if (c.hidden) return combinationName(c) // only the kind is known
   if (c.kind === 'FourOfAKind') return `${combinationName(c)} — ${c.value}`
   return `${combinationName(c)} ${c.suit ? SUIT_SYMBOL[c.suit] : ''} до ${RANK_LABEL[c.highRank]} — ${c.value}`
 }
@@ -60,7 +61,7 @@ export function actionLabel(a: LegalAction) {
 }
 
 /** What a player "says" — the text of the speech bubble above their seat. */
-export function eventText(e: EventView): string {
+export function eventText(e: EventView, trump?: string): string {
   switch (e.type) {
     case 'take':
       return `Беру${e.card ? ` ${cardLabel(e.card)}` : ''}!`
@@ -71,7 +72,17 @@ export function eventText(e: EventView): string {
         ? `Бой!${e.takeUpcard ? ' Беру карту' : ''}`
         : `Козырь ${SUIT_SYMBOL[e.suit!]}${e.takeUpcard ? ', беру карту' : ''}`
     case 'declare':
-      return (e.combinations ?? []).map((c) => (c.kind === 'FourOfAKind' ? combinationName(c) : `${combinationName(c)} до ${RANK_LABEL[c.highRank]}`)).join(', ') + '!'
+      // The first to declare says only the kind ("Пятьдесят"); the answer to the same kind names the high card, and
+      // "с козырем" when the run is in the trump suit ("Пятьдесят до Т с козырем").
+      return (
+        (e.combinations ?? [])
+          .map((c) =>
+            !e.full || c.hidden || c.kind === 'FourOfAKind'
+              ? combinationName(c)
+              : `${combinationName(c)} до ${RANK_LABEL[c.highRank]}${trump && c.suit === trump ? ' с козырем' : ''}`,
+          )
+          .join(', ') + '!'
+      )
     case 'show':
       return 'Показываю:'
     case 'belote':

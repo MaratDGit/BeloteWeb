@@ -424,10 +424,10 @@ button:disabled {
 }
 .ring {
   --p: 360deg;
-  width: 54px;
-  height: 54px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  padding: 4px;
+  padding: 3px;
   background: conic-gradient(rgba(255, 255, 255, 0.25) 0deg, rgba(255, 255, 255, 0.25) 360deg);
   transition: background 0.25s;
 }
@@ -448,7 +448,7 @@ button:disabled {
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 1.3em;
+  font-size: 1.05em;
   color: var(--gold);
 }
 .avatar-name {
@@ -1255,12 +1255,12 @@ button:disabled {
     flex-wrap: wrap;
   }
   .ring {
-    width: 40px;
-    height: 40px;
-    padding: 3px;
+    width: 34px;
+    height: 34px;
+    padding: 2px;
   }
   .face-circle {
-    font-size: 1em;
+    font-size: 0.9em;
   }
   .avatar {
     gap: 6px;
