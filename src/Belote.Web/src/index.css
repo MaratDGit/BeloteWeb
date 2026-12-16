@@ -1735,3 +1735,13 @@ button:disabled {
   font-weight: 400;
   color: #555;
 }
+
+.bot-notes {
+  padding: 10px 14px;
+}
+.bot-notes .note-line {
+  padding: 3px 0;
+}
+.bot-notes .note-when {
+  opacity: 0.7;
+}

@@ -120,6 +120,17 @@ export interface Observation {
   seats: SeatView[]
   clock?: ClockView
   view: PlayerView
+  /** What the bot worked out about the unseen cards in this hand (only for a person playing a bot). */
+  botNotes?: BotNote[]
+}
+
+export interface BotNote {
+  hand: number
+  trick: number
+  card: string
+  /** opponent = a card in the viewer's hand, stock = a card in the stock. */
+  place: 'opponent' | 'stock'
+  why: string
 }
 
 /** Why a bot chose its action (Belote.Engine.Explanation). Values: higher = better for the bot. */
@@ -164,6 +175,8 @@ export interface ExplainCard {
   place: 'opponent' | 'stock' | 'unknown' | 'out'
   /** Unknown cards: chance that the opponent holds it, over the sampled deals (0..1). */
   oppChance?: number
+  /** Why the place is certain (took-upcard, declared, belote, void:S, no-trumps, no-higher-trump, not-belote, count-*). */
+  why?: string
 }
 
 export interface ReviewStep {

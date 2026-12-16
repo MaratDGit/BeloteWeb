@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { EventView, HandResultView, LegalAction, Observation, PlayerView, SeatTicket, TrickView } from './api'
-import { END_REASON, SUIT_NAME, SUIT_SYMBOL, actionLabel, combinationLabel, eventText, isRedSuit, settingsText } from './cards'
+import type { BotNote, EventView, HandResultView, LegalAction, Observation, PlayerView, SeatTicket, TrickView } from './api'
+import { END_REASON, SUIT_NAME, SUIT_SYMBOL, actionLabel, cardLabel, combinationLabel, eventText, isRed, isRedSuit, noteReasonText, settingsText } from './cards'
 import { PlayingCard } from './PlayingCard'
 import { ReviewView } from './ReviewView'
 
@@ -480,6 +480,13 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
             ) : null,
           )}
 
+          {obs.botNotes && (
+            <>
+              <NotesSection title="Бот знает про ваши карты" place="opponent" notes={obs.botNotes} />
+              <NotesSection title="Бот знает про колоду" place="stock" notes={obs.botNotes} />
+            </>
+          )}
+
           <table className="history">
             <thead>
               <tr>
@@ -602,6 +609,27 @@ function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: Leg
           Пас
         </button>
       )}
+    </div>
+  )
+}
+
+
+/** Live list of what the bot worked out (newest first): the card and how it found out. */
+function NotesSection({ title, place, notes }: { title: string; place: 'opponent' | 'stock'; notes: BotNote[] }) {
+  const list = notes.filter((n) => n.place === place).reverse()
+  return (
+    <div className="decl bot-notes">
+      <div className="decl-title">{title}</div>
+      {list.length === 0 && <div className="muted small">пока ничего</div>}
+      {list.map((n) => (
+        <div key={n.card + n.place} className="decl-line note-line">
+          <b className={isRed(n.card) ? 'red' : ''}>{cardLabel(n.card)}</b>
+          <span className="muted small">
+            {' '}
+            — {noteReasonText(n.why)} <span className="note-when">(взятка {n.trick})</span>
+          </span>
+        </div>
+      ))}
     </div>
   )
 }

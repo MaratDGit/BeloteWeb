@@ -213,6 +213,16 @@ declare / show / concede / bid / play), options with their average values, sampl
 (public information only: void suits, no trumps, cards it certainly holds). Texts are Russian, in `cards.ts`
 (`explanationText`, `factText`). Finished sessions stay in memory 6 h; with a database they are kept for good.
 
+## Live bot notes (game page side panel)
+
+While the admin plays a bot, the side panel has two sections, «Бот знает про ваши карты» and «Бот знает про колоду»: every
+card the bot's `CardMap` placed for certain (opponent / stock) with the reason (`ExplainCard.Why`: `took-upcard`, `declared`,
+`belote`, `void:S`, `no-trumps`, `no-higher-trump`, `not-belote`, `count-opp`, `count-stock`; Russian text in
+`cards.ts` `noteReasonText`). `GameSession.RecordNotes` collects them from the bot's explanation at each move (current
+hand, a card once per place) and `Observe` sends `botNotes` **only to the admin's `human` seat whose opponent is a bot** (never to
+other users, agents or in human-vs-human). Note: "in the stock" tells the person that the card is not in the bot's hand — a deliberate
+exception to rule 3 asked for by the owner. Notes appear at the bot's next play move (none during bidding: the map is built for play).
+
 ## Stored matches (SQL Server, optional)
 
 `IGameStore` (`NullGameStore` without a connection string, `SqlServerGameStore` with one; tables `Games` and `Steps` are

@@ -21,7 +21,18 @@ public static class CardPlaces
 /// One card of a bot's <see cref="CardMap"/> as shown in the review: where it is and, for an unknown card, the chance
 /// that it is in the opponent's hand over the weighted sampled deals (null when no deals were sampled).
 /// </summary>
-public sealed record ExplainCard(string Card, string Place, double? OppChance = null);
+public sealed record ExplainCard(string Card, string Place, double? OppChance = null, string? Why = null);
+
+/// <summary>
+/// Reason codes of a certain place (<see cref="ExplainCard.Why"/>): <c>took-upcard</c>, <c>declared</c>, <c>belote</c>
+/// (opponent's cards); <c>void:S</c> (no cards of suit S), <c>no-trumps</c>, <c>no-higher-trump</c>, <c>not-belote</c>
+/// (not the opponent's, so in the stock); <c>count-stock</c> / <c>count-opp</c> (closed by counting).
+/// </summary>
+public static class CardReasons
+{
+    public const string CountStock = "count-stock";
+    public const string CountOpponent = "count-opp";
+}
 
 /// <summary>
 /// The validation layer of a bot before every move: all 24 cards placed from what the seat saw (public information
@@ -34,6 +45,7 @@ public sealed record ExplainCard(string Card, string Place, double? OppChance = 
 public sealed class CardMap
 {
     private readonly Dictionary<Card, string> _place = new();
+    private readonly Dictionary<Card, string> _why = new();
 
     /// <summary>Cards in the opponent's hand now.</summary>
     public int OpponentCount { get; }
@@ -58,7 +70,10 @@ public sealed class CardMap
     /// <param name="view">What the seat saw.</param>
     /// <param name="knownOpp">Cards the opponent certainly holds (took the offered card, showed a combination, Belote).</param>
     /// <param name="mayBeOpponents">False for an unseen card the opponent cannot hold (void suit, no trumps, no Belote, …).</param>
-    public CardMap(PlayerView view, IEnumerable<Card> knownOpp, Func<Card, bool> mayBeOpponents)
+    /// <param name="whyOpp">Why a certain card of the opponent is certain (null = unknown reason).</param>
+    /// <param name="whyNot">Why the opponent cannot hold an unseen card (null = unknown reason).</param>
+    public CardMap(PlayerView view, IEnumerable<Card> knownOpp, Func<Card, bool> mayBeOpponents,
+        Func<Card, string?>? whyOpp = null, Func<Card, string?>? whyNot = null)
     {
         foreach (var c in view.Hand.Select(Card.Parse)) _place[c] = CardPlaces.Mine;
         foreach (var t in view.Tricks)
@@ -82,13 +97,26 @@ public sealed class CardMap
             FillMasks();
             return;
         }
-        foreach (var c in sure) _place[c] = CardPlaces.Opponent;
-        foreach (var c in stock) _place[c] = CardPlaces.Stock;
+        foreach (var c in sure)
+        {
+            _place[c] = CardPlaces.Opponent;
+            if (whyOpp?.Invoke(c) is { } w) _why[c] = w;
+        }
+        foreach (var c in stock)
+        {
+            _place[c] = CardPlaces.Stock;
+            if (whyNot?.Invoke(c) is { } w) _why[c] = w;
+        }
         // Closing by counting.
         var rest = sure.Count == OpponentCount ? CardPlaces.Stock
             : sure.Count + unknown.Count == OpponentCount ? CardPlaces.Opponent
             : CardPlaces.Unknown;
-        foreach (var c in unknown) _place[c] = rest;
+        foreach (var c in unknown)
+        {
+            _place[c] = rest;
+            if (rest == CardPlaces.Stock) _why[c] = CardReasons.CountStock;
+            else if (rest == CardPlaces.Opponent) _why[c] = CardReasons.CountOpponent;
+        }
         FillMasks();
     }
 
@@ -132,6 +160,7 @@ public sealed class CardMap
         Deck.Standard24
             .Where(c => _place[c] is CardPlaces.Opponent or CardPlaces.Stock or CardPlaces.Unknown or CardPlaces.Out)
             .Select(c => new ExplainCard(c.Code, _place[c],
-                _place[c] == CardPlaces.Unknown && oppChance is not null ? Math.Round(oppChance.GetValueOrDefault(c), 3) : null))
+                _place[c] == CardPlaces.Unknown && oppChance is not null ? Math.Round(oppChance.GetValueOrDefault(c), 3) : null,
+                _why.GetValueOrDefault(c)))
             .ToList();
 }

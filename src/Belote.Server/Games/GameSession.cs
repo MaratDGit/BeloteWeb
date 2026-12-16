@@ -71,6 +71,7 @@ public sealed class GameSession
     public DateTimeOffset? FinishedAt { get; private set; }
 
     private readonly List<JournalStep> _journal = [];
+    private readonly List<BotNote> _notes = [];
 
     /// <summary>Raised (outside the lock) after every change; the bot driver listens to it.</summary>
     public event Action<GameSession>? Changed;
@@ -129,6 +130,7 @@ public sealed class GameSession
             try
             {
                 var next = BeloteGame.Apply(State, seat.Index, actionId);
+                RecordNotes(seat, explanation);
                 _journal.Add(new JournalStep(seat.Index, actionId, explanation, _time.GetUtcNow()));
                 SetState(next);
             }
@@ -139,6 +141,23 @@ public sealed class GameSession
         }
         RaiseChanged();
         return new(true);
+    }
+
+    /// <summary>
+    /// What a bot worked out about unseen cards before its move (its card map, from public information): every card
+    /// that is certainly the opponent's or certainly in the stock and was not noted yet in this hand, with the reason.
+    /// </summary>
+    private void RecordNotes(Seat seat, Explanation? explanation)
+    {
+        if (seat.Kind != SeatKinds.Bot || explanation?.Cards is not { } cards) return;
+        var hand = State.Hand!.Number;
+        var trick = State.Hand.Tricks.Length + 1;
+        foreach (var c in cards)
+        {
+            if (c.Place is not (CardPlaces.Opponent or CardPlaces.Stock) || c.Why is null) continue;
+            if (_notes.Any(n => n.Hand == hand && n.Card == c.Card && n.Place == c.Place)) continue;
+            _notes.Add(new BotNote(hand, trick, c.Card, c.Place, c.Why));
+        }
     }
 
     public void Resign(Seat seat) => Forfeit(seat.Index, "resign");
@@ -252,7 +271,11 @@ public sealed class GameSession
                 Seats.Select(s => new SeatView(s.Index, s.Name, s.Kind, s.Kind == SeatKinds.Bot || s.Connections > 0
                     || now - s.LastSeen < TimeSpan.FromSeconds(30))).ToArray(),
                 clock,
-                view);
+                view,
+                // Only the admin playing a bot may read the bot's deductions; nobody else (agents included) gets them.
+                seat.Kind == SeatKinds.Human && seat.UserId == Belote.Server.Auth.UserStore.AdminId && Seats[1 - seat.Index].Kind == SeatKinds.Bot
+                    ? [.. _notes.Where(n => n.Hand == State.Hand?.Number)]
+                    : null);
         }
     }
 
@@ -329,4 +352,7 @@ public sealed record SeatView(int Seat, string? Name, string? Kind, bool Online)
 public sealed record ClockView(int? Seat, int MoveLeftMs, int[] ReserveLeftMs, int MoveSeconds, DateTimeOffset ServerNow);
 
 /// <summary>What a client (browser, bot, AI agent) receives. <see cref="View"/> holds the legal actions.</summary>
-public sealed record Observation(string GameId, int Revision, string Status, SeatView[] Seats, ClockView? Clock, PlayerView View);
+public sealed record Observation(string GameId, int Revision, string Status, SeatView[] Seats, ClockView? Clock, PlayerView View, IReadOnlyList<BotNote>? BotNotes = null);
+
+/// <summary>A deduction of a bot: <see cref="Place"/> is "opponent" (a card in the viewer's hand) or "stock"; <see cref="Why"/> is a reason code (<c>CardReasons</c>).</summary>
+public sealed record BotNote(int Hand, int Trick, string Card, string Place, string Why);

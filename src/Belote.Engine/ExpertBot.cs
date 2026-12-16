@@ -266,6 +266,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     private sealed class Knowledge
     {
         public readonly HashSet<Card> KnownOpp = [];
+        /// <summary>Why a card is in <see cref="KnownOpp"/> (first reason): took-upcard, declared, belote.</summary>
+        public readonly Dictionary<Card, string> Why = new();
         public readonly bool[] Void = new bool[4];
         public bool NoTrumps;
         public int TrumpCeiling = int.MaxValue; // no trump stronger than this
@@ -276,6 +278,14 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         public readonly HashSet<Card> NotHeld = [];
         /// <summary>All 24 cards placed from the evidence above (the validation layer, see <see cref="CardMap"/>).</summary>
         public CardMap Map = null!;
+
+        /// <summary>Why the opponent cannot hold <paramref name="c"/> (reason code of <see cref="CardReasons"/>), null if it can.</summary>
+        public string? WhyNot(Card c, Suit? trump) =>
+            Void[(int)c.Suit] ? "void:" + Card.SuitCode(c.Suit)
+            : NotHeld.Contains(c) ? "not-belote"
+            : trump is { } t && c.Suit == t && NoTrumps ? "no-trumps"
+            : trump is { } t2 && c.Suit == t2 && CardValues.Strength(c, t2) > TrumpCeiling ? "no-higher-trump"
+            : null;
 
         public bool Allowed(Card c, Suit? trump) =>
             !Void[(int)c.Suit] && !NotHeld.Contains(c)
@@ -319,16 +329,26 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
         var opp = 1 - me;
         foreach (var e in v.Events.Where(e => e.Seat == opp && e.TakeUpcard == true && e.Card is not null))
-            k.KnownOpp.Add(Card.Parse(e.Card!));
+        {
+            var taken = Card.Parse(e.Card!);
+            k.KnownOpp.Add(taken);
+            k.Why.TryAdd(taken, "took-upcard");
+        }
         foreach (var e in v.Events.Where(e => e.Seat == opp))
         {
             if (e.Combinations is not null)
                 foreach (var c in e.Combinations.Where(c => !c.Hidden))
-                    foreach (var card in FromInfo(c).Cards) k.KnownOpp.Add(card);
+                    foreach (var card in FromInfo(c).Cards)
+                    {
+                        k.KnownOpp.Add(card);
+                        k.Why.TryAdd(card, "declared");
+                    }
             if (e.Type == GameEventTypes.Belote && e.Card is not null && trump is { } tr)
             {
                 var played1 = Card.Parse(e.Card);
-                k.KnownOpp.Add(new Card(played1.Rank == Rank.King ? Rank.Queen : Rank.King, tr));
+                var other = new Card(played1.Rank == Rank.King ? Rank.Queen : Rank.King, tr);
+                k.KnownOpp.Add(other);
+                k.Why.TryAdd(other, "belote");
             }
         }
 
@@ -341,7 +361,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         if (beloteInference)
             foreach (var c in NotHeldByBelote(v))
                 if (k.Unseen.Contains(c) && !k.KnownOpp.Contains(c)) k.NotHeld.Add(c);
-        k.Map = new CardMap(v, k.KnownOpp, c => k.Allowed(c, trump));
+        k.Map = new CardMap(v, k.KnownOpp, c => k.Allowed(c, trump), c => k.Why.GetValueOrDefault(c), c => k.WhyNot(c, trump));
         return k;
     }
 

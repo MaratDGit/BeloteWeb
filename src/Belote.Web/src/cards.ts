@@ -174,6 +174,31 @@ export function stepText(s: { type: LegalAction['type']; card?: string; suit?: s
   }
 }
 
+/** How the bot found out where a card is (BotNote.why), from the viewer's side. */
+export function noteReasonText(why: string): string {
+  if (why.startsWith('void:')) return `у вас нет карт масти ${SUIT_SYMBOL[why.slice(5)]} (вы не ответили на неё)`
+  switch (why) {
+    case 'took-upcard':
+      return 'вы взяли открытую карту'
+    case 'declared':
+      return 'вы объявили комбинацию, в которую она входит'
+    case 'belote':
+      return 'вы сыграли первую карту Блота — вторая у вас'
+    case 'no-trumps':
+      return 'у вас нет козырей (не побили и не покозырили)'
+    case 'no-higher-trump':
+      return 'у вас нет козыря старше сыгранного'
+    case 'not-belote':
+      return 'вы сыграли вторую карту Блота и не сказали «Блот»'
+    case 'count-opp':
+      return 'остальные карты посчитаны: больше им быть негде'
+    case 'count-stock':
+      return 'все ваши карты уже известны, остальные лежат в колоде'
+    default:
+      return why
+  }
+}
+
 export function factText(f: ExplainFact): string {
   switch (f.code) {
     case 'void':
