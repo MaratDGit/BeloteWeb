@@ -119,7 +119,7 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
 }
 
 /// <summary>Checks clocks and reconnect windows once a second.</summary>
-public sealed class GameClockService(GameManager games) : BackgroundService
+public sealed class GameClockService(GameManager games) : BackgroundService 
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

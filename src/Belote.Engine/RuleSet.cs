@@ -109,6 +109,13 @@ public sealed record RuleSet
     public int HundredValue { get; init; } = 100;
     public int BeloteValue { get; init; } = 20;
 
+    /// <summary>
+    /// A contractor who loses the hand (or ties) gets nothing, Belote included: its Belote goes to the opponent together
+    /// with the combinations. False = the Belote stays with the announcer even in a lost hand (the older rule).
+    /// Belote still counts in the comparison of the sides either way.
+    /// </summary>
+    public bool ContractorLosesBelote { get; init; } = true;
+
     /// <summary>The dealer changes every hand (the first dealer is chosen at random from the match seed).</summary>
     public bool RotateDealer { get; init; } = true;
 

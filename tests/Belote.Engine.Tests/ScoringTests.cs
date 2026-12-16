@@ -48,12 +48,27 @@ public class ScoringTests
     }
 
     [Fact]
-    public void Belote_stays_with_declarer_even_when_the_hand_is_lost()
+    public void A_losing_contractor_loses_its_belote_to_the_opponent()
     {
         var h = FinishedHand(0, Suit.Hearts, (0, 10), (1, 80)) with { BeloteSeat = 0 };
         var r = BeloteGame.ScoreHand(h, Rules, Zero);
         Assert.False(r.ContractorWon);
+        Assert.Equal(new[] { 0, 182 }, r.HandScore.ToArray());
+    }
+
+    [Fact]
+    public void Belote_stays_with_declarer_in_a_lost_hand_when_the_rule_is_off()
+    {
+        var h = FinishedHand(0, Suit.Hearts, (0, 10), (1, 80)) with { BeloteSeat = 0 };
+        var r = BeloteGame.ScoreHand(h, Rules with { ContractorLosesBelote = false }, Zero);
         Assert.Equal(new[] { 20, 162 }, r.HandScore.ToArray());
+    }
+
+    [Fact]
+    public void The_opponents_belote_stays_with_it_when_the_contractor_loses()
+    {
+        var h = FinishedHand(0, Suit.Hearts, (0, 10), (1, 80)) with { BeloteSeat = 1 };
+        Assert.Equal(new[] { 0, 182 }, BeloteGame.ScoreHand(h, Rules, Zero).HandScore.ToArray());
     }
 
     [Fact]
@@ -97,7 +112,7 @@ public class ScoringTests
     }
 
     [Fact]
-    public void Tens_lost_hand_gives_16_plus_combinations_of_both_and_belote_stays()
+    public void Tens_lost_hand_gives_16_plus_combinations_of_both_and_the_contractors_belote()
     {
         var hundred = Combinations.Find(Cs("9S 10S JS QS KS"), Rules).Single();
         var h = FinishedHand(0, Suit.Hearts, (0, 10), (1, 80)) with
@@ -110,7 +125,7 @@ public class ScoringTests
         h = h with { Tricks = [.. h.Tricks, new Trick(0, [], 1, 60)] }; // 130 vs 150
         var r = BeloteGame.ScoreHand(h, RuleSet.Default, Zero);
         Assert.False(r.ContractorWon);
-        Assert.Equal(new[] { 2, 16 + 10 }, r.HandScore.ToArray());
+        Assert.Equal(new[] { 0, 16 + 10 + 2 }, r.HandScore.ToArray());
     }
 
     [Fact]

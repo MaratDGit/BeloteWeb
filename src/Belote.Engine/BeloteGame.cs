@@ -456,13 +456,15 @@ public static class BeloteGame
         IReadOnlyList<int> cards, IReadOnlyList<int> tricks, IReadOnlyList<int> combos, IReadOnlyList<int> belote, int c, RuleSet rules)
     {
         var o = 1 - c;
-        // Comparison in full points; Belote counts here but always stays with the player who announced it.
+        // Comparison in full points; Belote counts here. It stays with its announcer, except that a losing contractor
+        // loses it to the opponent (RuleSet.ContractorLosesBelote).
         var contractorWon = cards[c] + combos[c] + belote[c] > cards[o] + combos[o] + belote[o];
         var total = rules.ToUnits(rules.HandTotal ?? cards[0] + cards[1]);
         var unitCombos = combos.Select(rules.ToUnits).ToArray();
         // Card part of each side's score, then combinations and Belote on top.
         var cardPart = new int[2];
         var comboPart = new int[2];
+        var belotePart = belote.ToArray();
         if (contractorWon)
         {
             var oppCards = rules.ToUnits(cards[o]);
@@ -475,6 +477,11 @@ public static class BeloteGame
         {
             cardPart[o] = total;
             comboPart[o] = unitCombos[o] + unitCombos[c];
+            if (rules.ContractorLosesBelote)
+            {
+                belotePart[o] += belotePart[c];
+                belotePart[c] = 0;
+            }
         }
 
         // Capot: the side that took every trick gets CapotBonus instead of the hand total (or on top of it).
@@ -486,7 +493,7 @@ public static class BeloteGame
         }
 
         var score = new int[2];
-        for (var s = 0; s < 2; s++) score[s] = cardPart[s] + comboPart[s] + rules.ToUnits(belote[s]);
+        for (var s = 0; s < 2; s++) score[s] = cardPart[s] + comboPart[s] + rules.ToUnits(belotePart[s]);
         return (score, contractorWon);
     }
 }

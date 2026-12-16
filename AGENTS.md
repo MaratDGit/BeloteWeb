@@ -329,12 +329,12 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
   the trick on the table) plus the last-trick bonus go to the opponent, then the hand is scored as usual (capot included;
   unannounced Belote is lost, the opponent holding K+Q of trump gets it). `HandResult.ConcededBy` marks it.
 - Belote (K+Q of trump): announced with the first of the two cards (`play:KH+belote`), +20, counts in the comparison and
-  always stays with the announcer.
+  stays with the announcer — except that a contractor who loses the hand loses its Belote to the opponent (`ContractorLosesBelote`, default on, changed 2026-12-16).
 - **Scores in tens** (`ScoreUnit = 10`, target 51; 101 is a setting). Comparison in full points: contractor's cards +
   combinations + Belote > the opponent's →
   contractor gets `16 − opponent's card tens + own combinations`, the opponent keeps own card tens + combinations;
   otherwise (tie included) the contractor gets **0** and the opponent gets **16 + the counted combinations** (also the
-  contractor's, if those were the ones that counted). Belote always stays (2 in tens). Tens round up only from 6: 64 / 65 → 6, 66 → 7.
+  contractor's, if those were the ones that counted). Belote stays with its announcer (2 in tens), but a losing contractor's Belote goes to the opponent with the combinations. Tens round up only from 6: 64 / 65 → 6, 66 → 7.
   Capot (the other side took no tricks): the winner gets **21 instead of 16** (+ combinations, Belote stays);
   `CapotAddsToTotal = true` gives 16 + 21. Sequence tie (equal length and high card, no trump run decides — always in
   "бой") → the one declared earlier, i.e. by the player on move (the elder, who leads the first trick).
@@ -386,7 +386,7 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    +9.44). So the sampled evaluator is NOT biased enough to lose to a model trained on real play: replacing it gains no
    strength (only speed); what is left to the hindsight is hidden information. Not worth plugging into `Bid` for strength.
 
-Settled (no longer open): Belote always stays with its announcer, also in a lost hand; "бой" only in the second round;
+Settled (no longer open): Belote stays with its announcer, but a losing contractor's Belote goes to the opponent (owner, 2026-12-16; the old answer was "stays", flag `ContractorLosesBelote = false`); "бой" only in the second round;
 a sequence tie goes to the one declared earlier (the player on move); Belote only with the first of K+Q; Belote and a
 run with the same K / Q both count; both over the target → the higher score wins, exactly 51 is enough; the dealer
 forced to choose may name "бой"; concede only on your own move, by either player, the conceder's unannounced Belote
