@@ -522,7 +522,16 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
               ))}
             </tbody>
           </table>
-          <div className="muted small">· — козырь брали вы · ✕ — раздача закончена сбросом карт</div>
+          {(v.history.some((h) => h.contractor === me) || v.history.some((h) => h.concededBy != null)) && (
+            <div className="muted small">
+              {[
+                v.history.some((h) => h.contractor === me) && '· — козырь брали вы',
+                v.history.some((h) => h.concededBy != null) && '✕ — раздача закончена сбросом карт',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </div>
+          )}
         </aside>
       </div>
 

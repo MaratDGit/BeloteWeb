@@ -18,11 +18,41 @@ namespace Belote.Engine;
 /// </summary>
 public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples = 120) : IBot
 {
-    private SplitMix64 _rng = new(seed);
-    private readonly DoubleDummySolver _dd = new();
+    private readonly Worker _main = new(seed);
+    private readonly object _lock = new();
+    private Worker[] _pool = [];
     private readonly InfoSetSearch _infoSet = new();
 
     public string Name => "expert";
+
+    /// <summary>
+    /// Threads that share the sampled deals of one decision (play and bidding). 1 = everything on the calling thread (the
+    /// stream of random numbers is then exactly the old one). More: the same number of samples, split into this many
+    /// fixed parts with their own generator and solver, so the answer does not depend on the machine's speed — only on
+    /// this number — and the strength is the same, the waiting time is divided.
+    /// </summary>
+    public int Workers { get; init; } = 1;
+
+    /// <summary>Everything one thread needs to value sampled deals: its own random numbers and solver (neither is thread-safe).</summary>
+    private sealed class Worker(ulong seed)
+    {
+        public SplitMix64 Rng = new(seed);
+        public readonly DoubleDummySolver Dd = new();
+        public int[] LastCombos = new int[2]; // counted combination points per seat in the deal last valued by ContractValue
+    }
+
+    /// <summary>Runs <paramref name="run"/> over <paramref name="samples"/> deals, in <see cref="Workers"/> parts on as many threads; results in part order.</summary>
+    private T[] Fan<T>(int samples, Func<Worker, int, T> run)
+    {
+        var n = Math.Min(Math.Max(Workers, 1), Math.Max(samples, 1));
+        if (n <= 1) return [run(_main, samples)];
+        if (_pool.Length != n) _pool = Enumerable.Range(0, n).Select(_ => new Worker(0)).ToArray();
+        for (var i = 0; i < n; i++) _pool[i].Rng = new SplitMix64(_main.Rng.Next());
+        var results = new T[n];
+        Parallel.For(0, n, new ParallelOptions { MaxDegreeOfParallelism = n },
+            i => results[i] = run(_pool[i], samples / n + (i < samples % n ? 1 : 0)));
+        return results;
+    }
 
     /// <summary>Bidding: a contract is taken only if it is worth at least this many result units more than passing.</summary>
     public double BidMargin { get; init; } = 0.5;
@@ -181,13 +211,13 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
     public string ChooseAction(PlayerView view)
     {
-        lock (_dd) return Decide(view, explain: false).ActionId; // the solver and the random generator are not thread-safe
+        lock (_lock) return Decide(view, explain: false).ActionId; // the solver and the random generator are not thread-safe
     }
 
     /// <summary>Like <see cref="ChooseAction"/>, with the reason: options compared, average values, what it knew.</summary>
     public BotDecision Decide(PlayerView view)
     {
-        lock (_dd) return Decide(view, explain: true);
+        lock (_lock) return Decide(view, explain: true);
     }
 
     private BotDecision Decide(PlayerView view, bool explain)
@@ -641,20 +671,20 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     }
 
     /// <summary>One deal of the unseen cards that agrees with the card map: the opponent's certain cards plus unknown ones.</summary>
-    private List<Card> SampleOpponent(CardMap map, IReadOnlyList<IReadOnlyList<Card>>? kindSets = null)
+    private static List<Card> SampleOpponent(Worker wk, CardMap map, IReadOnlyList<IReadOnlyList<Card>>? kindSets = null)
     {
         var hand = map.Cards(CardPlaces.Opponent).ToList();
         var pool = map.Cards(CardPlaces.Unknown).ToList();
         if (kindSets is { Count: > 0 })
         {
             // Its kind-only declarations stand for one of these card sets: start from one (cards already placed or played stay as they are).
-            foreach (var c in kindSets[(int)_rng.NextBelow((ulong)kindSets.Count)])
+            foreach (var c in kindSets[(int)wk.Rng.NextBelow((ulong)kindSets.Count)])
                 if (pool.Remove(c)) hand.Add(c);
         }
         var need = map.OpponentCount - hand.Count;
         for (var i = 0; i < need && i < pool.Count; i++)
         {
-            var j = i + (int)_rng.NextBelow((ulong)(pool.Count - i));
+            var j = i + (int)wk.Rng.NextBelow((ulong)(pool.Count - i));
             (pool[i], pool[j]) = (pool[j], pool[i]);
             hand.Add(pool[i]);
         }
@@ -825,47 +855,62 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         // Validation layer: every imagined deal must agree with the card map; chance of each unknown card being the opponent's.
         var oppChance = new Dictionary<Card, double>();
         var rejected = 0;
-        for (var s = 0; s < playSamples; s++)
+        (double[] Total, double Weight, Dictionary<Card, double> Chance, int Rejected) SamplePlay(Worker wk, int count)
         {
-            List<Card> oppHand = [];
-            List<Card> original = [];
-            var mismatch = int.MaxValue;
-            for (var attempt = 0; attempt < DeclarationRetries && mismatch > 0; attempt++)
+            var sum = new double[candidates.Count];
+            var weight = 0.0;
+            var chance = new Dictionary<Card, double>();
+            var bad = 0;
+            for (var s = 0; s < count; s++)
             {
-                var h = SampleOpponent(k.Map, k.KindSets);
-                var o = h.Concat(k.OppPlayed).ToList();
-                var m = oppHadChance ? DeclarationMismatch(v, opp, o) : 0;
-                if (m >= mismatch) continue;
-                (oppHand, original, mismatch) = (h, o, m);
-            }
-            var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
-            w *= Math.Pow(DeclarationTrust, mismatch);
-            if (PlayInference) w *= PlayLikelihood(v, oppHand, trump, DiscardTemperature);
-            if (!k.Map.Consistent(oppHand))
-            {
-                rejected++;
-                continue;
-            }
-            foreach (var c in oppHand) oppChance[c] = oppChance.GetValueOrDefault(c) + w;
+                List<Card> oppHand = [];
+                List<Card> original = [];
+                var mismatch = int.MaxValue;
+                for (var attempt = 0; attempt < DeclarationRetries && mismatch > 0; attempt++)
+                {
+                    var h = SampleOpponent(wk, k.Map, k.KindSets);
+                    var o = h.Concat(k.OppPlayed).ToList();
+                    var m = oppHadChance ? DeclarationMismatch(v, opp, o) : 0;
+                    if (m >= mismatch) continue;
+                    (oppHand, original, mismatch) = (h, o, m);
+                }
+                var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
+                w *= Math.Pow(DeclarationTrust, mismatch);
+                if (PlayInference) w *= PlayLikelihood(v, oppHand, trump, DiscardTemperature);
+                if (!k.Map.Consistent(oppHand))
+                {
+                    bad++;
+                    continue;
+                }
+                foreach (var c in oppHand) chance[c] = chance.GetValueOrDefault(c) + w;
 
-            _dd.Setup(myHand, oppHand, trump, v.Rules);
-            var inPlay = _dd.PointsInPlay() + (led is { } l ? CardValues.Points(l, trump, v.Rules) : 0);
-            var combos = CombosNow(v, oppHand, myHand);
-            var belote = BeloteNow(v, myHand, oppHand);
-            for (var i = 0; i < candidates.Count; i++)
-            {
-                var outcome = led is { } ledCard ? _dd.OutcomeOfResponse(ledCard, candidates[i]) : _dd.OutcomeOfLead(candidates[i]);
-                var mine = DoubleDummySolver.PointsOf(outcome);
-                var myTricks = DoubleDummySolver.TricksOf(outcome);
-                var cards = new int[2];
-                cards[me] = v.CardPointsTaken[me] + mine;
-                cards[opp] = v.CardPointsTaken[opp] + inPlay - mine;
-                var tricks = new[] { v.TricksWon[0], v.TricksWon[1] };
-                tricks[me] += myTricks;
-                tricks[opp] += myHand.Count - myTricks; // one trick per card left in my hand, the current one included
-                total[i] += w * Utility(v, me, cards, tricks, combos, belote, contractor);
+                wk.Dd.Setup(myHand, oppHand, trump, v.Rules);
+                var inPlay = wk.Dd.PointsInPlay() + (led is { } l ? CardValues.Points(l, trump, v.Rules) : 0);
+                var combos = CombosNow(v, oppHand, myHand);
+                var belote = BeloteNow(v, myHand, oppHand);
+                for (var i = 0; i < candidates.Count; i++)
+                {
+                    var outcome = led is { } ledCard ? wk.Dd.OutcomeOfResponse(ledCard, candidates[i]) : wk.Dd.OutcomeOfLead(candidates[i]);
+                    var mine = DoubleDummySolver.PointsOf(outcome);
+                    var myTricks = DoubleDummySolver.TricksOf(outcome);
+                    var cards = new int[2];
+                    cards[me] = v.CardPointsTaken[me] + mine;
+                    cards[opp] = v.CardPointsTaken[opp] + inPlay - mine;
+                    var tricks = new[] { v.TricksWon[0], v.TricksWon[1] };
+                    tricks[me] += myTricks;
+                    tricks[opp] += myHand.Count - myTricks; // one trick per card left in my hand, the current one included
+                    sum[i] += w * Utility(v, me, cards, tricks, combos, belote, contractor);
+                }
+                weight += w;
             }
-            weightSum += w;
+            return (sum, weight, chance, bad);
+        }
+        foreach (var part in Fan(playSamples, SamplePlay))
+        {
+            for (var i = 0; i < total.Length; i++) total[i] += part.Total[i];
+            weightSum += part.Weight;
+            rejected += part.Rejected;
+            foreach (var (c, x) in part.Chance) oppChance[c] = oppChance.GetValueOrDefault(c) + x;
         }
 
         var best = 0;
@@ -1094,47 +1139,66 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var oppCombos = new double[now.Count];
         var laterTotal = new double[later.Count];
         double passNow = 0, laterPass = 0, weightSum = 0;
-        for (var s = 0; s < bidSamples; s++)
+        BidSums SampleBid(Worker wk, int count)
         {
-            for (var i = unseen.Count - 1; i > 0; i--)
+            var r = new BidSums(now.Count, later.Count);
+            var deck = unseen.ToList(); // shuffled in place: every part has its own copy
+            for (var s = 0; s < count; s++)
             {
-                var j = (int)_rng.NextBelow((ulong)(i + 1));
-                (unseen[i], unseen[j]) = (unseen[j], unseen[i]);
-            }
-            var opp6 = unseen.Take(rules.InitialHandSize).ToList();
-            var stock = unseen.Skip(rules.InitialHandSize).ToList();
-            var w = BiddingLikelihood(v, opp6, upcard, 1.0);
-            weightSum += w;
-            double Value(Contract c) => ContractValue(v, my6, opp6, upcard, stock, c);
+                for (var i = deck.Count - 1; i > 0; i--)
+                {
+                    var j = (int)wk.Rng.NextBelow((ulong)(i + 1));
+                    (deck[i], deck[j]) = (deck[j], deck[i]);
+                }
+                var opp6 = deck.Take(rules.InitialHandSize).ToList();
+                var stock = deck.Skip(rules.InitialHandSize).ToList();
+                var w = BiddingLikelihood(v, opp6, upcard, 1.0);
+                r.Weight += w;
+                double Value(Contract c) => ContractValue(wk, v, my6, opp6, upcard, stock, c);
 
+                for (var i = 0; i < now.Count; i++)
+                {
+                    r.Total[i] += w * Value(now[i]);
+                    r.MyCombos[i] += w * wk.LastCombos[me]; // combination points that count in this imagined deal
+                    r.OppCombos[i] += w * wk.LastCombos[opp];
+                }
+                if (!modelPass) continue;
+
+                if (round1 && iAmElder)
+                {
+                    // The dealer takes the card (must take a jack), or passes and round 2 starts with me.
+                    var p = upcard.Rank == Rank.Jack ? 1.0 : Sigmoid(Strength([.. opp6, upcard], upcard.Suit) - OpponentTakeThreshold);
+                    r.PassNow += w * p * Value(new Contract(opp, upcard.Suit, true));
+                    for (var j = 0; j < later.Count; j++) r.Later[j] += w * (1 - p) * Value(later[j]);
+                    r.LaterPass += w * (1 - p) * OpponentChoiceValue(wk, v, my6, opp6, upcard, stock); // I pass again, it must choose
+                }
+                else if (round1)
+                {
+                    // I am the dealer, the elder passed: in round 2 it names a trump or passes, then I must choose.
+                    var p = Sigmoid(BestChoice(opp6, upcard.Suit, rules).Strength - OpponentChooseThreshold);
+                    r.PassNow += w * p * OpponentChoiceValue(wk, v, my6, opp6, upcard, stock);
+                    for (var j = 0; j < later.Count; j++) r.Later[j] += w * (1 - p) * Value(later[j]);
+                }
+                else
+                {
+                    // Round 2, I am the elder: the dealer must choose.
+                    r.PassNow += w * OpponentChoiceValue(wk, v, my6, opp6, upcard, stock);
+                }
+            }
+            return r;
+        }
+        foreach (var part in Fan(bidSamples, SampleBid))
+        {
             for (var i = 0; i < now.Count; i++)
             {
-                total[i] += w * Value(now[i]);
-                myCombos[i] += w * _lastCombos[me]; // combination points that count in this imagined deal
-                oppCombos[i] += w * _lastCombos[opp];
+                total[i] += part.Total[i];
+                myCombos[i] += part.MyCombos[i];
+                oppCombos[i] += part.OppCombos[i];
             }
-            if (!modelPass) continue;
-
-            if (round1 && iAmElder)
-            {
-                // The dealer takes the card (must take a jack), or passes and round 2 starts with me.
-                var p = upcard.Rank == Rank.Jack ? 1.0 : Sigmoid(Strength([.. opp6, upcard], upcard.Suit) - OpponentTakeThreshold);
-                passNow += w * p * Value(new Contract(opp, upcard.Suit, true));
-                for (var j = 0; j < later.Count; j++) laterTotal[j] += w * (1 - p) * Value(later[j]);
-                laterPass += w * (1 - p) * OpponentChoiceValue(v, my6, opp6, upcard, stock); // I pass again, it must choose
-            }
-            else if (round1)
-            {
-                // I am the dealer, the elder passed: in round 2 it names a trump or passes, then I must choose.
-                var p = Sigmoid(BestChoice(opp6, upcard.Suit, rules).Strength - OpponentChooseThreshold);
-                passNow += w * p * OpponentChoiceValue(v, my6, opp6, upcard, stock);
-                for (var j = 0; j < later.Count; j++) laterTotal[j] += w * (1 - p) * Value(later[j]);
-            }
-            else
-            {
-                // Round 2, I am the elder: the dealer must choose.
-                passNow += w * OpponentChoiceValue(v, my6, opp6, upcard, stock);
-            }
+            for (var j = 0; j < later.Count; j++) laterTotal[j] += part.Later[j];
+            passNow += part.PassNow;
+            laterPass += part.LaterPass;
+            weightSum += part.Weight;
         }
         if (weightSum <= 0) weightSum = 1;
 
@@ -1202,20 +1266,24 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     }
 
     /// <summary>My value when the opponent names its strongest-looking trump, with or without the card, whichever suits it.</summary>
-    private double OpponentChoiceValue(PlayerView v, List<Card> my6, List<Card> opp6, Card upcard, List<Card> stock)
+    private double OpponentChoiceValue(Worker wk, PlayerView v, List<Card> my6, List<Card> opp6, Card upcard, List<Card> stock)
     {
         var opp = 1 - v.Seat;
         var trump = BestChoice(opp6, upcard.Suit, v.Rules).Trump;
         return Math.Min(
-            ContractValue(v, my6, opp6, upcard, stock, new Contract(opp, trump, true)),
-            ContractValue(v, my6, opp6, upcard, stock, new Contract(opp, trump, false)));
+            ContractValue(wk, v, my6, opp6, upcard, stock, new Contract(opp, trump, true)),
+            ContractValue(wk, v, my6, opp6, upcard, stock, new Contract(opp, trump, false)));
     }
 
-    /// <summary>Counted combination points per seat in the deal last valued by <see cref="ContractValue"/> (for the explanation).</summary>
-    private int[] _lastCombos = new int[2];
+    /// <summary>What one part of the sampled bidding deals adds up to.</summary>
+    private sealed class BidSums(int now, int later)
+    {
+        public readonly double[] Total = new double[now], MyCombos = new double[now], OppCombos = new double[now], Later = new double[later];
+        public double PassNow, LaterPass, Weight;
+    }
 
     /// <summary>My result-unit advantage (me − opponent) for a contract in one fully known deal, solved exactly.</summary>
-    private double ContractValue(PlayerView v, List<Card> my6, List<Card> opp6, Card upcard, List<Card> stock, Contract contract)
+    private double ContractValue(Worker wk, PlayerView v, List<Card> my6, List<Card> opp6, Card upcard, List<Card> stock, Contract contract)
     {
         var rules = v.Rules;
         var me = v.Seat;
@@ -1241,16 +1309,16 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         ];
         var combos = new int[2];
         if (Combinations.Winner(decl, v.Elder, trump) is { } winner) combos[winner] = decl[winner].Sum(c => c.Value);
-        _lastCombos = combos;
+        wk.LastCombos = combos;
         var belote = new int[2];
         if (trump is { } t)
             for (var seat = 0; seat < 2; seat++)
                 if (hands[seat].Contains(new Card(Rank.King, t)) && hands[seat].Contains(new Card(Rank.Queen, t)))
                     belote[seat] = rules.BeloteValue;
 
-        _dd.Setup(hands[me], hands[opp], trump, rules);
-        var inPlay = _dd.PointsInPlay();
-        var outcome = _dd.SolveOutcome(_dd.Mine, _dd.Theirs, v.Elder == me);
+        wk.Dd.Setup(hands[me], hands[opp], trump, rules);
+        var inPlay = wk.Dd.PointsInPlay();
+        var outcome = wk.Dd.SolveOutcome(wk.Dd.Mine, wk.Dd.Theirs, v.Elder == me);
         var mine = DoubleDummySolver.PointsOf(outcome);
         var cards = new int[2];
         cards[me] = mine;

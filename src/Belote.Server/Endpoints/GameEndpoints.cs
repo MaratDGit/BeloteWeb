@@ -22,6 +22,9 @@ public sealed record OpenGameDto(string GameId, string? Host, DateTimeOffset Cre
 /// </summary>
 public static class GameEndpoints
 {
+    /// <summary>Threads one built-in bot decision may use (the sampled deals are split between them; same strength, less waiting).</summary>
+    private static readonly int BotWorkers = Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
+
     public static void MapGameEndpoints(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api");
@@ -63,7 +66,7 @@ public static class GameEndpoints
             var session = games.Create(rules, req.Seed);
             var seat = session.Claim(user?.Username ?? Clean(req.Name) ?? "Игрок", Kind(req.Kind), userId: user?.Id)!;
             if (opponent == "bot")
-                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed() /* not derived from the match seed */, user is null ? null : users.GetSettings(user.Id).Expert), botName: botName);
+                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed() /* not derived from the match seed */, user is null ? null : users.GetSettings(user.Id).Expert, BotWorkers), botName: botName);
             return Results.Ok(new SeatTicket(session.Id, seat.Index, seat.Token!));
         });
 

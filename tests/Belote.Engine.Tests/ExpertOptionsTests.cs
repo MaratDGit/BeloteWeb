@@ -15,7 +15,7 @@ public class ExpertOptionsTests
     public void Clamping_limits_wild_values()
     {
         var o = new ExpertOptions { PlaySamples = 1_000_000, BidSamples = -5, BidMargin = double.NaN, InfoSetTricks = 99, SafeTrumpMargin = -3 }.Clamped();
-        Assert.Equal(1000, o.PlaySamples);
+        Assert.Equal(2000, o.PlaySamples);
         Assert.Equal(10, o.BidSamples);
         Assert.True(double.IsFinite(o.BidMargin));
         Assert.Equal(9, o.InfoSetTricks);

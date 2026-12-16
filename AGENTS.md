@@ -125,7 +125,7 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
    overtrump → no trump above the led one; took the offered card (`take` event carries it) → holds it; declared a
    combination (its id gives the exact cards) → holds them; Belote → holds the other of K/Q; played K or Q of trump
    WITHOUT Belote while the other was still out → does not hold the other (`NotHeldByBelote`, `BeloteInference`, arena
-   `belinf=0|1`, default on; fact `not-holds` in the review). **Not measured on the arena yet** (bots always announce,
+   `belinf=0|1`, default on; fact `not-holds` in the review). **Arena (GitHub, hands, `play=100,bid=40`, 3000 pairs, seed 30001) vs `belinf=0`: +0.12 ± 0.17 (z = +1.4), no measurable effect** (bots always announce,
    so the inference is exact between bots; the gain is expected against people).
 3. Soft inference (sample weights): bidding words (pass / take / choose) vs. the trump strength of the imagined hand.
    Declarations, almost hard (`DeclarationTrust` 0.04 per difference, up to 24 redraws per sample): once the opponent's
@@ -136,13 +136,13 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
    three known cards of a rank and no four declared → it lacks the fourth; two known cards of a suit within three ranks (J + 10; K + Q of an announced
    Belote) and no run declared → it lacks the third. Only where it would have declared: it was the elder (declares blind), or every combination I declared
    is lower than the one in question (the dealer saw my kind and may stay quiet when outranked); declared cards are left alone; a whole undeclared
-   combination in its known cards cancels all of it. Exact against bots (test `SilenceInferenceTests`); **not measured on the arena** (bots always declare).
+   combination in its known cards cancels all of it. Exact against bots (test `SilenceInferenceTests`); **arena (3000 pairs) vs `declinf=0`: +0.12 ± 0.17 (z = +1.3), no measurable effect** (bots always declare).
    The soft sample weight `DeclarationTrust` still penalises every missing declaration, also an outranked one (to refine).
    Kind-only declarations (`KindInference`, `KindAssignments`, arena `kindinf=0|1`, default on, reason `declared-kind`): the elder announces only
    "Терц" / "Каре" (`CombinationInfo.Hidden`). From my own 9 cards the bot lists every card set those kinds can stand for (no card of mine or played by me,
    nothing the map excludes, a lone tierce / fifty is exactly that long); the cards common to all sets are certainly the opponent's (one possible
    combination = its cards are known before the first lead), and imagined deals start from one of the sets (`SampleOpponent`). Nothing fits → ignored.
-   Exact against bots (`KindInferenceTests`); not measured on the arena.
+   Exact against bots (`KindInferenceTests`); arena (3000 pairs) vs `kindinf=0`: +0.12 ± 0.17 (z = +1.4), no measurable effect between bots.
    Card map (`CardMap`, the validation layer before every move): from 1.–2. every one of the 24 cards gets a place —
    mine, played, out of play (the offered card nobody took), certainly the opponent's, certainly in the stock, unknown —
    closed by counting (the opponent's certain cards fill its hand → the rest is in the stock; just enough possible cards →
@@ -376,8 +376,7 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    between −0.12 and −0.03 ± 0.21 — the defaults sit on a flat optimum, kept;
    (e) declaring / showing by expected value: first step done as `SmartDeclare` (off; arena `smartdecl=1`): the dealer does
    not declare when the elder's final declarations outrank everything it could declare (it would score nothing and only
-   show its cards). Showing is already offered only when it counts. **Not measured yet**: run `expert:smartdecl=1` vs
-   `expert` on GitHub. Next, if it pays: the elder (declares blind) by the chance that the dealer outranks it.
+   show its cards). Showing is already offered only when it counts. `expert:smartdecl=1` vs `expert` (GitHub, hands, 3000 pairs): **+0.11 ± 0.17** (z = +1.2), no measurable effect; stays off. Next, if it pays: the elder (declares blind) by the chance that the dealer outranks it.
 
 (f) learned bidding evaluator (`tools/Belote.Learn`, `BidFeatures`): 61 504 labelled options (self-play, 4000 deals) and a
    linear model on 23 features: test R² 0.21, well calibrated; products of trump cards add only +0.003. Against the bot's own

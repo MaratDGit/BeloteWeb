@@ -47,8 +47,8 @@ public sealed record ExpertOptions
     /// <summary>The same options with every value forced into a sane range (a client may send anything).</summary>
     public ExpertOptions Clamped() => this with
     {
-        PlaySamples = Math.Clamp(PlaySamples, 10, 1000),
-        BidSamples = Math.Clamp(BidSamples, 10, 400),
+        PlaySamples = Math.Clamp(PlaySamples, 10, 2000),
+        BidSamples = Math.Clamp(BidSamples, 10, 800),
         BidMargin = Num(BidMargin, -5, 5),
         OpponentTakeThreshold = Num(OpponentTakeThreshold, 0, 12),
         OpponentChooseThreshold = Num(OpponentChooseThreshold, 0, 12),
@@ -65,8 +65,9 @@ public sealed record ExpertOptions
 
     private static double Num(double v, double min, double max) => double.IsFinite(v) ? Math.Clamp(v, min, max) : min;
 
-    public ExpertBot ToBot(ulong seed) => new(seed, PlaySamples, BidSamples)
+    public ExpertBot ToBot(ulong seed, int workers = 1) => new(seed, PlaySamples, BidSamples)
     {
+        Workers = workers,
         BidMargin = BidMargin, ModelPass = ModelPass, MatchAware = MatchAware, PointsWhenDecided = PointsWhenDecided, TieMargin = TieMargin,
         SmartDeclare = SmartDeclare, PlayInference = PlayInference, CheapDiscard = CheapDiscard, HideMargin = HideMargin,
         KeepLastTrumpMargin = KeepLastTrumpMargin, SpareTrumpMargin = SpareTrumpMargin, SafeTrumpMargin = SafeTrumpMargin,
