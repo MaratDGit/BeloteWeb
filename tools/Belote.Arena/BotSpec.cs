@@ -11,7 +11,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
 {
     private static readonly Dictionary<string, string[]> Known = new()
     {
-        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "keeptrump", "sparetrump", "safetrump", "drawtrump"],
+        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "keeptrump", "sparetrump", "safetrump", "drawtrump"],
         ["greedy"] = [],
         ["random"] = [],
     };
