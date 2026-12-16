@@ -37,7 +37,25 @@ export function UsersPage({ onOpenDashboard }: { onOpenDashboard?: (id: string) 
   }
 
   return (
-    <div className="two-cols users-cols">
+    <div className="users-col">
+      <section className="panel">
+        <h3>Новый пользователь</h3>
+        <form onSubmit={add} className="inline-form">
+          <label className="field">
+            <span>Имя</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} autoComplete="off" />
+          </label>
+          <label className="field">
+            <span>Пароль</span>
+            <input type="text" value={password} onChange={(e) => setPassword(e.target.value)} maxLength={100} autoComplete="off" />
+          </label>
+          <button className="primary" type="submit" disabled={busy || !name.trim() || password.length < 4}>
+            Добавить
+          </button>
+          <p className="muted small">Остановленный пользователь не может войти, а его открытые входы закрываются. Пароль админа задаётся в appsettings.json.</p>
+        </form>
+      </section>
+
       <section className="panel">
         <h3>Пользователи</h3>
         <div className="user-list">
@@ -83,24 +101,6 @@ export function UsersPage({ onOpenDashboard }: { onOpenDashboard?: (id: string) 
           ))}
         </div>
         {error && <div className="form-error">{error}</div>}
-      </section>
-
-      <section className="panel">
-        <h3>Новый пользователь</h3>
-        <form onSubmit={add} className="stack">
-          <label className="field">
-            <span>Имя</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} autoComplete="off" />
-          </label>
-          <label className="field">
-            <span>Пароль</span>
-            <input type="text" value={password} onChange={(e) => setPassword(e.target.value)} maxLength={100} autoComplete="off" />
-          </label>
-          <button className="primary wide" type="submit" disabled={busy || !name.trim() || password.length < 4}>
-            Добавить
-          </button>
-          <p className="muted small">Остановленный пользователь не может войти, а его открытые входы закрываются. Пароль админа задаётся в appsettings.json.</p>
-        </form>
       </section>
     </div>
   )

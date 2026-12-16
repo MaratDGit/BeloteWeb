@@ -10,10 +10,27 @@ import { UsersPage } from './UsersPage'
 
 type Page = 'dashboard' | 'games' | 'history' | 'users'
 
-const MENU: { page: Page; label: string; icon: string }[] = [
-  { page: 'dashboard', label: 'Дашборд', icon: '▦' },
-  { page: 'games', label: 'Игры', icon: '♠' },
-  { page: 'history', label: 'История', icon: '↺' },
+const ICONS: Record<string, string> = {
+  dashboard: 'M4 13h6V4H4zM14 20h6V4h-6zM4 20h6v-3H4z',
+  games: 'M12 3c-2 4-7 6-7 10 0 2.500 2 4 4 4 1.500 0 2.500-.800 3-1.800V20h-2h6h-2v-4.800c.500 1 1.500 1.800 3 1.800 2 0 4-1.500 4-4 0-4-5-6-7-10z',
+  history: 'M3 12a9 9 0 1 0 3-6.700M3 4v5h5M12 7v5l3 2',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1.500-2-3.500-2.300.800a7 7 0 0 0-1.700-1L14.500 4h-4l-.500 2.800a7 7 0 0 0-1.700 1L6 7 4 10.500 6 12a7 7 0 0 0 0 2l-2 1.500 2 3.500 2.300-.800a7 7 0 0 0 1.700 1l.500 2.800h4l.500-2.800a7 7 0 0 0 1.700-1l2.300.800 2-3.500-2-1.500c.100-.700.100-1.300 0-2z',
+  users: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2 20c0-3.500 3-6 7-6s7 2.500 7 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14c2.500.500 4 2.500 4 6',
+  logout: 'M9 4H5v16h4M16 8l4 4-4 4M20 12H9',
+}
+
+function Icon({ name }: { name: string }) {
+  return (
+    <svg className="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={ICONS[name]} />
+    </svg>
+  )
+}
+
+const MENU: { page: Page; label: string }[] = [
+  { page: 'dashboard', label: 'Дашборд' },
+  { page: 'games', label: 'Игры' },
+  { page: 'history', label: 'История' },
 ]
 
 function parseHash(): { page: Page; arg?: string } {
@@ -42,6 +59,12 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
   const [drawer, setDrawer] = useState(false)
   const [userMenu, setUserMenu] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('belote-menu') === 'closed')
+  const toggleMenu = () => {
+    localStorage.setItem('belote-menu', collapsed ? 'open' : 'closed')
+    setCollapsed(!collapsed)
+    setUserMenu(false)
+  }
   const [error, setError] = useState<string>()
   const isAdmin = me.role === 'admin'
 
@@ -91,7 +114,6 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
     setDrawer(false)
     setUserMenu(false)
   }
-  const title = page === 'users' ? 'Пользователи' : (MENU.find((m) => m.page === page)?.label ?? '')
 
   async function logout() {
     await api.logout().catch(() => {})
@@ -99,72 +121,69 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
   }
 
   return (
-    <div className="shell">
+    <div className={`shell ${collapsed ? 'collapsed' : ''}`}>
       <div className="topbar-m">
         <button className="ghost burger" onClick={() => setDrawer(true)} aria-label="Меню">
           ☰
         </button>
-        <b>{title}</b>
-        <span className="logo-s">
-          <span className="red">♥</span>♠
-        </span>
+        <span className="logo-s">BH</span>
       </div>
       {drawer && <div className="drawer-backdrop" onClick={() => setDrawer(false)} />}
 
       <aside className={`sidebar ${drawer ? 'open' : ''}`}>
+      <button className="ghost menu-toggle" onClick={toggleMenu} aria-label={collapsed ? 'Открыть меню' : 'Закрыть меню'} title={collapsed ? 'Открыть меню' : 'Закрыть меню'}>
+        {collapsed ? '>' : '<'}
+      </button>
         <div className="brand">
-          <span className="logo-s">
-            <span className="red">♥</span>♠<span className="red">♦</span>♣
-          </span>
-          <b>Блот</b>
+          <b>BH</b>
         </div>
         <nav>
           {MENU.map((m) => (
-            <button key={m.page} className={`nav-item ${page === m.page ? 'on' : ''}`} onClick={() => go(m.page)}>
-              <span className="nav-icon">{m.icon}</span>
-              {m.label}
+            <button key={m.page} className={`nav-item ${page === m.page ? 'on' : ''}`} onClick={() => go(m.page)} title={m.label}>
+              <Icon name={m.page} />
+              <span className="nav-label">{m.label}</span>
             </button>
           ))}
-          <button
-            className="nav-item"
-            onClick={() => {
-              setSettings(true)
-              setDrawer(false)
-            }}
-          >
-            <span className="nav-icon">⚙</span>
-            Настройки
-          </button>
         </nav>
 
         <div className="sidebar-foot">
           {userMenu && (
             <div className="user-menu">
+              <button
+                className="nav-item"
+                onClick={() => {
+                  setSettings(true)
+                  setUserMenu(false)
+                  setDrawer(false)
+                }}
+              >
+                <Icon name="settings" />
+                <span className="nav-label">Настройки</span>
+              </button>
               {isAdmin && (
                 <button className={`nav-item ${page === 'users' ? 'on' : ''}`} onClick={() => go('users')}>
-                  <span className="nav-icon">👥</span>
-                  Пользователи
+                  <Icon name="users" />
+                  <span className="nav-label">Пользователи</span>
                 </button>
               )}
               <button className="nav-item" onClick={logout}>
-                <span className="nav-icon">⎋</span>
-                Выйти
+                <Icon name="logout" />
+                <span className="nav-label">Выйти</span>
               </button>
             </div>
           )}
           <button className="user-chip" onClick={() => setUserMenu((x) => !x)} aria-expanded={userMenu}>
             <span className="avatar-s">{me.username.slice(0, 1).toUpperCase()}</span>
-            <span className="user-name">
+            <span className="user-name nav-label">
               {me.username}
               {isAdmin && <small>администратор</small>}
             </span>
-            <span className="muted">{userMenu ? '▾' : '▴'}</span>
+            <span className="muted nav-label">{userMenu ? '▾' : '▴'}</span>
           </button>
         </div>
       </aside>
 
       <main className="content">
-        <h1 className="page-title">{title}</h1>
         {error && (
           <div className="form-error" onClick={() => setError(undefined)}>
             {error}
@@ -172,7 +191,7 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
         )}
         {page === 'dashboard' && <DashboardPage key={route.arg ?? 'me'} userId={route.arg} />}
         {page === 'games' && <LobbyPage me={me} onEnter={enter} />}
-        {page === 'history' && <HistoryPage />}
+        {page === 'history' && <HistoryPage isAdmin={isAdmin} />}
         {page === 'users' && <UsersPage onOpenDashboard={(id) => go(`dashboard/${id}`)} />}
       </main>
 

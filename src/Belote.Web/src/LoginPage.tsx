@@ -26,11 +26,8 @@ export function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
   return (
     <div className="login-page">
       <form className="login-card" onSubmit={submit}>
-        <div className="logo">
-          <span className="red">♥</span>♠<span className="red">♦</span>♣
-        </div>
-        <h1>Блот</h1>
-        <p className="subtitle">войдите, чтобы играть</p>
+        <h1>BH</h1>
+        <p className="subtitle">Вход в аккаунт</p>
         <label className="field">
           <span>Имя пользователя</span>
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus maxLength={30} />
@@ -43,7 +40,6 @@ export function LoginPage({ onLogin }: { onLogin: (me: Me) => void }) {
         <button className="primary wide" type="submit" disabled={busy || !username.trim() || !password}>
           {busy ? 'Входим…' : 'Войти'}
         </button>
-        <p className="muted small center">Нет аккаунта? Его создаёт администратор.</p>
       </form>
     </div>
   )

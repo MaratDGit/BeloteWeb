@@ -55,6 +55,17 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
         }
     }
 
+    /// <summary>Removes the record of a deleted match (by its code) from memory and from the file.</summary>
+    public void Remove(string code)
+    {
+        lock (_lock)
+        {
+            if (All().RemoveAll(g => g.Code == code) == 0) return;
+            try { File.WriteAllLines(_path, All().Select(r => JsonSerializer.Serialize(r, Json))); }
+            catch (Exception ex) { log.LogError(ex, "Cannot write {Path}", _path); }
+        }
+    }
+
     public IReadOnlyList<GameRecord> OfUser(string userId)
     {
         lock (_lock) return [.. All().Where(g => g.Seats.Any(s => s.UserId == userId)).OrderByDescending(g => g.FinishedAt)];

@@ -49,6 +49,9 @@ public interface IGameStore
 
     /// <summary>One stored match with every action, or null.</summary>
     Task<FinishedGame?> LoadAsync(long key, CancellationToken ct = default);
+
+    /// <summary>Deletes a stored match with its actions; false when the store failed.</summary>
+    Task<bool> DeleteAsync(long key, CancellationToken ct = default);
 }
 
 public sealed class NullGameStore : IGameStore
@@ -56,4 +59,5 @@ public sealed class NullGameStore : IGameStore
     public Task SaveAsync(FinishedGame game, CancellationToken ct = default) => Task.CompletedTask;
     public Task<IReadOnlyList<GameSummary>> ListAsync(int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GameSummary>>([]);
     public Task<FinishedGame?> LoadAsync(long key, CancellationToken ct = default) => Task.FromResult<FinishedGame?>(null);
+    public Task<bool> DeleteAsync(long key, CancellationToken ct = default) => Task.FromResult(false);
 }

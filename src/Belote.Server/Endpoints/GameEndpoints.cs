@@ -138,6 +138,16 @@ public static class GameEndpoints
                 ? Results.Ok(new { review = g.Review(), seats = g.Seats, code = g.Code, finishedAt = g.FinishedAt })
                 : Results.NotFound(new { error = "Партия не найдена." }));
 
+        // Admin only: forget a stored match (database and statistics).
+        api.MapDelete("/history/{key:long}", async (long key, HttpContext http, IGameStore store, StatsStore stats, CancellationToken ct) =>
+        {
+            if (AuthEndpoints.Current(http)?.Role != Auth.Roles.Admin) return Results.Json(new { error = "Только для администратора." }, statusCode: 403);
+            if (await store.LoadAsync(key, ct) is not { } g) return Results.NotFound(new { error = "Партия не найдена." });
+            if (!await store.DeleteAsync(key, ct)) return Results.Json(new { error = "Не удалось удалить партию." }, statusCode: 500);
+            stats.Remove(g.Code);
+            return Results.Ok(new { deleted = key });
+        });
+
         api.MapPost("/games/{id}/resign", (string id, HttpContext http, GameManager games) =>
         {
             if (Resolve(id, http, games) is not var (session, seat)) return Results.Unauthorized();

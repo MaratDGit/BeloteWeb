@@ -45,7 +45,6 @@ export function DashboardPage({ userId }: { userId?: string }) {
   if (d.total.games === 0)
     return (
       <div className="panel empty-state">
-        <div className="empty-icon">♠</div>
         <h3>Пока нет сыгранных партий</h3>
         <p className="muted">Сыграйте партию до конца — здесь появятся дашборды по ботам и по вашим играм.</p>
         <a className="primary" href="#/games">

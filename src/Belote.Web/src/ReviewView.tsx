@@ -50,7 +50,7 @@ export function ReviewView({ ticket, historyKey, onClose }: { ticket?: SeatTicke
   return (
     <div className="review">
       <header className="review-top">
-        <div className="brand">♠ Разбор партии</div>
+        <div className="brand">Разбор партии</div>
         {data && (
           <div className="review-sub">
             {name(0)} {data.review.scores[0]} : {data.review.scores[1]} {name(1)} · до {data.review.targetScore}

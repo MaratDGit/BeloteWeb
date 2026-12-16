@@ -28,19 +28,19 @@ export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () =>
             ✕
           </button>
         </div>
-        {tabs.length > 1 && (
-          <div className="tabs">
+        <div className="settings-layout">
+          <div className="tabs" role="tablist" aria-orientation="vertical">
             {tabs.map((t) => (
-              <button key={t.id} className={`tab ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)}>
+              <button key={t.id} role="tab" aria-selected={tab === t.id} className={`tab ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)}>
                 {t.label}
               </button>
             ))}
           </div>
-        )}
-        <div className="modal-body">
-          {tab === 'game' && <GameTab me={me} onSaved={onSaved} />}
-          {tab === 'tunnel' && isAdmin && <TunnelTab />}
-          {tab === 'telegram' && isAdmin && <TelegramTab />}
+          <div className="modal-body" role="tabpanel">
+            {tab === 'game' && <GameTab me={me} onSaved={onSaved} />}
+            {tab === 'tunnel' && isAdmin && <TunnelTab />}
+            {tab === 'telegram' && isAdmin && <TelegramTab />}
+          </div>
         </div>
       </div>
     </div>

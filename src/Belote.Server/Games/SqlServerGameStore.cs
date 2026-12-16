@@ -134,6 +134,28 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
         }
     }
 
+    public async Task<bool> DeleteAsync(long key, CancellationToken ct = default)
+    {
+        try
+        {
+            await EnsureSchemaAsync(ct);
+            await using var conn = new SqlConnection(connectionString);
+            await conn.OpenAsync(ct);
+            await using var cmd = new SqlCommand("""
+                DELETE FROM dbo.Steps WHERE GameKey = @key;
+                DELETE FROM dbo.Games WHERE GameKey = @key;
+                """, conn);
+            cmd.Parameters.AddWithValue("@key", key);
+            await cmd.ExecuteNonQueryAsync(ct);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Could not delete game {Key} from SQL Server", key);
+            return false;
+        }
+    }
+
     public async Task<FinishedGame?> LoadAsync(long key, CancellationToken ct = default)
     {
         try

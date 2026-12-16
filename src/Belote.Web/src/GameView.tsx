@@ -244,7 +244,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
   return (
     <div className="game-page">
       <header className="topbar">
-        <div className="brand">♠ Блот</div>
+        <div className="brand">BH</div>
         <div className="match-info">
           <span className="mi-game">
             Игра <b>{obs.gameId}</b> ·{' '}

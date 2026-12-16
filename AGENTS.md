@@ -244,7 +244,9 @@ one player against the expert = 192 free decisions (154 plays, 16 bidding, 13 de
   mode, against people, last 14 days, streaks, recent games. The admin may open another user's (`?userId=`).
 - **Settings popup:** per-user defaults of a new game (stored in the user record; the lobby form starts from them and can
   be changed for one game). Admin tabs: **Туннель** (Cloudflare quick tunnel through `cloudflared`, `TunnelService`, for N
-  minutes or until stopped; `Tunnel:Executable` if it is not in Program Files / PATH) and **Telegram** (`TelegramService`:
+  minutes or until stopped; `Tunnel:Executable` if it is not in Program Files / PATH; the address is given out only after a
+  request through it reached the server — name resolved over DNS-over-HTTPS (1.1.1.1) so Windows caches no early
+  "no such name", up to 60 s — else an error: Cloudflare sometimes prints an address it never serves, error 1016) and **Telegram** (`TelegramService`:
   bot token, chat, "result after every match" switch, keyword). Settings in `data/integrations.json`. A message to the bot
   with exactly the keyword opens the tunnel and answers with the link; the first such message binds the chat when none is set,
   later ones from other chats are ignored. The match result goes to the bound chat when `GameManager.GameFinished` fires.

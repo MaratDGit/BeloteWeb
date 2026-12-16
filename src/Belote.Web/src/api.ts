@@ -332,6 +332,7 @@ export const api = {
   create: (name: string, opponent: 'bot' | 'open', rules: GameSettings, bot?: string) =>
     request<SeatTicket>('POST', '/api/games', { name, opponent, bot, rules }),
   history: () => request<HistoryItem[]>('GET', '/api/history?limit=50'),
+  deleteHistory: (key: number) => request<unknown>('DELETE', `/api/history/${key}`),
   join: (gameId: string, name: string) => request<SeatTicket>('POST', `/api/games/${gameId}/join`, { name }),
 
   me: () => request<Me>('GET', '/api/auth/me'),
