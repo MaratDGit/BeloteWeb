@@ -221,7 +221,7 @@ card the bot's `CardMap` placed for certain (opponent / stock) with the reason (
 `cards.ts` `noteReasonText`). `GameSession.RecordNotes` collects them from the bot's explanation at each move (current
 hand, a card once per place) and `Observe` sends `botNotes` **only to the admin's `human` seat whose opponent is a bot** (never to
 other users, agents or in human-vs-human). Note: "in the stock" tells the person that the card is not in the bot's hand — a deliberate
-exception to rule 3 asked for by the owner. Notes appear at the bot's next play move (none during bidding: the map is built for play).
+exception to rule 3 asked for by the owner. Notes are refreshed after every change of the match (`RefreshNotes` runs `ExpertBot.LiveCardMap`), so they appear as soon as the bot could know it (not during bidding: the map is built for play). A fully visible declared run also rules out the card above it and, if shorter than the longest counted run, below it (`RunInference`, arena `runinf=0|1`, reason `run-end`; not measured on the arena).
 
 ## Stored matches (SQL Server, optional)
 

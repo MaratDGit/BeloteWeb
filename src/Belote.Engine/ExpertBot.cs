@@ -118,6 +118,18 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// </summary>
     public bool BeloteInference { get; init; } = true;
 
+    /// <summary>
+    /// A declared run that is fully visible tells the opponent's hand: the card above it is not held (the run would be
+    /// longer), nor the card below it when the run is shorter than the longest counted run (3 or 4 cards; 5 with "100").
+    /// Only while all its declarations are visible, and never for a card that is in another declared combination.
+    /// Arena key <c>runinf=0|1</c>.
+    /// </summary>
+    public bool RunInference { get; init; } = true;
+
+    /// <summary>The card map of a play-phase view with the reason of every certain card (null while bidding). For live notes.</summary>
+    public static IReadOnlyList<ExplainCard>? LiveCardMap(PlayerView v, bool beloteInference = true, bool runInference = true) =>
+        v.Phase == nameof(MatchPhase.Playing) ? Infer(v, beloteInference, runInference).Map.ForReview() : null;
+
     /// <summary>Play inference: softness of "throws the cheapest card" (points; larger = weaker evidence).</summary>
     public double DiscardTemperature { get; init; } = 4.0;
 
@@ -276,13 +288,15 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
         /// <summary>Cards the opponent certainly does not hold beyond voids and trump limits (see <see cref="NotHeldByBelote"/>).</summary>
         public readonly HashSet<Card> NotHeld = [];
+        /// <summary>Why a card is in <see cref="NotHeld"/>: not-belote or run-end.</summary>
+        public readonly Dictionary<Card, string> NotHeldWhy = new();
         /// <summary>All 24 cards placed from the evidence above (the validation layer, see <see cref="CardMap"/>).</summary>
         public CardMap Map = null!;
 
         /// <summary>Why the opponent cannot hold <paramref name="c"/> (reason code of <see cref="CardReasons"/>), null if it can.</summary>
         public string? WhyNot(Card c, Suit? trump) =>
             Void[(int)c.Suit] ? "void:" + Card.SuitCode(c.Suit)
-            : NotHeld.Contains(c) ? "not-belote"
+            : NotHeld.Contains(c) ? NotHeldWhy.GetValueOrDefault(c, "not-belote")
             : trump is { } t && c.Suit == t && NoTrumps ? "no-trumps"
             : trump is { } t2 && c.Suit == t2 && CardValues.Strength(c, t2) > TrumpCeiling ? "no-higher-trump"
             : null;
@@ -292,7 +306,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             && !(trump is { } t && c.Suit == t && (NoTrumps || CardValues.Strength(c, t) > TrumpCeiling));
     }
 
-    private static Knowledge Infer(PlayerView v, bool beloteInference)
+    private static Knowledge Infer(PlayerView v, bool beloteInference, bool runInference = true)
     {
         var k = new Knowledge();
         var trump = Trump(v);
@@ -352,6 +366,13 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             }
         }
 
+        foreach (var d in v.Declarations[opp].Where(d => !d.Hidden))
+            foreach (var card in FromInfo(d).Cards)
+            {
+                k.KnownOpp.Add(card);
+                k.Why.TryAdd(card, "declared");
+            }
+
         var mine = v.Hand.Select(Card.Parse).ToHashSet();
         var visibleUpcard = v.Upcard is not null ? Card.Parse(v.Upcard) : (Card?)null;
         foreach (var c in Deck.Standard24)
@@ -360,7 +381,26 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         k.KnownOpp.RemoveWhere(c => !k.Unseen.Contains(c));
         if (beloteInference)
             foreach (var c in NotHeldByBelote(v))
-                if (k.Unseen.Contains(c) && !k.KnownOpp.Contains(c)) k.NotHeld.Add(c);
+                if (k.Unseen.Contains(c) && !k.KnownOpp.Contains(c))
+                {
+                    k.NotHeld.Add(c);
+                    k.NotHeldWhy[c] = "not-belote";
+                }
+        if (runInference && v.Declarations[opp].Count > 0 && v.Declarations[opp].All(d => !d.Hidden))
+        {
+            var maxRun = v.Rules.HundredEnabled ? 5 : 4;
+            foreach (var d in v.Declarations[opp])
+            {
+                if (d.Kind is not (nameof(CombinationKind.Tierce) or nameof(CombinationKind.Fifty) or nameof(CombinationKind.Hundred)) || d.Suit is null) continue;
+                var run = FromInfo(d);
+                var suit = Card.ParseSuit(d.Suit);
+                var ends = new List<Card>();
+                if (run.HighRank < Rank.Ace) ends.Add(new Card(run.HighRank + 1, suit));
+                if (run.Length < maxRun && run.HighRank - run.Length >= Rank.Nine) ends.Add(new Card(run.HighRank - run.Length, suit));
+                foreach (var c in ends)
+                    if (k.Unseen.Contains(c) && !k.KnownOpp.Contains(c) && k.NotHeld.Add(c)) k.NotHeldWhy[c] = "run-end";
+            }
+        }
         k.Map = new CardMap(v, k.KnownOpp, c => k.Allowed(c, trump), c => k.Why.GetValueOrDefault(c), c => k.WhyNot(c, trump));
         return k;
     }
@@ -598,7 +638,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var opp = 1 - me;
         var trump = Trump(v);
         var myHand = v.Hand.Select(Card.Parse).ToList();
-        var k = Infer(v, BeloteInference);
+        var k = Infer(v, BeloteInference, RunInference);
         var led = v.CurrentTrick.Count == 1 ? Card.Parse(v.CurrentTrick[0]) : (Card?)null;
         var contractor = v.Contractor!.Value;
         var upcard = UpcardOf(v);
@@ -760,7 +800,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
     /// <summary>The card map of a play-phase view for the review (null while bidding: nothing is known yet).</summary>
     private IReadOnlyList<ExplainCard>? MapForReview(PlayerView v) =>
-        v.Phase == nameof(MatchPhase.Playing) ? Infer(v, BeloteInference).Map.ForReview() : null;
+        v.Phase == nameof(MatchPhase.Playing) ? Infer(v, BeloteInference, RunInference).Map.ForReview() : null;
 
     /// <summary>What the bot knew for sure about the opponent's hand (public information only).</summary>
     private static List<ExplainFact> FactsOf(Knowledge k, Suit? trump)
@@ -771,7 +811,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         if (k.NoTrumps) facts.Add(new ExplainFact("no-trumps"));
         else if (k.TrumpCeiling != int.MaxValue) facts.Add(new ExplainFact("no-higher-trump"));
         foreach (var c in k.KnownOpp) facts.Add(new ExplainFact("holds", c.Code));
-        foreach (var c in k.NotHeld) facts.Add(new ExplainFact("not-holds", c.Code));
+        foreach (var c in k.NotHeld) facts.Add(new ExplainFact(k.NotHeldWhy.GetValueOrDefault(c) == "run-end" ? "not-holds-run" : "not-holds", c.Code));
         return facts;
     }
 

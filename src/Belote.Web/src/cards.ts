@@ -190,6 +190,8 @@ export function noteReasonText(why: string): string {
       return 'у вас нет козыря старше сыгранного'
     case 'not-belote':
       return 'вы сыграли вторую карту Блота и не сказали «Блот»'
+    case 'run-end':
+      return 'вы показали комбинацию без этой карты (с ней она была бы длиннее)'
     case 'count-opp':
       return 'остальные карты посчитаны: больше им быть негде'
     case 'count-stock':
@@ -211,6 +213,8 @@ export function factText(f: ExplainFact): string {
       return `точно есть ${cardLabel(f.arg!)}`
     case 'not-holds':
       return `нет ${cardLabel(f.arg!)} (сыграл вторую карту Блота, не сказав «Блот»)`
+    case 'not-holds-run':
+      return `нет ${cardLabel(f.arg!)} (показал последовательность без неё)`
     default:
       return f.code
   }

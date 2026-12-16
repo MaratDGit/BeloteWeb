@@ -45,7 +45,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
             SmartDeclare = Int("smartdecl", 0) != 0, CheapDiscard = Int("cheap", 0) != 0, HideMargin = Double("hide", 0),
             KeepLastTrumpMargin = Double("keeptrump", 1.0), SpareTrumpMargin = Double("sparetrump", 0.3),
             SafeTrumpMargin = Double("safetrump", 1.0), DrawTrumpMargin = Double("drawtrump", 0.5),
-            BeloteInference = Int("belinf", 1) != 0 },
+            BeloteInference = Int("belinf", 1) != 0, RunInference = Int("runinf", 1) != 0 },
         _ => Bots.Create(Name, seed),
     };
 

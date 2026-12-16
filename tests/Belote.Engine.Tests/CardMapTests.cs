@@ -100,3 +100,49 @@ public class CardMapTests
         }
     }
 }
+
+public class RunInferenceTests
+{
+    [Fact]
+    public void A_visible_tierce_without_the_next_card_means_that_card_is_not_held()
+    {
+        // The elder takes the offered card and holds Q-K-A of a suit but not its jack; the dealer does not hold the jack
+        // either, so for the dealer the jack is unseen. The elder declared and showed "tierce Q-K-A".
+        Suit? s = null;
+        var m = T.MatchWhere(x =>
+        {
+            if (x.Hand.Upcard.Rank == Rank.Jack) return false;
+            var after = BeloteGame.Apply(x, x.Hand.Elder, "take");
+            var elder = after.Hand.Hands[after.Hand.Elder];
+            var dealer = after.Hand.Hands[after.Hand.Dealer];
+            foreach (var suit in Deck.Suits)
+            {
+                var jack = new Card(Rank.Jack, suit);
+                if (new[] { Rank.Queen, Rank.King, Rank.Ace }.All(r => elder.Contains(new Card(r, suit))) && !elder.Contains(jack) && !dealer.Contains(jack)
+                    && after.Hand.Upcard != jack)
+                {
+                    s = suit;
+                    return true;
+                }
+            }
+            return false;
+        });
+        var played = BeloteGame.Apply(m, m.Hand.Elder, "take");
+        var sc = Card.SuitCode(s!.Value);
+        var view = PlayerView.For(played, played.Hand.Dealer);
+        var tierce = new CombinationInfo($"tierce-{sc}-A", "Tierce", sc, "A", 3, 20, null);
+        var declared = new IReadOnlyList<CombinationInfo>[2];
+        declared[played.Hand.Elder] = [tierce];
+        declared[played.Hand.Dealer] = [];
+        view = view with { Declarations = declared };
+
+        var map = ExpertBot.LiveCardMap(view)!;
+        var jackCard = map.Single(c => c.Card == $"J{sc}");
+        Assert.Equal(CardPlaces.Stock, jackCard.Place);
+        Assert.Equal("run-end", jackCard.Why);
+        Assert.Contains(map, c => c.Card == $"Q{sc}" && c.Place == CardPlaces.Opponent && c.Why == "declared");
+
+        // Switched off: nothing is known about the jack.
+        Assert.NotEqual("run-end", ExpertBot.LiveCardMap(view, true, false)!.Single(c => c.Card == $"J{sc}").Why);
+    }
+}

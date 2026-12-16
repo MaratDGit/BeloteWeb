@@ -130,7 +130,6 @@ public sealed class GameSession
             try
             {
                 var next = BeloteGame.Apply(State, seat.Index, actionId);
-                RecordNotes(seat, explanation);
                 _journal.Add(new JournalStep(seat.Index, actionId, explanation, _time.GetUtcNow()));
                 SetState(next);
             }
@@ -144,13 +143,16 @@ public sealed class GameSession
     }
 
     /// <summary>
-    /// What a bot worked out about unseen cards before its move (its card map, from public information): every card
-    /// that is certainly the opponent's or certainly in the stock and was not noted yet in this hand, with the reason.
+    /// What the expert bot has worked out about the unseen cards (its card map from public information), refreshed after
+    /// every change of the match, so it shows up as soon as the bot could know it: every card that is certainly the
+    /// opponent's or certainly in the stock and not noted yet in this hand, with the reason.
     /// </summary>
-    private void RecordNotes(Seat seat, Explanation? explanation)
+    private void RefreshNotes()
     {
-        if (seat.Kind != SeatKinds.Bot || explanation?.Cards is not { } cards) return;
-        var hand = State.Hand!.Number;
+        var bot = Seats.FirstOrDefault(s => s.Bot is ExpertBot);
+        if (bot is null || State.Phase != MatchPhase.Playing) return;
+        if (ExpertBot.LiveCardMap(PlayerView.For(State, bot.Index)) is not { } cards) return;
+        var hand = State.Hand.Number;
         var trick = State.Hand.Tricks.Length + 1;
         foreach (var c in cards)
         {
@@ -323,6 +325,7 @@ public sealed class GameSession
         var prevToAct = State.ToAct;
         var prevVersion = State.Version;
         State = next;
+        RefreshNotes();
         if (next.Phase == MatchPhase.MatchOver)
         {
             Status = SessionStatus.Finished;
