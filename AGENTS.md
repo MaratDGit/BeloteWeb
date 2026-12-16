@@ -132,6 +132,17 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
    declare window is over, its starting 9 cards (hand + played) must give exactly the combinations it declared.
    No declaration + 10 and J of a suit played → it did not hold 9 or Q of that suit with them; a declared tierce
    10-J-Q → no 9 / K of that suit (it would be a fifty); the same for every run and four of a kind.
+   Silence (`DeclarationInference`, `NotHeldBySilence`, arena `declinf=0|1`, default on, reasons `no-run` / `no-fourth`): once the opponent's declaring window is over,
+   three known cards of a rank and no four declared → it lacks the fourth; two known cards of a suit within three ranks (J + 10; K + Q of an announced
+   Belote) and no run declared → it lacks the third. Only where it would have declared: it was the elder (declares blind), or every combination I declared
+   is lower than the one in question (the dealer saw my kind and may stay quiet when outranked); declared cards are left alone; a whole undeclared
+   combination in its known cards cancels all of it. Exact against bots (test `SilenceInferenceTests`); **not measured on the arena** (bots always declare).
+   The soft sample weight `DeclarationTrust` still penalises every missing declaration, also an outranked one (to refine).
+   Kind-only declarations (`KindInference`, `KindAssignments`, arena `kindinf=0|1`, default on, reason `declared-kind`): the elder announces only
+   "Терц" / "Каре" (`CombinationInfo.Hidden`). From my own 9 cards the bot lists every card set those kinds can stand for (no card of mine or played by me,
+   nothing the map excludes, a lone tierce / fifty is exactly that long); the cards common to all sets are certainly the opponent's (one possible
+   combination = its cards are known before the first lead), and imagined deals start from one of the sets (`SampleOpponent`). Nothing fits → ignored.
+   Exact against bots (`KindInferenceTests`); not measured on the arena.
    Card map (`CardMap`, the validation layer before every move): from 1.–2. every one of the 24 cards gets a place —
    mine, played, out of play (the offered card nobody took), certainly the opponent's, certainly in the stock, unknown —
    closed by counting (the opponent's certain cards fill its hand → the rest is in the stock; just enough possible cards →
@@ -201,6 +212,15 @@ and the bot locks itself (the solver is not thread-safe).
 
 Ideas for later: information-set search instead of independent deals (the "strategy fusion" weakness of sampling), an
 opponent model learned from human games, soft inference from the opponent's card play tuned on human games (see open task 1).
+
+## Bot settings (Settings popup → «Бот»)
+
+`ExpertOptions` (Engine, one record with every `ExpertBot` tunable, defaults = the arena-accepted ones; `Clamped()` bounds a
+client's values, `ToBot(seed)` builds the bot) is stored in the user's `UserGameSettings.Expert` (null = defaults) and used by
+`POST /api/games` for a built-in `expert` opponent of a signed-in user; `GET /api/bots/expert/defaults` returns the defaults.
+The tab (`BotSettings.tsx`) lists what the bot always looks at (disabled checkboxes) and every switchable option: a checkbox per
+boolean, a checkbox + threshold per margin (off = 0). **A new `ExpertBot` option must be added to `ExpertOptions` (+ `Clamped`,
+`ToBot`), to `api.ts` and to `BotSettings.tsx`**, besides the arena key in `BotSpec`.
 
 ## Match review (after the match)
 

@@ -13,7 +13,7 @@ public static class Roles
 
 /// <summary>Defaults of the game form of one user (the lobby starts from them). Mirrors the web client's GameSettings + bot.</summary>
 public sealed record UserGameSettings(int TargetScore = 51, bool CombinationsEnabled = true, bool FourOfAKindEnabled = true,
-    bool HundredEnabled = true, int MoveSeconds = 30, int ReserveSeconds = 240, string Bot = "expert");
+    bool HundredEnabled = true, int MoveSeconds = 30, int ReserveSeconds = 240, string Bot = "expert", Belote.Engine.ExpertOptions? Expert = null);
 
 public sealed class UserRecord
 {
@@ -207,7 +207,14 @@ public sealed class UserStore
     private readonly ConcurrentDictionary<string, UserGameSettings> _adminSettings = new();
     private string AdminSettingsPath => Path.Combine(Path.GetDirectoryName(_path)!, "admin-settings.json");
 
+    /// <summary>The saved defaults of a user; the expert bot's options are always filled in (defaults when never saved).</summary>
     public UserGameSettings GetSettings(string id)
+    {
+        var s = Read(id);
+        return s with { Expert = (s.Expert ?? Belote.Engine.ExpertOptions.Default).Clamped() };
+    }
+
+    private UserGameSettings Read(string id)
     {
         if (id == AdminId)
         {
@@ -223,7 +230,8 @@ public sealed class UserStore
 
     public string? SetSettings(string id, UserGameSettings s)
     {
-        if (s.TargetScore is not (51 or 101)) return "Счёт: игра до 51 или до 101.";
+        s = s with { Expert = (s.Expert ?? Belote.Engine.ExpertOptions.Default).Clamped() };
+        if (s.TargetScore is not (51 or 101 or 201)) return "Счёт: игра до 51, 101 или 201.";
         if (s.MoveSeconds is < 20 or > 60) return "Время на ход: от 20 до 60 секунд.";
         if (s.ReserveSeconds is < 0 or > 900) return "Запас времени: от 0 до 900 секунд.";
         if (!Belote.Engine.Bots.Names.Contains(s.Bot)) return "Неизвестный бот.";

@@ -64,6 +64,7 @@ function FilterModal({ value, onApply, onClose }: { value: Filter; onApply: (f: 
               <option value="">Любой счёт</option>
               <option value="51">51</option>
               <option value="101">101</option>
+              <option value="201">201</option>
             </select>
           </label>
           <label className="field">

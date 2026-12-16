@@ -284,8 +284,37 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 
 // ------------------------------------------------------------------ accounts
 
+/** Every option of the expert bot (mirrors Belote.Engine ExpertOptions). A margin of 0 = that rule is off. */
+export interface ExpertOptions {
+  playSamples: number
+  bidSamples: number
+  modelPass: boolean
+  bidMargin: number
+  opponentTakeThreshold: number
+  opponentChooseThreshold: number
+  matchAware: boolean
+  pointsWhenDecided: boolean
+  tieMargin: number
+  beloteInference: boolean
+  runInference: boolean
+  declarationInference: boolean
+  kindInference: boolean
+  playInference: boolean
+  discardTemperature: number
+  keepLastTrumpMargin: number
+  spareTrumpMargin: number
+  safeTrumpMargin: number
+  drawTrumpMargin: number
+  hideMargin: number
+  smartDeclare: boolean
+  cheapDiscard: boolean
+  infoSetTricks: number
+  infoSetMaxWorlds: number
+}
+
 export interface UserGameSettings extends GameSettings {
   bot: string
+  expert: ExpertOptions
 }
 
 export interface Me {
@@ -341,6 +370,7 @@ export interface Dashboard {
 
 export const api = {
   bots: () => request<string[]>('GET', '/api/bots'),
+  expertDefaults: () => request<ExpertOptions>('GET', '/api/bots/expert/defaults'),
   openGames: () => request<OpenGame[]>('GET', '/api/games'),
   create: (name: string, opponent: 'bot' | 'open', rules: GameSettings, bot?: string) =>
     request<SeatTicket>('POST', '/api/games', { name, opponent, bot, rules }),

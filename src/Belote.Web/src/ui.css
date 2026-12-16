@@ -1089,3 +1089,41 @@ body:not(:has(.game-page, .review)) {
 .games-table td:last-child button + button {
   margin-left: 6px;
 }
+
+/* Settings → Бот */
+.bot-group {
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+.bot-group legend {
+  padding: 0 6px;
+  font-weight: 700;
+  color: var(--gold);
+}
+.bot-group p {
+  margin: 0;
+}
+.bot-opt {
+  align-items: flex-start;
+}
+.bot-hint {
+  display: block;
+  margin-top: 2px;
+}
+.bot-num {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0 28px;
+}
+.bot-num input {
+  width: 90px;
+}
+.bot-example {
+  font-style: italic;
+}

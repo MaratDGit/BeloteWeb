@@ -126,9 +126,27 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// </summary>
     public bool RunInference { get; init; } = true;
 
+    /// <summary>
+    /// A combination the opponent did not declare is not in its hand (<see cref="NotHeldBySilence"/>): three cards of a rank
+    /// played / known and no "каре" declared → it lacks the fourth; two cards of a suit that sit within three ranks (J and 10,
+    /// or K and Q of the Belote) and no run declared → it lacks the third card of that run. Only where the opponent would
+    /// have declared: it declared blind (elder), or my own declarations are all lower than that combination. Arena key
+    /// <c>declinf=0|1</c>.
+    /// </summary>
+    public bool DeclarationInference { get; init; } = true;
+
+    /// <summary>
+    /// The opponent announced only the KIND of a combination ("Терц", "Каре": no suit, no cards). From my own 9 cards the bot
+    /// lists the combinations of that kind that can still be the opponent's (<see cref="KindAssignments"/>): none of their
+    /// cards may be mine, played by me, or excluded by what is known. Cards common to every possibility are certainly the
+    /// opponent's (reason <c>declared-kind</c>) — if only one combination is possible, several cards are known before the first
+    /// lead — and imagined deals are drawn from the possibilities. Arena key <c>kindinf=0|1</c>.
+    /// </summary>
+    public bool KindInference { get; init; } = true;
+
     /// <summary>The card map of a play-phase view with the reason of every certain card (null while bidding). For live notes.</summary>
-    public static IReadOnlyList<ExplainCard>? LiveCardMap(PlayerView v, bool beloteInference = true, bool runInference = true) =>
-        v.Phase == nameof(MatchPhase.Playing) ? Infer(v, beloteInference, runInference).Map.ForReview() : null;
+    public static IReadOnlyList<ExplainCard>? LiveCardMap(PlayerView v, bool beloteInference = true, bool runInference = true, bool declarationInference = true, bool kindInference = true) =>
+        v.Phase == nameof(MatchPhase.Playing) ? Infer(v, beloteInference, runInference, declarationInference, kindInference).Map.ForReview() : null;
 
     /// <summary>Play inference: softness of "throws the cheapest card" (points; larger = weaker evidence).</summary>
     public double DiscardTemperature { get; init; } = 4.0;
@@ -288,10 +306,12 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
         /// <summary>Cards the opponent certainly does not hold beyond voids and trump limits (see <see cref="NotHeldByBelote"/>).</summary>
         public readonly HashSet<Card> NotHeld = [];
-        /// <summary>Why a card is in <see cref="NotHeld"/>: not-belote or run-end.</summary>
+        /// <summary>Why a card is in <see cref="NotHeld"/>: not-belote, run-end, no-run or no-fourth.</summary>
         public readonly Dictionary<Card, string> NotHeldWhy = new();
         /// <summary>All 24 cards placed from the evidence above (the validation layer, see <see cref="CardMap"/>).</summary>
         public CardMap Map = null!;
+        /// <summary>The card sets the opponent's kind-only declarations can stand for (see <see cref="KindInference"/>), null = no such declarations.</summary>
+        public IReadOnlyList<IReadOnlyList<Card>>? KindSets;
 
         /// <summary>Why the opponent cannot hold <paramref name="c"/> (reason code of <see cref="CardReasons"/>), null if it can.</summary>
         public string? WhyNot(Card c, Suit? trump) =>
@@ -306,7 +326,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             && !(trump is { } t && c.Suit == t && (NoTrumps || CardValues.Strength(c, t) > TrumpCeiling));
     }
 
-    private static Knowledge Infer(PlayerView v, bool beloteInference, bool runInference = true)
+    private static Knowledge Infer(PlayerView v, bool beloteInference, bool runInference = true, bool declarationInference = true, bool kindInference = true)
     {
         var k = new Knowledge();
         var trump = Trump(v);
@@ -401,8 +421,146 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                     if (k.Unseen.Contains(c) && !k.KnownOpp.Contains(c) && k.NotHeld.Add(c)) k.NotHeldWhy[c] = "run-end";
             }
         }
+        if (declarationInference)
+            foreach (var (c, why) in NotHeldBySilence(v, k.OppPlayed.Concat(k.KnownOpp).ToList()))
+                if (k.Unseen.Contains(c) && !k.KnownOpp.Contains(c) && k.NotHeld.Add(c)) k.NotHeldWhy[c] = why;
+        if (kindInference)
+        {
+            var kinds = v.Declarations[opp].Where(d => d.Hidden && d.Value > 0).Select(d => Enum.Parse<CombinationKind>(d.Kind)).ToList();
+            if (kinds.Count > 0)
+            {
+                var held = k.OppPlayed.Concat(k.KnownOpp).ToHashSet();
+                var visibleUsed = v.Declarations[opp].Where(d => !d.Hidden).SelectMany(d => FromInfo(d).Cards).ToHashSet();
+                var sets = KindAssignments(v.Rules, v.Trump == LegalAction.NoTrumpCode, kinds, visibleUsed,
+                    c => held.Contains(c) || (k.Unseen.Contains(c) && k.Allowed(c, trump)), held, v.Declarations[opp].Count == 1);
+                if (sets.Count > 0)
+                {
+                    k.KindSets = sets;
+                    foreach (var c in sets[0].Where(c => sets.All(s => s.Contains(c))))
+                        if (k.Unseen.Contains(c) && k.KnownOpp.Add(c)) k.Why.TryAdd(c, "declared-kind");
+                }
+            }
+        }
         k.Map = new CardMap(v, k.KnownOpp, c => k.Allowed(c, trump), c => k.Why.GetValueOrDefault(c), c => k.WhyNot(c, trump));
         return k;
+    }
+
+    /// <summary>
+    /// What the opponent's silence tells. A player declares what it holds (a run of 3+ in a suit, four of a kind) during the
+    /// first trick, so once its declaring window is over: if it played / is known to hold three cards of a rank and declared
+    /// no four, it lacks the fourth ("no-fourth"); if it holds two cards of a suit within three consecutive ranks (10 and J;
+    /// K and Q of an announced Belote) and declared no run with them, it lacks the third card of that window ("no-run").
+    /// Not drawn when it may have kept quiet on purpose: only if it declared blind (the elder says its combinations before
+    /// it hears mine) or every combination I declared is lower than the one in question (the dealer, who saw my kind, could
+    /// then have been outranked). Combinations it did declare are left alone (a card counts in one combination only), and
+    /// when it held a whole combination without declaring it nothing is concluded at all. Returns (card it lacks, reason).
+    /// </summary>
+    public static IReadOnlyList<(Card Card, string Why)> NotHeldBySilence(PlayerView v, IReadOnlyCollection<Card> heldAtStart)
+    {
+        var opp = 1 - v.Seat;
+        var rules = v.Rules;
+        if (!rules.CombinationsEnabled) return [];
+        if (!(v.Tricks.Count > 0 || (v.Leader == opp && v.CurrentTrick.Count > 0))) return []; // its declaring window is not over
+        var declared = v.Declarations[opp];
+        if (declared.Any(d => d.Hidden)) return []; // only kinds are known: the cards it used are not
+        var mineInfo = v.Declarations[v.Seat];
+        if (v.Elder != opp && mineInfo.Any(d => d.Hidden)) return [];
+        var trump = Trump(v);
+        var noTrump = v.Trump == LegalAction.NoTrumpCode;
+        var used = declared.SelectMany(d => FromInfo(d).Cards).ToHashSet();
+        var mine = mineInfo.Select(FromInfo).ToList();
+        var held = heldAtStart.ToHashSet();
+        // Would the opponent have declared this combination? (blind, or it beats everything I declared)
+        bool WouldDeclare(Combination c) => v.Elder == opp || mine.All(m => Combinations.Compare(c, m, trump) > 0);
+
+        var result = new List<(Card, string)>();
+        foreach (var suit in Deck.Suits)
+            for (var top = Rank.Jack; top <= Rank.Ace; top++)
+            {
+                Card[] window = [new(top - 2, suit), new(top - 1, suit), new(top, suit)];
+                if (window.Any(used.Contains)) continue;
+                if (!WouldDeclare(new Combination(CombinationKind.Tierce, top, suit, window, rules.TierceValue))) continue;
+                var have = window.Count(held.Contains);
+                if (have == 3) return []; // it held a run and kept quiet: it does not declare everything
+                if (have == 2) result.Add((window.First(c => !held.Contains(c)), "no-run"));
+            }
+        if (rules.FourOfAKindEnabled)
+        {
+            var fours = noTrump ? rules.FourOfAKindValuesNoTrump : rules.FourOfAKindValues;
+            foreach (var rank in Deck.Ranks)
+            {
+                if (!fours.TryGetValue(rank, out var value) || value <= 0) continue;
+                var cards = Deck.Suits.Select(s => new Card(rank, s)).ToArray();
+                if (cards.Any(used.Contains)) continue;
+                if (!WouldDeclare(new Combination(CombinationKind.FourOfAKind, rank, null, cards, value))) continue;
+                var have = cards.Count(held.Contains);
+                if (have == 4) return [];
+                if (have == 3) result.Add((cards.First(c => !held.Contains(c)), "no-fourth"));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// What a kind-only declaration can stand for: every way to pick one combination of each announced kind (no shared
+    /// cards, none of <paramref name="used"/>, every card <paramref name="possible"/> for the opponent) as the card set it
+    /// needs. <paramref name="strictEnds"/> (only one combination declared): a tierce / fifty is a run of exactly that
+    /// length, so a neighbouring card the opponent is known to hold rules the window out. Empty = nothing fits (the
+    /// declaration is then not explained and nothing is concluded). Capped, sets are distinct.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<Card>> KindAssignments(RuleSet rules, bool noTrump, IReadOnlyList<CombinationKind> kinds,
+        IReadOnlySet<Card> used, Func<Card, bool> possible, IReadOnlySet<Card> held, bool strictEnds)
+    {
+        var fours = noTrump ? rules.FourOfAKindValuesNoTrump : rules.FourOfAKindValues;
+        var perKind = new Dictionary<CombinationKind, List<Card[]>>();
+        foreach (var kind in kinds.Distinct())
+        {
+            var list = new List<Card[]>();
+            if (kind == CombinationKind.FourOfAKind)
+            {
+                if (rules.FourOfAKindEnabled)
+                    foreach (var rank in Deck.Ranks)
+                        if (fours.TryGetValue(rank, out var value) && value > 0)
+                            list.Add(Deck.Suits.Select(s => new Card(rank, s)).ToArray());
+            }
+            else
+            {
+                var len = kind switch { CombinationKind.Tierce => 3, CombinationKind.Fifty => 4, _ => 5 };
+                var exactEnds = strictEnds && (kind == CombinationKind.Tierce || (kind == CombinationKind.Fifty && rules.HundredEnabled));
+                foreach (var suit in Deck.Suits)
+                    for (var low = 0; low + len <= Deck.Ranks.Count; low++)
+                    {
+                        if (exactEnds && ((low > 0 && held.Contains(new Card((Rank)(low - 1), suit)))
+                                          || (low + len < Deck.Ranks.Count && held.Contains(new Card((Rank)(low + len), suit))))) continue;
+                        list.Add(Enumerable.Range(low, len).Select(r => new Card((Rank)r, suit)).ToArray());
+                    }
+            }
+            list.RemoveAll(c => c.Any(x => used.Contains(x) || !possible(x)));
+            perKind[kind] = list;
+        }
+
+        var order = kinds.OrderByDescending(x => (int)x).ToList();
+        var results = new Dictionary<string, Card[]>();
+        var taken = new HashSet<Card>();
+        void Go(int i)
+        {
+            if (results.Count >= 4000) return;
+            if (i == order.Count)
+            {
+                var all = taken.OrderBy(c => c.Code, StringComparer.Ordinal).ToArray();
+                results[string.Join(",", all.Select(c => c.Code))] = all;
+                return;
+            }
+            foreach (var cand in perKind[order[i]])
+            {
+                if (cand.Any(taken.Contains)) continue;
+                foreach (var c in cand) taken.Add(c);
+                Go(i + 1);
+                foreach (var c in cand) taken.Remove(c);
+            }
+        }
+        Go(0);
+        return [.. results.Values];
     }
 
     /// <summary>
@@ -483,11 +641,17 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     }
 
     /// <summary>One deal of the unseen cards that agrees with the card map: the opponent's certain cards plus unknown ones.</summary>
-    private List<Card> SampleOpponent(CardMap map)
+    private List<Card> SampleOpponent(CardMap map, IReadOnlyList<IReadOnlyList<Card>>? kindSets = null)
     {
         var hand = map.Cards(CardPlaces.Opponent).ToList();
-        var need = map.OpponentCount - hand.Count;
         var pool = map.Cards(CardPlaces.Unknown).ToList();
+        if (kindSets is { Count: > 0 })
+        {
+            // Its kind-only declarations stand for one of these card sets: start from one (cards already placed or played stay as they are).
+            foreach (var c in kindSets[(int)_rng.NextBelow((ulong)kindSets.Count)])
+                if (pool.Remove(c)) hand.Add(c);
+        }
+        var need = map.OpponentCount - hand.Count;
         for (var i = 0; i < need && i < pool.Count; i++)
         {
             var j = i + (int)_rng.NextBelow((ulong)(pool.Count - i));
@@ -638,7 +802,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var opp = 1 - me;
         var trump = Trump(v);
         var myHand = v.Hand.Select(Card.Parse).ToList();
-        var k = Infer(v, BeloteInference, RunInference);
+        var k = Infer(v, BeloteInference, RunInference, DeclarationInference, KindInference);
         var led = v.CurrentTrick.Count == 1 ? Card.Parse(v.CurrentTrick[0]) : (Card?)null;
         var contractor = v.Contractor!.Value;
         var upcard = UpcardOf(v);
@@ -668,7 +832,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             var mismatch = int.MaxValue;
             for (var attempt = 0; attempt < DeclarationRetries && mismatch > 0; attempt++)
             {
-                var h = SampleOpponent(k.Map);
+                var h = SampleOpponent(k.Map, k.KindSets);
                 var o = h.Concat(k.OppPlayed).ToList();
                 var m = oppHadChance ? DeclarationMismatch(v, opp, o) : 0;
                 if (m >= mismatch) continue;
@@ -800,7 +964,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
     /// <summary>The card map of a play-phase view for the review (null while bidding: nothing is known yet).</summary>
     private IReadOnlyList<ExplainCard>? MapForReview(PlayerView v) =>
-        v.Phase == nameof(MatchPhase.Playing) ? Infer(v, BeloteInference, RunInference).Map.ForReview() : null;
+        v.Phase == nameof(MatchPhase.Playing) ? Infer(v, BeloteInference, RunInference, DeclarationInference, KindInference).Map.ForReview() : null;
 
     /// <summary>What the bot knew for sure about the opponent's hand (public information only).</summary>
     private static List<ExplainFact> FactsOf(Knowledge k, Suit? trump)
@@ -811,7 +975,14 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         if (k.NoTrumps) facts.Add(new ExplainFact("no-trumps"));
         else if (k.TrumpCeiling != int.MaxValue) facts.Add(new ExplainFact("no-higher-trump"));
         foreach (var c in k.KnownOpp) facts.Add(new ExplainFact("holds", c.Code));
-        foreach (var c in k.NotHeld) facts.Add(new ExplainFact(k.NotHeldWhy.GetValueOrDefault(c) == "run-end" ? "not-holds-run" : "not-holds", c.Code));
+        foreach (var c in k.NotHeld)
+            facts.Add(new ExplainFact(k.NotHeldWhy.GetValueOrDefault(c) switch
+            {
+                "run-end" => "not-holds-run",
+                "no-run" => "not-holds-silent-run",
+                "no-fourth" => "not-holds-silent-four",
+                _ => "not-holds",
+            }, c.Code));
         return facts;
     }
 

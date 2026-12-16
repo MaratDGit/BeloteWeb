@@ -36,7 +36,7 @@ export function GameSettingsForm({
       <div className="setting">
         <span className="muted">Счёт</span>
         <div className="bot-choice">
-          {[51, 101].map((t) => (
+          {[51, 101, 201].map((t) => (
             <button key={t} type="button" className={`chip ${settings.targetScore === t ? 'on' : ''}`} onClick={() => onChange({ targetScore: t })}>
               до {t}
             </button>

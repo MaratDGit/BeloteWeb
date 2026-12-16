@@ -98,11 +98,11 @@ public static class Bots
         return myMax <= oppMin;
     }
 
-    public static IBot Create(string name, ulong seed) => name.ToLowerInvariant() switch
+    public static IBot Create(string name, ulong seed, ExpertOptions? expert = null) => name.ToLowerInvariant() switch
     {
         "random" => new RandomBot(seed),
         "greedy" => new GreedyBot(),
-        "expert" => new ExpertBot(seed),
+        "expert" => (expert ?? ExpertOptions.Default).ToBot(seed),
         _ => throw new ArgumentException($"Unknown bot '{name}'. Known: expert, greedy, random."),
     };
 

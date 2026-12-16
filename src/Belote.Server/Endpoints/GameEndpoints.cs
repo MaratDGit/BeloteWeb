@@ -28,6 +28,7 @@ public static class GameEndpoints
 
         api.MapGet("/health", () => Results.Ok(new { ok = true }));
         api.MapGet("/bots", () => Bots.Names);
+        api.MapGet("/bots/expert/defaults", () => ExpertOptions.Default);
         api.MapGet("/rules/default", () => RuleSet.Default);
 
         // Lobby: games waiting for a second player.
@@ -38,7 +39,7 @@ public static class GameEndpoints
                 g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.HundredEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds)));
 
         // Create a game and take the first seat. opponent: "bot" (default) or "open" (wait for someone to join).
-        api.MapPost("/games", (CreateGameRequest req, HttpContext http, GameManager games) =>
+        api.MapPost("/games", (CreateGameRequest req, HttpContext http, GameManager games, Auth.UserStore users) =>
         {
             // People play from the browser after signing in; external agents stay open (docs/agent-protocol.md).
             var user = AuthEndpoints.Current(http);
@@ -62,7 +63,7 @@ public static class GameEndpoints
             var session = games.Create(rules, req.Seed);
             var seat = session.Claim(user?.Username ?? Clean(req.Name) ?? "Игрок", Kind(req.Kind), userId: user?.Id)!;
             if (opponent == "bot")
-                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed()) /* not derived from the match seed */, botName: botName);
+                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed() /* not derived from the match seed */, user is null ? null : users.GetSettings(user.Id).Expert), botName: botName);
             return Results.Ok(new SeatTicket(session.Id, seat.Index, seat.Token!));
         });
 
@@ -258,7 +259,7 @@ public static class GameEndpoints
     /// <summary>Game settings chosen at creation (lobby form): limits for the values a player may pick. Russian: shown to the user.</summary>
     public static string? CheckSettings(RuleSet r)
     {
-        if (r.ScoreUnit == 10 && r.TargetScore is not (51 or 101)) return "Счёт: игра до 51 или до 101.";
+        if (r.ScoreUnit == 10 && r.TargetScore is not (51 or 101 or 201)) return "Счёт: игра до 51, 101 или 201.";
         if (r.MoveSeconds is < MinMoveSeconds or > MaxMoveSeconds)
             return $"Время на ход: от {MinMoveSeconds} до {MaxMoveSeconds} секунд.";
         if (r.ReserveSeconds is < 0 or > MaxReserveSeconds) return $"Запас времени: от 0 до {MaxReserveSeconds} секунд.";

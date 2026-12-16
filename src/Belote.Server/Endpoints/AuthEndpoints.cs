@@ -68,7 +68,7 @@ public static class AuthEndpoints
         var me = api.MapGroup("/me").AddEndpointFilter(RequireUser);
         me.MapGet("/settings", (HttpContext http, UserStore users) => users.GetSettings(Current(http)!.Id));
         me.MapPut("/settings", (UserGameSettings s, HttpContext http, UserStore users) =>
-            users.SetSettings(Current(http)!.Id, s) is { } e ? Results.BadRequest(new { error = e }) : Results.Ok(s));
+            users.SetSettings(Current(http)!.Id, s) is { } e ? Results.BadRequest(new { error = e }) : Results.Ok(users.GetSettings(Current(http)!.Id)));
         me.MapGet("/dashboard", (string? userId, HttpContext http, StatsStore stats) =>
         {
             var u = Current(http)!;

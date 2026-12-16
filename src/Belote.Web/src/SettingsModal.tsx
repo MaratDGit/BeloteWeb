@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type GameSettings, type Integrations, type Me } from './api'
+import { BotTab } from './BotSettings'
 import { GameSettingsForm, MOVE_MAX, MOVE_MIN, RESERVE_MAX, clamp } from './GameSettingsForm'
 
-type Tab = 'game' | 'tunnel' | 'telegram'
+type Tab = 'game' | 'bot' | 'tunnel' | 'telegram'
 
 /** Popup "Настройки": defaults of a new game (everybody); Cloudflare tunnel and Telegram (admin). */
 export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () => void; onSaved: (me: Me) => void }) {
@@ -10,6 +11,7 @@ export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () =>
   const isAdmin = me.role === 'admin'
   const tabs: { id: Tab; label: string }[] = [
     { id: 'game', label: 'Игра' },
+    { id: 'bot', label: 'Бот' },
     ...(isAdmin ? [{ id: 'tunnel' as const, label: 'Туннель' }, { id: 'telegram' as const, label: 'Telegram' }] : []),
   ]
 
@@ -38,6 +40,7 @@ export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () =>
           </div>
           <div className="modal-body" role="tabpanel">
             {tab === 'game' && <GameTab me={me} onSaved={onSaved} />}
+            {tab === 'bot' && <BotTab me={me} onSaved={onSaved} />}
             {tab === 'tunnel' && isAdmin && <TunnelTab />}
             {tab === 'telegram' && isAdmin && <TelegramTab />}
           </div>
@@ -64,6 +67,7 @@ function GameTab({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
         moveSeconds: clamp(settings.moveSeconds, MOVE_MIN, MOVE_MAX),
         reserveSeconds: clamp(settings.reserveSeconds, 0, RESERVE_MAX),
         bot,
+        expert: me.settings.expert,
       })
       onSaved({ ...me, settings: s })
       setMsg({ ok: true, text: 'Сохранено. Эти значения будут в каждой новой игре.' })

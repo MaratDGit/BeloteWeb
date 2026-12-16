@@ -150,8 +150,8 @@ public sealed class GameSession
     private void RefreshNotes()
     {
         var bot = Seats.FirstOrDefault(s => s.Bot is ExpertBot);
-        if (bot is null || State.Phase != MatchPhase.Playing) return;
-        if (ExpertBot.LiveCardMap(PlayerView.For(State, bot.Index)) is not { } cards) return;
+        if (bot?.Bot is not ExpertBot expert || State.Phase != MatchPhase.Playing) return;
+        if (ExpertBot.LiveCardMap(PlayerView.For(State, bot.Index), expert.BeloteInference, expert.RunInference, expert.DeclarationInference, expert.KindInference) is not { } cards) return;
         var hand = State.Hand.Number;
         var trick = State.Hand.Tricks.Length + 1;
         foreach (var c in cards)

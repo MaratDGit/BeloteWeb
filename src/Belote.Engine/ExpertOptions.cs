@@ -1,0 +1,77 @@
+namespace Belote.Engine;
+
+/// <summary>
+/// Every tunable of <see cref="ExpertBot"/> as plain data (stored per user, sent as JSON, written by the settings popup).
+/// Defaults are the arena-accepted ones. Margins: 0 = that rule is off. See the properties of <see cref="ExpertBot"/> for what each does.
+/// </summary>
+public sealed record ExpertOptions
+{
+    public static readonly ExpertOptions Default = new();
+
+    // Strength (time per move grows with the samples)
+    public int PlaySamples { get; init; } = 400;
+    public int BidSamples { get; init; } = 120;
+
+    // Bidding
+    public bool ModelPass { get; init; } = true;
+    public double BidMargin { get; init; } = 0.5;
+    public double OpponentTakeThreshold { get; init; } = 5.25;
+    public double OpponentChooseThreshold { get; init; } = 5.0;
+
+    // Match
+    public bool MatchAware { get; init; } = true;
+    public bool PointsWhenDecided { get; init; } = true;
+    public double TieMargin { get; init; }
+
+    // What it infers about the opponent's hand
+    public bool BeloteInference { get; init; } = true;
+    public bool RunInference { get; init; } = true;
+    public bool DeclarationInference { get; init; } = true;
+    public bool KindInference { get; init; } = true;
+    public bool PlayInference { get; init; }
+    public double DiscardTemperature { get; init; } = 4.0;
+
+    // Play
+    public double KeepLastTrumpMargin { get; init; } = 1.0;
+    public double SpareTrumpMargin { get; init; } = 0.3;
+    public double SafeTrumpMargin { get; init; } = 1.0;
+    public double DrawTrumpMargin { get; init; } = 0.5;
+    public double HideMargin { get; init; }
+    public bool SmartDeclare { get; init; }
+    public bool CheapDiscard { get; init; }
+
+    // Endgame information-set search
+    public int InfoSetTricks { get; init; }
+    public int InfoSetMaxWorlds { get; init; } = 400;
+
+    /// <summary>The same options with every value forced into a sane range (a client may send anything).</summary>
+    public ExpertOptions Clamped() => this with
+    {
+        PlaySamples = Math.Clamp(PlaySamples, 10, 1000),
+        BidSamples = Math.Clamp(BidSamples, 10, 400),
+        BidMargin = Num(BidMargin, -5, 5),
+        OpponentTakeThreshold = Num(OpponentTakeThreshold, 0, 12),
+        OpponentChooseThreshold = Num(OpponentChooseThreshold, 0, 12),
+        TieMargin = Num(TieMargin, 0, 5),
+        DiscardTemperature = Num(DiscardTemperature, 0.5, 20),
+        KeepLastTrumpMargin = Num(KeepLastTrumpMargin, 0, 10),
+        SpareTrumpMargin = Num(SpareTrumpMargin, 0, 10),
+        SafeTrumpMargin = Num(SafeTrumpMargin, 0, 10),
+        DrawTrumpMargin = Num(DrawTrumpMargin, 0, 10),
+        HideMargin = Num(HideMargin, 0, 5),
+        InfoSetTricks = Math.Clamp(InfoSetTricks, 0, 9),
+        InfoSetMaxWorlds = Math.Clamp(InfoSetMaxWorlds, 10, 2000),
+    };
+
+    private static double Num(double v, double min, double max) => double.IsFinite(v) ? Math.Clamp(v, min, max) : min;
+
+    public ExpertBot ToBot(ulong seed) => new(seed, PlaySamples, BidSamples)
+    {
+        BidMargin = BidMargin, ModelPass = ModelPass, MatchAware = MatchAware, PointsWhenDecided = PointsWhenDecided, TieMargin = TieMargin,
+        SmartDeclare = SmartDeclare, PlayInference = PlayInference, CheapDiscard = CheapDiscard, HideMargin = HideMargin,
+        KeepLastTrumpMargin = KeepLastTrumpMargin, SpareTrumpMargin = SpareTrumpMargin, SafeTrumpMargin = SafeTrumpMargin,
+        DrawTrumpMargin = DrawTrumpMargin, BeloteInference = BeloteInference, RunInference = RunInference, DeclarationInference = DeclarationInference, KindInference = KindInference,
+        DiscardTemperature = DiscardTemperature, InfoSetTricks = InfoSetTricks, InfoSetMaxWorlds = InfoSetMaxWorlds,
+        OpponentTakeThreshold = OpponentTakeThreshold, OpponentChooseThreshold = OpponentChooseThreshold,
+    };
+}

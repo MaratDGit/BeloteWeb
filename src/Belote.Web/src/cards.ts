@@ -192,6 +192,12 @@ export function noteReasonText(why: string): string {
       return 'вы сыграли вторую карту Блота и не сказали «Блот»'
     case 'run-end':
       return 'вы показали комбинацию без этой карты (с ней она была бы длиннее)'
+    case 'declared-kind':
+      return 'вы объявили комбинацию (только название), и по картам бота ей может быть только эта'
+    case 'no-run':
+      return 'вы не объявили комбинацию, а с этой картой у вас была бы последовательность'
+    case 'no-fourth':
+      return 'вы не объявили «каре», а с этой картой оно у вас было бы'
     case 'count-opp':
       return 'остальные карты посчитаны: больше им быть негде'
     case 'count-stock':
@@ -213,6 +219,10 @@ export function factText(f: ExplainFact): string {
       return `точно есть ${cardLabel(f.arg!)}`
     case 'not-holds':
       return `нет ${cardLabel(f.arg!)} (сыграл вторую карту Блота, не сказав «Блот»)`
+    case 'not-holds-silent-run':
+      return `нет ${cardLabel(f.arg!)} (не объявил последовательность, а с ней она была бы)`
+    case 'not-holds-silent-four':
+      return `нет ${cardLabel(f.arg!)} (не объявил «каре», а с ней оно было бы)`
     case 'not-holds-run':
       return `нет ${cardLabel(f.arg!)} (показал последовательность без неё)`
     default:

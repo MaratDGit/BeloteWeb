@@ -8,7 +8,7 @@ namespace Belote.Engine;
 /// </summary>
 public sealed record RuleSet
 {
-    /// <summary>The match ends when a player reaches this score after a hand, in result units (51 / 101 in tens).</summary>
+    /// <summary>The match ends when a player reaches this score after a hand, in result units (51 / 101 / 201 in tens).</summary>
     public int TargetScore { get; init; } = 51;
 
     /// <summary>
