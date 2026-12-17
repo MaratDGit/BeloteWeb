@@ -11,7 +11,8 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
 {
     private static readonly Dictionary<string, string[]> Known = new()
     {
-        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "keeptrump", "sparetrump", "safetrump", "drawtrump"],
+        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "humanopp"],
+        ["human"] = ["play", "bid"],
         ["greedy"] = [],
         ["random"] = [],
     };
@@ -39,13 +40,14 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
     {
         "expert" => new ExpertBot(seed, Int("play", 400), Int("bid", 120)) { BidMargin = Double("margin", 0.5), ModelPass = Int("pass", 1) != 0, MatchAware = Int("match", 1) != 0,
             PlayInference = Int("infer", 0) != 0, DiscardTemperature = Double("temp", 4.0),
-            OpponentTakeThreshold = Double("take", 5.25), OpponentChooseThreshold = Double("choose", 5.0),
+            OpponentTakeThreshold = Double("take", 5.25), OpponentChooseThreshold = Double("choose", 5.0), HumanOpponent = Int("humanopp", 0) != 0,
             InfoSetTricks = Int("infoset", 0), InfoSetMaxWorlds = Int("worlds", 400),
             PointsWhenDecided = Int("decided", 1) != 0, TieMargin = Double("tie", 0),
             SmartDeclare = Int("smartdecl", 0) != 0, CheapDiscard = Int("cheap", 0) != 0, HideMargin = Double("hide", 0),
             KeepLastTrumpMargin = Double("keeptrump", 1.0), SpareTrumpMargin = Double("sparetrump", 0.3),
             SafeTrumpMargin = Double("safetrump", 1.0), DrawTrumpMargin = Double("drawtrump", 0.5),
             BeloteInference = Int("belinf", 1) != 0, RunInference = Int("runinf", 1) != 0, DeclarationInference = Int("declinf", 1) != 0, KindInference = Int("kindinf", 1) != 0 },
+        "human" => new HumanBot(seed, Int("play", 400), Int("bid", 120)),
         _ => Bots.Create(Name, seed),
     };
 

@@ -19,6 +19,8 @@ public static class ExplanationKinds
     public const string Play = "play";
     /// <summary>A simple rule of thumb (greedy bot).</summary>
     public const string Heuristic = "heuristic";
+    /// <summary>Bidding by the strength rule fitted to people (<see cref="HumanBid"/>).</summary>
+    public const string HumanBid = "humanbid";
     /// <summary>A random move (random bot).</summary>
     public const string Random = "random";
 }

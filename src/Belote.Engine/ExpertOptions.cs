@@ -17,6 +17,7 @@ public sealed record ExpertOptions
     public double BidMargin { get; init; } = 0.5;
     public double OpponentTakeThreshold { get; init; } = 5.25;
     public double OpponentChooseThreshold { get; init; } = 5.0;
+    public bool HumanOpponent { get; init; }
 
     // Match
     public bool MatchAware { get; init; } = true;
@@ -73,6 +74,6 @@ public sealed record ExpertOptions
         KeepLastTrumpMargin = KeepLastTrumpMargin, SpareTrumpMargin = SpareTrumpMargin, SafeTrumpMargin = SafeTrumpMargin,
         DrawTrumpMargin = DrawTrumpMargin, BeloteInference = BeloteInference, RunInference = RunInference, DeclarationInference = DeclarationInference, KindInference = KindInference,
         DiscardTemperature = DiscardTemperature, InfoSetTricks = InfoSetTricks, InfoSetMaxWorlds = InfoSetMaxWorlds,
-        OpponentTakeThreshold = OpponentTakeThreshold, OpponentChooseThreshold = OpponentChooseThreshold,
+        OpponentTakeThreshold = OpponentTakeThreshold, OpponentChooseThreshold = OpponentChooseThreshold, HumanOpponent = HumanOpponent,
     };
 }

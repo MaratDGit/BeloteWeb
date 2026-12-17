@@ -104,3 +104,17 @@ The tab (`BotSettings.tsx`) lists what the bot always looks at (disabled checkbo
 boolean, a checkbox + threshold per margin (off = 0). **A new `ExpertBot` option must be added to `ExpertOptions` (+ `Clamped`,
 `ToBot`), to `api.ts` and to `BotSettings.tsx`**, besides the arena key in `BotSpec`.
 
+## Human style (`HumanBot`, bot name `human`, arena `human` / `expert:humanopp=1`)
+
+Fitted to real bids (2026-12-17; the fit tools were throwaway projects in the session scratchpad): 295 round-1 bids of the site
+owner against the expert (79 stored matches, SQL Server) + 50 of a Totogaming player (recorded replays). `HumanBid`: strength
+J 3, 9 3, A 2, 10 1, K 2, Q 2 summed over the trump suit with the offered card, **take from 6** — agrees with the owner in 96% of
+round-1 bids (5-fold cross-validation over all data 92.5%; the greedy rule J4/9:3/A2 gets 86%, the expert's own bidding 76%).
+The Totogaming player is more aggressive (threshold ≈ 4, 82% on his 50 bids): two different people, so the rule is the owner's.
+Round 2 has only 50 bids: best named suit by the same strength (the offered card in hand costs 1, people mostly name a suit
+without it; "бой" = 2 per ace + 1 per ten), the elder passes below 7 (exact option 62%, pass-or-choose 78%) — thin data.
+`HumanBot` bids by this rule (no sampling) and plays / declares like the expert. `ExpertOptions.HumanOpponent`
+(arena `humanopp=1`): the expert's model of how the opponent bids (likelihood of its pass / take / choice, and its answer to
+my pass) follows this rule with a sharp threshold instead of the soft greedy one; to be accepted only if the arena shows it
+**against `human`** (the opponent that really bids like that): `expert:humanopp=1` vs `human`, and `expert` vs `human`.
+

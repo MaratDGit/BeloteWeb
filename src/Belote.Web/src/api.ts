@@ -150,7 +150,7 @@ export interface ExplainFact {
 }
 
 export interface Explanation {
-  kind: 'forced' | 'declare' | 'show' | 'concede' | 'bid' | 'play' | 'heuristic' | 'random'
+  kind: 'forced' | 'declare' | 'show' | 'concede' | 'bid' | 'play' | 'heuristic' | 'humanbid' | 'random'
   samples: number
   options?: ExplainOption[]
   passValue?: number

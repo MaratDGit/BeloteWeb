@@ -201,6 +201,12 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public double OpponentChooseThreshold { get; init; } = 5.0;
 
     /// <summary>
+    /// Opponent model fitted to people (<see cref="HumanBid"/>): the opponent's take / pass / choice follows the human strength
+    /// rule with a sharp threshold instead of the soft greedy one (arena: <c>humanopp=1</c>; OpponentTake / ChooseThreshold are ignored).
+    /// </summary>
+    public bool HumanOpponent { get; init; }
+
+    /// <summary>
     /// Weight of a deal per combination the opponent "should have" declared (or declared differently). Not zero: a
     /// player may keep a combination quiet on purpose.
     /// </summary>
@@ -289,7 +295,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     private static double Sigmoid(double x) => 1 / (1 + Math.Exp(-x));
 
     /// <summary>How plausible the opponent's bidding words are for a hand (soft evidence; floor keeps it robust).</summary>
-    private static double BiddingLikelihood(PlayerView v, IReadOnlyList<Card> oppCards, Card? upcardOrNull, double scale)
+    private double BiddingLikelihood(PlayerView v, IReadOnlyList<Card> oppCards, Card? upcardOrNull, double scale)
     {
         if (upcardOrNull is not { } upcard) return 1.0;
         var opp = 1 - v.Seat;
@@ -302,6 +308,16 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             if (e.Seat != opp) continue;
             switch (e.Type)
             {
+                case GameEventTypes.Pass when HumanOpponent:
+                    if (passIndex < 2) w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.TakeThreshold - 0.5 - HumanBid.Strength([.. oppCards, upcard], upcard.Suit) * scale));
+                    else w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.ChooseThreshold - 0.5 - Deck.Suits.Where(s => s != upcard.Suit).Max(s => (double)HumanBid.Strength(oppCards, s)) * scale));
+                    break;
+                case GameEventTypes.Take when HumanOpponent:
+                    w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.Strength([.. oppCards, upcard], upcard.Suit) * scale - (HumanBid.TakeThreshold - 0.5)));
+                    break;
+                case GameEventTypes.Choose when HumanOpponent:
+                    w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.Strength(oppCards, GreedyBot.ParseTrump(e.Suit)) * scale - (HumanBid.ChooseThreshold - 0.5 - 1)));
+                    break;
                 case GameEventTypes.Pass:
                     var round1 = passIndex < 2; // round 1: elder, then dealer; the third pass is the elder in round 2
                     var str = round1
@@ -1167,7 +1183,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 if (round1 && iAmElder)
                 {
                     // The dealer takes the card (must take a jack), or passes and round 2 starts with me.
-                    var p = upcard.Rank == Rank.Jack ? 1.0 : Sigmoid(Strength([.. opp6, upcard], upcard.Suit) - OpponentTakeThreshold);
+                    var p = upcard.Rank == Rank.Jack ? 1.0
+                        : HumanOpponent ? Sigmoid(2.0 * (HumanBid.Strength([.. opp6, upcard], upcard.Suit) - (HumanBid.TakeThreshold - 0.5)))
+                        : Sigmoid(Strength([.. opp6, upcard], upcard.Suit) - OpponentTakeThreshold);
                     r.PassNow += w * p * Value(new Contract(opp, upcard.Suit, true));
                     for (var j = 0; j < later.Count; j++) r.Later[j] += w * (1 - p) * Value(later[j]);
                     r.LaterPass += w * (1 - p) * OpponentChoiceValue(wk, v, my6, opp6, upcard, stock); // I pass again, it must choose
@@ -1175,7 +1193,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 else if (round1)
                 {
                     // I am the dealer, the elder passed: in round 2 it names a trump or passes, then I must choose.
-                    var p = Sigmoid(BestChoice(opp6, upcard.Suit, rules).Strength - OpponentChooseThreshold);
+                    var p = HumanOpponent
+                        ? Sigmoid(2.0 * ((HumanBid.BestChoice(opp6, upcard, rules.AllowNoTrump)?.Strength ?? 0) - (HumanBid.ChooseThreshold - 0.5)))
+                        : Sigmoid(BestChoice(opp6, upcard.Suit, rules).Strength - OpponentChooseThreshold);
                     r.PassNow += w * p * OpponentChoiceValue(wk, v, my6, opp6, upcard, stock);
                     for (var j = 0; j < later.Count; j++) r.Later[j] += w * (1 - p) * Value(later[j]);
                 }

@@ -102,11 +102,12 @@ public static class Bots
     {
         "random" => new RandomBot(seed),
         "greedy" => new GreedyBot(),
+        "human" => new HumanBot(seed),
         "expert" => (expert ?? ExpertOptions.Default).ToBot(seed, workers),
-        _ => throw new ArgumentException($"Unknown bot '{name}'. Known: expert, greedy, random."),
+        _ => throw new ArgumentException($"Unknown bot '{name}'. Known: expert, greedy, random, human."),
     };
 
-    public static readonly IReadOnlyList<string> Names = ["expert", "greedy", "random"];
+    public static readonly IReadOnlyList<string> Names = ["expert", "greedy", "random", "human"];
 }
 
 /// <summary>Picks any legal action except giving up the hand (seeded, so test runs repeat).</summary>
