@@ -27,7 +27,7 @@
   declarer in trick 2; the junior only if the senior did not show (trick 2 or 3, `BeloteGame.ShowTrick`). When nobody
   may show any more, `Combinations.Winner` over the SHOWN declarations decides whose count (that seat scores all of them).
 - "Бой" (no trump): `HandState.NoTrump`, `Trump == null`; engine functions take `Suit? trump` where null = no trump.
-- Scoring: `BeloteGame.ScoreHand` — see AGENTS.md → "Rules as implemented".
+- Scoring: `BeloteGame.ScoreHand` — see docs/agents/rules-implemented.md.
 - `PlayerView.For(state, seat)` is the only way information leaves the engine: own hand, counts of hidden cards,
   public table, own declared cards, the opponent's declarations by kind only until resolved, legal actions.
 - `TurnClock`: move time + reserve, computed from timestamps passed in (pure, tested).

@@ -1,7 +1,7 @@
 namespace Belote.Engine;
 
 /// <summary>
-/// All tunable rules. Defaults follow docs/rules-ru.md and the user's answers (AGENTS.md → "Rules as implemented");
+/// All tunable rules. Defaults follow docs/rules-ru.md and the user's answers (docs/agents/rules-implemented.md);
 /// what is still unclear is marked "OPEN QUESTION". The rules are part of the match state, so a saved / replayed
 /// match always uses the rules it was started with.
 /// Card / combination values are in full points (162 per hand); results are converted by <see cref="ScoreUnit"/>.
@@ -124,7 +124,7 @@ public sealed record RuleSet
 
     // ---- Clocks (used by the server, kept here so a match carries its own settings) ----
 
-    /// <summary>Seconds per move before the reserve starts (the text allows 20–60).</summary>
+    /// <summary>Seconds per move before the reserve starts (10–60 allowed).</summary>
     public int MoveSeconds { get; init; } = 30;
 
     /// <summary>Reserve seconds per player for the whole match.</summary>

@@ -1,4 +1,4 @@
-# Bot arena on GitHub's servers (see AGENTS.md, "Bot strength").
+# Bot arena on GitHub's servers (see docs/agents/bot.md).
 # Run it from the Actions tab: "Arena" → "Run workflow", fill in the bots and options.
 # The seeds are split over `shards` parallel jobs (each on its own runner), then one job merges them into the report.
 # Every shard keeps its progress in the Actions cache (--save): if a run stops (time limit, cancel), run it again with

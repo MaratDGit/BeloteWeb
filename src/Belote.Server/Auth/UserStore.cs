@@ -232,7 +232,7 @@ public sealed class UserStore
     {
         s = s with { Expert = (s.Expert ?? Belote.Engine.ExpertOptions.Default).Clamped() };
         if (s.TargetScore is not (51 or 101 or 201)) return "Счёт: игра до 51, 101 или 201.";
-        if (s.MoveSeconds is < 20 or > 60) return "Время на ход: от 20 до 60 секунд.";
+        if (s.MoveSeconds is < 10 or > 60) return "Время на ход: от 10 до 60 секунд.";
         if (s.ReserveSeconds is < 0 or > 900) return "Запас времени: от 0 до 900 секунд.";
         if (!Belote.Engine.Bots.Names.Contains(s.Bot)) return "Неизвестный бот.";
         if (id == AdminId)

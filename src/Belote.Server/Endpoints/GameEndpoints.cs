@@ -269,7 +269,7 @@ public static class GameEndpoints
         return null;
     }
 
-    public const int MinMoveSeconds = 20, MaxMoveSeconds = 60, MaxReserveSeconds = 900;
+    public const int MinMoveSeconds = 10, MaxMoveSeconds = 60, MaxReserveSeconds = 900;
 
     private static string? Clean(string? name) =>
         string.IsNullOrWhiteSpace(name) ? null : name.Trim()[..Math.Min(name.Trim().Length, 40)];

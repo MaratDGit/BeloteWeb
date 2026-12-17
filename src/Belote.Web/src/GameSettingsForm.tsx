@@ -12,7 +12,7 @@ const comboMode = (s: GameSettings): ComboMode =>
   !s.combinationsEnabled ? 'none' : s.fourOfAKindEnabled ? 'all' : s.hundredEnabled ? 'noFours' : 'noHundred'
 
 /** Limits as on the server (GameEndpoints.CheckSettings). */
-export const MOVE_MIN = 20
+export const MOVE_MIN = 10
 export const MOVE_MAX = 60
 export const RESERVE_MAX = 900
 export const clamp = (x: number, lo: number, hi: number) => (Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x))) : lo)
