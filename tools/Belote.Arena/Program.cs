@@ -16,6 +16,7 @@ const string usage = """
       --target T   match target score (default from RuleSet)
       --combos C   all (default) | no4 (without four of a kind) | no100 (without four of a kind and "100") | none (no
                    combinations; Belote still counts)
+      --notrump B  1 (default) = "бой" (no trump) may be named in round 2, 0 = not offered
       --csv PATH   write one line per hand
       --save PATH  progress file: every finished pair is saved at once; run the same command again after a crash or
                    power cut and it goes on where it stopped (a larger --pairs extends a finished run)
@@ -23,11 +24,29 @@ const string usage = """
     Merge the progress files of several runs (the same bots and mode, different seed ranges) into one report:
 
     dotnet run -c Release --project tools/Belote.Arena -- --merge a.arena.jsonl b.arena.jsonl [--csv PATH]
+
+    A tournament: progress files of many matchups (grouped by bots and mode) -> one table per matchup and a rating per bot
+    fitted to all of them (markdown):
+
+    dotnet run -c Release --project tools/Belote.Arena -- --league shards/*/progress.arena.jsonl
     """;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8; // "±", "−", "бой" in the report
 
 if (args.Length >= 2 && args[0] == "--merge") return Merge(args);
+if (args.Length >= 2 && args[0] == "--league")
+{
+    try
+    {
+        Console.WriteLine(League.Build(args.Skip(1)));
+        return 0;
+    }
+    catch (Exception e) when (e is ArgumentException or IOException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 1;
+    }
+}
 
 if (args.Length < 2 || args.Contains("--help") || args.Contains("-h"))
 {
@@ -66,6 +85,7 @@ try
                     _ => throw new ArgumentException("--combos is all, no4, no100 or none."),
                 };
                 break;
+            case "--notrump": rules = rules with { AllowNoTrump = value != "0" }; break;
             case "--csv": csv = value; break;
             case "--save": save = value; break;
             default: throw new ArgumentException($"Unknown option {args[i]}.");

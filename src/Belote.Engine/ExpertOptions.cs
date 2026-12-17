@@ -38,7 +38,9 @@ public sealed record ExpertOptions
     public double SafeTrumpMargin { get; init; } = 1.0;
     public double DrawTrumpMargin { get; init; } = 0.5;
     public double HideMargin { get; init; }
+    public bool StrictMargins { get; init; }
     public bool SmartDeclare { get; init; }
+    /// <summary>Arena only (a deliberately weaker, human-like discard): <see cref="Clamped"/> turns it off for the server.</summary>
     public bool CheapDiscard { get; init; }
 
     // Endgame information-set search
@@ -62,6 +64,7 @@ public sealed record ExpertOptions
         HideMargin = Num(HideMargin, 0, 5),
         InfoSetTricks = Math.Clamp(InfoSetTricks, 0, 9),
         InfoSetMaxWorlds = Math.Clamp(InfoSetMaxWorlds, 10, 2000),
+        CheapDiscard = false,
     };
 
     private static double Num(double v, double min, double max) => double.IsFinite(v) ? Math.Clamp(v, min, max) : min;
@@ -70,7 +73,7 @@ public sealed record ExpertOptions
     {
         Workers = workers,
         BidMargin = BidMargin, ModelPass = ModelPass, MatchAware = MatchAware, PointsWhenDecided = PointsWhenDecided, TieMargin = TieMargin,
-        SmartDeclare = SmartDeclare, PlayInference = PlayInference, CheapDiscard = CheapDiscard, HideMargin = HideMargin,
+        SmartDeclare = SmartDeclare, PlayInference = PlayInference, CheapDiscard = CheapDiscard, HideMargin = HideMargin, StrictMargins = StrictMargins,
         KeepLastTrumpMargin = KeepLastTrumpMargin, SpareTrumpMargin = SpareTrumpMargin, SafeTrumpMargin = SafeTrumpMargin,
         DrawTrumpMargin = DrawTrumpMargin, BeloteInference = BeloteInference, RunInference = RunInference, DeclarationInference = DeclarationInference, KindInference = KindInference,
         DiscardTemperature = DiscardTemperature, InfoSetTricks = InfoSetTricks, InfoSetMaxWorlds = InfoSetMaxWorlds,

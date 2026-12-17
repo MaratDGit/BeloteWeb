@@ -92,7 +92,10 @@ run in the same file is refused). Long runs: always use `--save` and few `--thre
 under long full load); big runs belong on GitHub: **Actions → Arena → Run workflow** (`.github/workflows/arena.yml`; inputs:
 bots, mode, pairs, seed, shards: the seeds are split over `shards` parallel jobs, default 4, up to 20, and a final job
 merges them; `Belote.Arena --merge a.arena.jsonl b.arena.jsonl` gives the same report as one run; report on the run
-page, CSV + progress files as an artifact). Each shard's progress file is kept in the
+page, CSV + progress files as an artifact). Tournaments: **Actions → Arena league** (`.github/workflows/arena-league.yml`):
+many matchups `A | B ; C | D` in one run on the same seeds (also `--notrump 0|1`), report = one line per matchup and a
+rating per bot fitted to all matchups (`Belote.Arena --league shards/*/progress.arena.jsonl`). The tuning tournament
+and its rounds are logged in `docs/agents/tournament.md`. Each shard's progress file is kept in the
 Actions cache per (commit, bots, mode, target, combinations, seed, pairs per shard, shard): a run that stopped (6 h limit, cancel) goes on when started again with the same
 inputs. **Accept a bot change only when the arena shows it**: the 95% interval of "A − B, units per hand" above zero
 against the previous version.
@@ -124,6 +127,7 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
 | [`docs/agents/rules-implemented.md`](docs/agents/rules-implemented.md) | Rules as implemented (`RuleSet` defaults, scoring, clocks, game settings), announcing declarations, public events |
 | [`docs/agents/bot.md`](docs/agents/bot.md) | Built-in bots: ExpertBot (counting, inference, sampling, bidding, match awareness), arena results, bot settings |
 | [`docs/agents/server-features.md`](docs/agents/server-features.md) | Match review, live bot notes, stored matches (SQL Server), accounts / dashboards / settings popup, desktop agent and live mirror (menu «Прямой эфир») |
+| [`docs/agents/tournament.md`](docs/agents/tournament.md) | Tuning tournament of bot settings per game mode: method, rounds, results |
 | [`docs/agents/open-tasks.md`](docs/agents/open-tasks.md) | Open questions, open tasks, settled decisions |
 
 ## Conventions

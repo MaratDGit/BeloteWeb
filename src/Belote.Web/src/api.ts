@@ -295,6 +295,7 @@ export interface ExpertOptions {
   bidMargin: number
   opponentTakeThreshold: number
   opponentChooseThreshold: number
+  humanOpponent: boolean
   matchAware: boolean
   pointsWhenDecided: boolean
   tieMargin: number
@@ -309,6 +310,7 @@ export interface ExpertOptions {
   safeTrumpMargin: number
   drawTrumpMargin: number
   hideMargin: number
+  strictMargins: boolean
   smartDeclare: boolean
   cheapDiscard: boolean
   infoSetTricks: number

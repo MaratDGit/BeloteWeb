@@ -11,7 +11,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
 {
     private static readonly Dictionary<string, string[]> Known = new()
     {
-        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "humanopp"],
+        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "humanopp", "strict"],
         ["human"] = ["play", "bid"],
         ["greedy"] = [],
         ["random"] = [],
@@ -43,7 +43,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
             OpponentTakeThreshold = Double("take", 5.25), OpponentChooseThreshold = Double("choose", 5.0), HumanOpponent = Int("humanopp", 0) != 0,
             InfoSetTricks = Int("infoset", 0), InfoSetMaxWorlds = Int("worlds", 400),
             PointsWhenDecided = Int("decided", 1) != 0, TieMargin = Double("tie", 0),
-            SmartDeclare = Int("smartdecl", 0) != 0, CheapDiscard = Int("cheap", 0) != 0, HideMargin = Double("hide", 0),
+            SmartDeclare = Int("smartdecl", 0) != 0, CheapDiscard = Int("cheap", 0) != 0, HideMargin = Double("hide", 0), StrictMargins = Int("strict", 0) != 0,
             KeepLastTrumpMargin = Double("keeptrump", 1.0), SpareTrumpMargin = Double("sparetrump", 0.3),
             SafeTrumpMargin = Double("safetrump", 1.0), DrawTrumpMargin = Double("drawtrump", 0.5),
             BeloteInference = Int("belinf", 1) != 0, RunInference = Int("runinf", 1) != 0, DeclarationInference = Int("declinf", 1) != 0, KindInference = Int("kindinf", 1) != 0 },

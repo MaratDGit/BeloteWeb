@@ -78,6 +78,13 @@
    most the margin. In 8 bot matches: draw changed 15 moves, safe 1 (the search rarely leads them anyway). Arena
    (GitHub, hands, `play=100,bid=40`, 10000 pairs) vs `safetrump=0,drawtrump=0`: **+0.01 ± 0.09** — no effect between
    bots; kept on (asked for by the owner, no harm; the gain is expected against people). Review: `TrumpRule` "safe" / "draw".
+10. Margins measured from the best move (`StrictMargins`, arena `strict=1`, default off until the league shows it): the
+   play rules above run one after another (tie → hide → safe → draw → keep / spare), and in the old chain each one
+   compares its card with the move the previous rule chose, so the losses add up (with all of them on, up to the sum of
+   the margins). Strict: every rule compares with the arithmetic best. `CheapDiscard` is arena only (`Clamped()` turns it
+   off for the server, it is not in the settings tab). With `HumanOpponent` the two opponent thresholds are unused (hidden
+   in the tab), `PointsWhenDecided` needs `MatchAware`, `DiscardTemperature` needs `PlayInference`, `InfoSetMaxWorlds`
+   needs `InfoSetTricks`; the InfoSet endgame returns before the play rules (it has no strategy fusion to correct).
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
 always announces Belote. Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took
 the trump, the hand is lost for certain (`Bots.ContractCertainlyLost`: even all cards left in play could not beat the

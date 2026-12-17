@@ -113,6 +113,14 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public double HideMargin { get; init; }
 
     /// <summary>
+    /// The play rules (<see cref="HideMargin"/>, safe / draw trump, keep / spare trump) measure their margin from the
+    /// arithmetic best move, not from the move an earlier rule already put in its place. False = the old chain, where
+    /// every rule may lose its margin again on top of the previous one (with all of them on, up to the sum of the
+    /// margins). Arena key <c>strict=0|1</c>.
+    /// </summary>
+    public bool StrictMargins { get; init; }
+
+    /// <summary>
     /// Trump control: when all 6 trumps are mine or already played (my trumps + played trumps = 6, so the opponent has
     /// none), my trumps are sure tricks. Then my last trump is kept for the last trick (+10) unless playing it now is
     /// worth more than this many units over the best other card. The sampled search undervalues this: in each imagined
@@ -934,6 +942,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             if (total[i] > total[best] + 1e-9) best = i;
         var div = weightSum > 0 ? weightSum : 1;
         var arithmeticBest = best;
+        // What a rule may lose against: the arithmetic best (strict) or the move chosen so far (old chain).
+        double Top() => (StrictMargins ? total[arithmeticBest] : total[best]) / div;
         var tied = 0;
         if (TieMargin > 0)
         {
@@ -953,7 +963,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             var known = v.Declarations[me].SelectMany(c => FromInfo(c).Cards).ToHashSet();
             if (!known.Contains(candidates[best]))
             {
-                var floor = total[best] / div - HideMargin;
+                var floor = Top() - HideMargin;
                 var alt = -1;
                 for (var i = 0; i < candidates.Count; i++)
                     if (known.Contains(candidates[i]) && total[i] / div >= floor && (alt < 0 || total[i] > total[alt])) alt = i;
@@ -968,7 +978,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 if (ok(candidates[i]) && (alt < 0 || total[i] > total[alt])) alt = i;
             return alt;
         }
-        bool Within(int alt, double margin) => margin > 0 && alt >= 0 && total[alt] / div >= total[best] / div - margin;
+        bool Within(int alt, double margin) => margin > 0 && alt >= 0 && total[alt] / div >= Top() - margin;
         var leading = v.CurrentTrick.Count == 0;
         if (trump is { } tr && leading && myHand.Count > 1)
         {
@@ -995,7 +1005,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             var alt = -1;
             for (var i = 0; i < candidates.Count; i++)
                 if (candidates[i].Suit != trump && (alt < 0 || total[i] > total[alt])) alt = i;
-            if (margin > 0 && alt >= 0 && total[alt] / div >= total[best] / div - margin)
+            if (Within(alt, margin))
             {
                 best = alt;
                 trumpRule = myTrumps == 1 ? "last" : "spare";
