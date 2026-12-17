@@ -25,13 +25,18 @@ public static class GameEndpoints
     /// <summary>Threads one built-in bot decision may use (the sampled deals are split between them; same strength, less waiting).</summary>
     private static readonly int BotWorkers = Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
 
+    /// <summary>True when a human seat of the match carries this person's name.</summary>
+    private static bool PlayedBy(IReadOnlyList<FinishedSeat> seats, Auth.AuthUser who, Auth.UserStore users) =>
+        seats.Any(s => s.Kind == SeatKinds.Human && users.IdByName(s.Name) == who.Id);
+
     public static void MapGameEndpoints(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api");
 
         api.MapGet("/health", () => Results.Ok(new { ok = true }));
         api.MapGet("/bots", () => Bots.Names);
-        api.MapGet("/bots/expert/defaults", () => ExpertOptions.Default);
+        api.MapGet("/bots/expert/defaults", (HttpContext http) =>
+            AuthEndpoints.Current(http)?.Role == Auth.Roles.Admin ? Results.Ok(ExpertOptions.Default) : Results.Json(new { error = "Только для администратора." }, statusCode: 403));
         api.MapGet("/rules/default", () => RuleSet.Default);
 
         // Lobby: games waiting for a second player.
@@ -66,7 +71,7 @@ public static class GameEndpoints
             var session = games.Create(rules, req.Seed);
             var seat = session.Claim(user?.Username ?? Clean(req.Name) ?? "Игрок", Kind(req.Kind), userId: user?.Id)!;
             if (opponent == "bot")
-                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed() /* not derived from the match seed */, user is null ? null : users.GetSettings(user.Id).Expert, BotWorkers), botName: botName);
+                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed() /* not derived from the match seed */, user is null || user.Role != Auth.Roles.Admin ? null : users.GetSettings(user.Id).Expert, BotWorkers), botName: botName);
             return Results.Ok(new SeatTicket(session.Id, seat.Index, seat.Token!));
         });
 
@@ -114,8 +119,15 @@ public static class GameEndpoints
 
         // History: finished matches kept in the database (empty without one). They are over, so their hidden cards may be
         // shown; the list carries names and scores only.
-        api.MapGet("/history", async (int? limit, HttpContext http, IGameStore store, CancellationToken ct) =>
-            AuthEndpoints.Current(http) is null ? Results.Json(new { error = "Нужен вход." }, statusCode: 401) : Results.Ok(await store.ListAsync(limit ?? 50, ct)));
+        // Each person sees only the matches they played (a human seat under their name); the admin sees all.
+        api.MapGet("/history", async (int? limit, HttpContext http, IGameStore store, Auth.UserStore users, CancellationToken ct) =>
+        {
+            if (AuthEndpoints.Current(http) is not { } who) return Results.Json(new { error = "Нужен вход." }, statusCode: 401);
+            var want = Math.Clamp(limit ?? 50, 1, 5000);
+            if (who.Role == Auth.Roles.Admin) return Results.Ok(await store.ListAsync(want, ct));
+            var all = await store.ListAsync(5000, ct);
+            return Results.Ok(all.Where(g => PlayedBy(g.Seats, who, users)).Take(want).ToList());
+        });
         // Training examples: every decision of the stored matches by seats of one kind (default people): what the seat saw
         // (its own view, legal actions included) and the action it chose. For an opponent model (AGENTS.md, open task 3).
         api.MapGet("/history/decisions", async (string? kind, int? games, bool? forced, HttpContext http, IGameStore store, CancellationToken ct) =>
@@ -136,9 +148,9 @@ public static class GameEndpoints
             }
             return Results.Ok(rows);
         });
-        api.MapGet("/history/{key:long}", async (long key, HttpContext http, IGameStore store, CancellationToken ct) =>
-            AuthEndpoints.Current(http) is null ? Results.Json(new { error = "Нужен вход." }, statusCode: 401)
-            : await store.LoadAsync(key, ct) is { } g
+        api.MapGet("/history/{key:long}", async (long key, HttpContext http, IGameStore store, Auth.UserStore users, CancellationToken ct) =>
+            AuthEndpoints.Current(http) is not { } who ? Results.Json(new { error = "Нужен вход." }, statusCode: 401)
+            : await store.LoadAsync(key, ct) is { } g && (who.Role == Auth.Roles.Admin || PlayedBy(g.Seats, who, users))
                 ? Results.Ok(new { review = g.Review(), seats = g.Seats, code = g.Code, finishedAt = g.FinishedAt })
                 : Results.NotFound(new { error = "Партия не найдена." }));
 

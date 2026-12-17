@@ -11,7 +11,7 @@ export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () =>
   const isAdmin = me.role === 'admin'
   const tabs: { id: Tab; label: string }[] = [
     { id: 'game', label: 'Игра' },
-    { id: 'bot', label: 'Бот' },
+    ...(isAdmin ? [{ id: 'bot' as const, label: 'Бот' }] : []),
     { id: 'agent', label: 'Агент' },
     ...(isAdmin ? [{ id: 'tunnel' as const, label: 'Туннель' }, { id: 'telegram' as const, label: 'Telegram' }] : []),
   ]
@@ -41,7 +41,7 @@ export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () =>
           </div>
           <div className="modal-body" role="tabpanel">
             {tab === 'game' && <GameTab me={me} onSaved={onSaved} />}
-            {tab === 'bot' && <BotTab me={me} onSaved={onSaved} />}
+            {tab === 'bot' && isAdmin && <BotTab me={me} onSaved={onSaved} />}
             {tab === 'agent' && <AgentTab />}
             {tab === 'tunnel' && isAdmin && <TunnelTab />}
             {tab === 'telegram' && isAdmin && <TelegramTab />}

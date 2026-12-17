@@ -231,7 +231,8 @@ public sealed class UserStore
 
     public string? SetSettings(string id, UserGameSettings s)
     {
-        s = s with { Expert = (s.Expert ?? Belote.Engine.ExpertOptions.Default).Clamped() };
+        // The bot's inner settings are the admin's: everybody else plays against the default bot.
+        s = s with { Expert = id == AdminId ? (s.Expert ?? Belote.Engine.ExpertOptions.Default).Clamped() : Belote.Engine.ExpertOptions.Default };
         if (s.TargetScore is not (51 or 101 or 201)) return "Счёт: игра до 51, 101 или 201.";
         if (s.MoveSeconds is < 10 or > 60) return "Время на ход: от 10 до 60 секунд.";
         if (s.ReserveSeconds is < 0 or > 900) return "Запас времени: от 0 до 900 секунд.";
