@@ -2,7 +2,7 @@
 
 Goal (owner, 2026-12-17): many variants of bot settings and game settings; find the strongest bot settings for every
 game mode, by tournament: a variant that beats another clearly goes on to play the next ones. All runs on GitHub only
-(**Actions → Arena league**, `.github/workflows/arena-league.yml`), never long runs on the dev machine.
+(**Actions → Arena**, branch `claude-agent`, `.github/workflows/arena.yml`), never long runs on the dev machine.
 
 ## Method
 

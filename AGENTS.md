@@ -92,9 +92,11 @@ run in the same file is refused). Long runs: always use `--save` and few `--thre
 under long full load); big runs belong on GitHub: **Actions → Arena → Run workflow** (`.github/workflows/arena.yml`; inputs:
 bots, mode, pairs, seed, shards: the seeds are split over `shards` parallel jobs, default 4, up to 20, and a final job
 merges them; `Belote.Arena --merge a.arena.jsonl b.arena.jsonl` gives the same report as one run; report on the run
-page, CSV + progress files as an artifact). Tournaments: **Actions → Arena league** (`.github/workflows/arena-league.yml`):
-many matchups `A | B ; C | D` in one run on the same seeds (also `--notrump 0|1`), report = one line per matchup and a
-rating per bot fitted to all matchups (`Belote.Arena --league shards/*/progress.arena.jsonl`). The tuning tournament
+page, progress files as an artifact). On branch `claude-agent` the same workflow takes a tournament round: many
+matchups `A | B ; C | D` in one run on the same seeds (shards per matchup, also `notrump 0|1`), report = one line per
+matchup, a rating per bot fitted to all matchups (`Belote.Arena --league shards/*/progress.arena.jsonl`) and the full
+report of each matchup; start it with `gh workflow run arena.yml --ref claude-agent -f matchups=...` (a dispatch uses the
+workflow file of the chosen branch). The tuning tournament
 and its rounds are logged in `docs/agents/tournament.md`. Each shard's progress file is kept in the
 Actions cache per (commit, bots, mode, target, combinations, seed, pairs per shard, shard): a run that stopped (6 h limit, cancel) goes on when started again with the same
 inputs. **Accept a bot change only when the arena shows it**: the 95% interval of "A − B, units per hand" above zero

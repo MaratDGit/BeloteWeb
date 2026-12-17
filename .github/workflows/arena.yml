@@ -1,33 +1,27 @@
-# Bot arena on GitHub's servers (see docs/agents/bot.md).
-# Run it from the Actions tab: "Arena" → "Run workflow", fill in the bots and options.
-# The seeds are split over `shards` parallel jobs (each on its own runner), then one job merges them into the report.
-# Every shard keeps its progress in the Actions cache (--save): if a run stops (time limit, cancel), run it again with
-# exactly the same inputs on the same commit and each shard goes on where it stopped (the commit is part of the cache
-# key: a changed bot is never answered with the results of the old one). The report is shown on the run's page; the CSV and
-# the progress files are attached as an artifact.
+# Bot arena on GitHub's servers (see docs/agents/bot.md, docs/agents/tournament.md): one matchup or a tournament round
+# of many in one run. Matchups: "botA | botB ; botC | botD ; ..." (bots as for Belote.Arena, e.g. expert:play=100,bid=40). Every matchup plays the same seeds,
+# split over `shards` jobs each (matchups x shards <= 256; up to 20 jobs run at once). The report job prints one line
+# per matchup and a rating per bot fitted to all matchups together (Belote.Arena --league). Each shard keeps its
+# progress in the Actions cache: started again with the same inputs on the same commit, it goes on where it stopped.
 name: Arena
 
 on:
   workflow_dispatch:
     inputs:
-      bot_a:
-        description: 'Bot A (the new version), e.g. expert:play=100,bid=40'
+      matchups:
+        description: 'Matchups: "A | B ; C | D", e.g. expert:play=100,bid=40,strict=1 | expert:play=100,bid=40'
         required: true
-        default: 'expert:play=100,bid=40'
-      bot_b:
-        description: 'Bot B (the old version), e.g. expert:play=100,bid=40,match=0'
-        required: true
-        default: 'expert:play=100,bid=40,match=0'
+        default: 'expert:play=100,bid=40 | expert:play=100,bid=40,match=0'
       mode:
         description: 'hands (units per hand) or match (whole matches, win share)'
         required: true
         type: choice
-        options: [match, hands]
-        default: match
+        options: [hands, match]
+        default: hands
       pairs:
-        description: 'Number of seeds in total (each is played twice, seats swapped)'
+        description: 'Seeds per matchup (each played twice, seats swapped)'
         required: true
-        default: '400'
+        default: '2000'
       seed:
         description: 'First seed'
         required: true
@@ -37,18 +31,30 @@ on:
         required: true
         default: '51'
       combos:
-        description: 'Combinations: all, no4 (without four of a kind), no100 (without four of a kind and 100) or none'
+        description: 'Combinations: all, no4, no100 or none'
         required: true
         type: choice
         options: [all, no4, no100, none]
         default: all
-      shards:
-        description: 'Parallel jobs (the seeds are split evenly; up to 20 run at once). 1 = one job'
+      notrump:
+        description: '"бой" allowed in round 2: 1 = yes, 0 = no'
         required: true
-        default: '4'
+        type: choice
+        options: ['1', '0']
+        default: '1'
+      shards:
+        description: 'Jobs per matchup (the seeds are split evenly)'
+        required: true
+        default: '2'
+      label:
+        description: 'Name of this round in the report (free text)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
+
+run-name: "Arena ${{ inputs.label }} (${{ inputs.mode }}, ${{ inputs.target }}, ${{ inputs.combos }}, notrump=${{ inputs.notrump }}, ${{ inputs.pairs }} pairs)"
 
 jobs:
   plan:
@@ -59,20 +65,33 @@ jobs:
     steps:
       - id: plan
         env:
+          MATCHUPS: ${{ inputs.matchups }}
           PAIRS: ${{ inputs.pairs }}
           SHARDS: ${{ inputs.shards }}
+          SEED: ${{ inputs.seed }}
         run: |
           set -e
           [ "$SHARDS" -ge 1 ] && [ "$SHARDS" -le 20 ] || { echo "shards must be 1..20"; exit 1; }
           per=$(( (PAIRS + SHARDS - 1) / SHARDS ))
           echo "per=$per" >> "$GITHUB_OUTPUT"
-          echo "matrix=$(seq 0 $((SHARDS - 1)) | paste -sd, - | sed 's/^/{\"shard\":[/; s/$/]}/')" >> "$GITHUB_OUTPUT"
-          echo "$SHARDS shards x $per pairs (seeds from ${{ inputs.seed }})"
+          matrix=$(jq -cn --arg m "$MATCHUPS" --argjson shards "$SHARDS" --argjson per "$per" --argjson seed "$SEED" '
+            [ $m | split(";") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0)) | to_entries[]
+              | .key as $i | (.value | split("|") | map(gsub("^\\s+|\\s+$"; ""))) as $ab
+              | if ($ab | length) != 2 then error("bad matchup: \(.value)") else . end
+              | range(0; $shards) as $s
+              | { m: $i, a: $ab[0], b: $ab[1], shard: $s, seed: ($seed + $s * $per) } ]
+            | { include: . }')
+          jobs=$(echo "$matrix" | jq '.include | length')
+          [ "$jobs" -ge 1 ] && [ "$jobs" -le 256 ] || { echo "matchups x shards = $jobs, must be 1..256"; exit 1; }
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "$jobs jobs, $per pairs each"
+          echo "$matrix" | jq -r '.include[] | select(.shard == 0) | "\(.m): \(.a)  vs  \(.b)"'
 
   arena:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 340 # under GitHub's 6 h job limit, so the progress is still saved
+    name: "m${{ matrix.m }}.${{ matrix.shard }}: ${{ matrix.a }} vs ${{ matrix.b }}"
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
@@ -89,10 +108,8 @@ jobs:
       - name: Shard
         id: shard
         env:
-          RUN: ${{ inputs.bot_a }}|${{ inputs.bot_b }}|${{ inputs.mode }}|${{ github.sha }}|${{ inputs.target }}|${{ inputs.combos }}|${{ inputs.seed }}|${{ needs.plan.outputs.per }}|${{ matrix.shard }}
-        run: |
-          echo "key=arena-$(printf '%s' "$RUN" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-          echo "seed=$(( ${{ inputs.seed }} + ${{ matrix.shard }} * ${{ needs.plan.outputs.per }} ))" >> "$GITHUB_OUTPUT"
+          RUN: ${{ matrix.a }}|${{ matrix.b }}|${{ inputs.mode }}|${{ github.sha }}|${{ inputs.target }}|${{ inputs.combos }}|${{ inputs.notrump }}|${{ matrix.seed }}|${{ needs.plan.outputs.per }}
+        run: echo "key=league-$(printf '%s' "$RUN" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore progress
         uses: actions/cache/restore@v4
@@ -103,16 +120,17 @@ jobs:
 
       - name: Play
         env:
-          BOT_A: ${{ inputs.bot_a }}
-          BOT_B: ${{ inputs.bot_b }}
+          BOT_A: ${{ matrix.a }}
+          BOT_B: ${{ matrix.b }}
           MODE: ${{ inputs.mode }}
           PAIRS: ${{ needs.plan.outputs.per }}
-          SEED: ${{ steps.shard.outputs.seed }}
+          SEED: ${{ matrix.seed }}
           TARGET: ${{ inputs.target }}
           COMBOS: ${{ inputs.combos }}
+          NOTRUMP: ${{ inputs.notrump }}
         run: |
           dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll "$BOT_A" "$BOT_B" \
-            --mode "$MODE" --pairs "$PAIRS" --seed "$SEED" --target "$TARGET" --combos "$COMBOS" \
+            --mode "$MODE" --pairs "$PAIRS" --seed "$SEED" --target "$TARGET" --combos "$COMBOS" --notrump "$NOTRUMP" \
             --save progress.arena.jsonl | tee report.txt
 
       - name: Save progress
@@ -126,7 +144,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: arena-shard-${{ matrix.shard }}
+          name: league-m${{ matrix.m }}-s${{ matrix.shard }}
           path: progress.arena.jsonl
           if-no-files-found: ignore
 
@@ -146,26 +164,34 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: arena-shard-*
+          pattern: league-m*
           path: shards
 
-      - name: Merge
+      - name: League
+        env:
+          LABEL: ${{ inputs.label }}
         run: |
-          dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll --merge shards/*/progress.arena.jsonl \
-            --csv hands.csv | tee report.txt
+          arena=tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll
+          dotnet $arena --league shards/*/progress.arena.jsonl | tee league.md
           {
-            echo '## Arena'
+            echo "## Arena $LABEL"
             echo
-            echo '```'
-            cat report.txt
-            echo '```'
+            echo "mode ${{ inputs.mode }}, target ${{ inputs.target }}, combinations ${{ inputs.combos }}, notrump ${{ inputs.notrump }}, seeds from ${{ inputs.seed }}"
+            echo
+            cat league.md
+            echo
+            echo "### Full reports"
           } >> "$GITHUB_STEP_SUMMARY"
+          for m in $(ls shards | sed -n 's/^league-m\([0-9]*\)-s.*/\1/p' | sort -un); do
+            dotnet $arena --merge shards/league-m$m-s*/progress.arena.jsonl > "report-m$m.txt" || true
+            { echo; echo '```'; cat "report-m$m.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: arena-${{ inputs.mode }}-${{ github.run_id }}
+          name: league-report-${{ github.run_id }}
           path: |
-            report.txt
-            hands.csv
+            league.md
+            report-m*.txt
             shards/*/progress.arena.jsonl
           if-no-files-found: ignore
