@@ -81,7 +81,55 @@ public static class League
                 ? $"| `{bot}` | {r.ToString("+0.000;-0.000", Inv)} | {elo![bot].ToString("+0;-0", Inv)} | {n} |"
                 : $"| `{bot}` | {r.ToString("+0.000;-0.000", Inv)} | {n} |");
         }
+
+        // Paired: matchups against the same B on the same seeds share the luck of the cards; the difference per seed
+        // between a line and the reference line (the shortest A of that B, normally the base settings) is far sharper.
+        var paired = new StringBuilder();
+        foreach (var group in list.GroupBy(m => (m.B, m.Mode)).Where(g => g.Count() > 1))
+        {
+            var reference = group.OrderBy(m => m.A.Length).First();
+            var refUnits = PerSeed(reference, Units);
+            var refWins = PerSeed(reference, Wins);
+            foreach (var m in group.Where(m => m != reference))
+            {
+                var u = PerSeed(m, Units);
+                var seeds = u.Keys.Where(refUnits.ContainsKey).ToList();
+                if (seeds.Count < 2) continue;
+                var (du, sdu) = MeanSe(seeds.Select(s => u[s] - refUnits[s]).ToList());
+                paired.Append($"| `{m.A}` | `{reference.A}` | `{m.B}` | {seeds.Count} | {du.ToString("+0.000;-0.000", Inv)} ± {(1.96 * sdu).ToString("0.000", Inv)} | {(sdu > 0 ? (du / sdu).ToString("+0.0;-0.0", Inv) : "n/a")} |");
+                if (match)
+                {
+                    var w = PerSeed(m, Wins);
+                    var (dw, sdw) = MeanSe(seeds.Select(s => w[s] - refWins[s]).ToList());
+                    paired.Append($" {(100 * dw).ToString("+0.0;-0.0", Inv)}% ± {(196 * sdw).ToString("0.0", Inv)}% |");
+                }
+                paired.AppendLine();
+            }
+        }
+        if (paired.Length > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("### Paired against the reference line (same B, same seeds)");
+            sb.AppendLine();
+            sb.AppendLine(match ? "| A | reference A | B | seeds | A − reference, units/hand (95%) | z | match wins (95%) |"
+                                : "| A | reference A | B | seeds | A − reference, units/hand (95%) | z |");
+            sb.AppendLine(match ? "|---|---|---|---:|---:|---:|---:|" : "|---|---|---|---:|---:|---:|");
+            sb.Append(paired);
+        }
         return sb.ToString();
+    }
+
+    private static double Units((GameRecord First, GameRecord Second) p) =>
+        (double)(p.First.Diff + p.Second.Diff) / Math.Max(1, p.First.Hands.Count + p.Second.Hands.Count);
+
+    private static double Wins((GameRecord First, GameRecord Second) p) =>
+        ((p.First.WinnerSide == 0 ? 1 : 0) + (p.Second.WinnerSide == 0 ? 1 : 0)) / 2.0;
+
+    private static Dictionary<ulong, double> PerSeed(Matchup m, Func<(GameRecord, GameRecord), double> of)
+    {
+        var d = new Dictionary<ulong, double>();
+        foreach (var p in m.Pairs) d[p.First.Seed] = of(p);
+        return d;
     }
 
     /// <summary>rating(A) − rating(B) ≈ result, weighted by 1 / se²; the most frequent bot is fixed at 0 (Gauss-Seidel).</summary>

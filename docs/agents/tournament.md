@@ -21,3 +21,22 @@ game mode, by tournament: a variant that beats another clearly goes on to play t
 ## Rounds
 
 (results are added here after each run: inputs, link to the run, table, decision)
+
+### Round 1 (2026-12-17, hands mode, target 51, all combinations, "бой" on, seeds from 100001, base `B = expert:play=100,bid=40`)
+
+**R1a: one option at a time against B** (4000 pairs each, [run 50077155797](https://github.com/MaratDGit/BeloteWeb/actions/runs/50077155797)).
+A − B units per hand, 95% ± 0.14 for every line: `infer=1` +0.09, `hide=0.3` +0.06, `infoset=3` +0.06, all trump rules
+off +0.05, all inference off +0.05, `margin=0` +0.05, `strict=1` +0.03, `smartdecl=1` +0.03, `take=6` +0.03,
+`take=4.5` +0.03, `tie=0.02` +0.02, `margin=1` −0.01, `humanopp=1` −0.01. **Nothing significant** (|z| ≤ 1.2); 11 of 13
+lines lean the same way because all matchups share the seeds and B (common luck), so the spread between lines is
+smaller than each interval.
+
+**R1b: bidding against `human:play=100,bid=40`** (4000 pairs each, [run 50077162107](https://github.com/MaratDGit/BeloteWeb/actions/runs/50077162107)).
+B beats human by **+0.77 ± 0.19** units per hand (takes 62% of contracts vs 38%). Paired over the same seeds against
+B's own line (much sharper): `humanopp=1,margin=0` +0.05 ± 0.09, `humanopp=1,margin=1` +0.03 ± 0.09, `humanopp=1`
++0.03 ± 0.08, `take=6` +0.00 ± 0.02, `margin=0` −0.01 ± 0.05, `take=4.5` −0.02 ± 0.04, `margin=1` −0.03 ± 0.05.
+**Nothing significant**; `humanopp` leans positive against the opponent it models.
+
+Conclusion so far: in one hand at 0:0 the bot is flat in every switch: the sampled search already finds about the
+same moves, the rules change few of them. Gains, if any, must come from match play (51 / 101), the number of samples
+(R1c) or new methods.
