@@ -37,6 +37,14 @@ B's own line (much sharper): `humanopp=1,margin=0` +0.05 ± 0.09, `humanopp=1,ma
 +0.03 ± 0.08, `take=6` +0.00 ± 0.02, `margin=0` −0.01 ± 0.05, `take=4.5` −0.02 ± 0.04, `margin=1` −0.03 ± 0.05.
 **Nothing significant**; `humanopp` leans positive against the opponent it models.
 
+**R1c: sample ladder** (2000 pairs each, [run 50077167618](https://github.com/MaratDGit/BeloteWeb/actions/runs/50077167618); `expert` = 400/120).
+800/240 vs 400/120 **+0.18 ± 0.15 (z +2.3)**; 1600/480 vs 800/240 +0.11 ± 0.14 (z +1.6); 2000/800 vs 1600/480 −0.12 ± 0.11
+(z −2.1); 2000/800 vs 400/120 +0.08 ± 0.15; 400/120 vs 200/80 +0.13 ± 0.17; 200/80 vs 100/40 +0.01; 100/40 vs 50/20 +0.07.
+Ratings (400/120 = 0): 1600/480 +0.24, 800/240 +0.15, 2000/800 +0.10, 200/80 −0.13, 100/40 −0.14, 50/20 −0.22.
+Time per move on a runner (one thread): 100/40 66 ms, 400/120 ~200 ms, 800/240 420 ms, 1600/480 810 ms, 2000/800 1.2–1.4 s.
+More samples help up to about 800–1600 (the first significant line of the whole round); 2000/800 is not better
+(perhaps noise, perhaps the larger bid sample). Round 4 separates play and bid samples in match mode.
+
 Conclusion so far: in one hand at 0:0 the bot is flat in every switch: the sampled search already finds about the
 same moves, the rules change few of them. Gains, if any, must come from match play (51 / 101), the number of samples
 (R1c) or new methods.
