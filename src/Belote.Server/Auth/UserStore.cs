@@ -13,7 +13,8 @@ public static class Roles
 
 /// <summary>Defaults of the game form of one user (the lobby starts from them). Mirrors the web client's GameSettings + bot.</summary>
 public sealed record UserGameSettings(int TargetScore = 51, bool CombinationsEnabled = true, bool FourOfAKindEnabled = true,
-    bool HundredEnabled = true, int MoveSeconds = 30, int ReserveSeconds = 240, string Bot = "expert", Belote.Engine.ExpertOptions? Expert = null);
+    bool HundredEnabled = true, int MoveSeconds = 30, int ReserveSeconds = 240, string Bot = "expert", Belote.Engine.ExpertOptions? Expert = null,
+    bool AllowNoTrump = true);
 
 public sealed class UserRecord
 {

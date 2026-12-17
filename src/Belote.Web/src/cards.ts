@@ -124,7 +124,8 @@ export function settingsText(s: GameSettings): string {
       : s.hundredEnabled === false
         ? 'комбинации без 100 и 4 карт'
         : 'комбинации без 4 карт'
-  return `до ${s.targetScore} · ${combos} · ${timerText(s)}`
+  const nt = s.allowNoTrump === false ? ' · без боя' : ''
+  return `до ${s.targetScore} · ${combos}${nt} · ${timerText(s)}`
 }
 
 /** Label of an action from its id only ("play:QH+belote", "choose:H+take", "pass"). */

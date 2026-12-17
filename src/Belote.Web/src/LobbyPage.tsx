@@ -39,6 +39,7 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
     combinationsEnabled: settings.combinationsEnabled,
     fourOfAKindEnabled: settings.fourOfAKindEnabled,
     hundredEnabled: settings.hundredEnabled,
+    allowNoTrump: settings.allowNoTrump !== false,
     moveSeconds: clamp(settings.moveSeconds, MOVE_MIN, MOVE_MAX),
     reserveSeconds: clamp(settings.reserveSeconds, 0, RESERVE_MAX),
   }
@@ -70,7 +71,7 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
                     </td>
                     <td className="muted hide-sm">{g.gameId}</td>
                     <td>до {g.targetScore}</td>
-                    <td>{comboLabel(g)}</td>
+                    <td>{comboLabel(g)}{g.allowNoTrump === false ? " · без боя" : ""}</td>
                     <td className="hide-sm">{timerText(g)}</td>
                     <td>
                       <button className="secondary" onClick={() => run(() => api.join(g.gameId, me.username))}>

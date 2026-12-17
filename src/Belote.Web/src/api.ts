@@ -256,6 +256,8 @@ export interface GameSettings {
   combinationsEnabled: boolean
   fourOfAKindEnabled: boolean
   hundredEnabled: boolean
+  /** «Бой» (no trump) may be named in the second bidding round. */
+  allowNoTrump: boolean
   moveSeconds: number
   reserveSeconds: number
 }
@@ -265,6 +267,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   combinationsEnabled: true,
   fourOfAKindEnabled: true,
   hundredEnabled: true,
+  allowNoTrump: true,
   moveSeconds: 30,
   reserveSeconds: 240,
 }

@@ -101,4 +101,19 @@ public class MatchSimulationTests
             }
         }
     }
+
+    [Theory]
+    [InlineData("greedy", "random")]
+    [InlineData("expert", "greedy")]
+    public void Without_no_trump_nobody_ever_plays_a_boy_hand(string bot0, string bot1)
+    {
+        var rules = RuleSet.Default with { AllowNoTrump = false };
+        for (ulong seed = 1; seed <= (bot0 == "expert" ? 1UL : 6UL); seed++)
+        {
+            var (m, log) = Play(seed, bot0, bot1, rules);
+            Assert.True(m.Scores.Max() >= rules.TargetScore);
+            Assert.DoesNotContain(log, id => id.Contains("choose:NT"));
+            Assert.All(m.History, h => Assert.NotNull(h.Trump));
+        }
+    }
 }

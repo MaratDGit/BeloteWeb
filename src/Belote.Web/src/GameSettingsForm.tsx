@@ -65,6 +65,21 @@ export function GameSettingsForm({
         </div>
       </div>
       <div className="setting">
+        <span className="muted">Бой (без козыря)</span>
+        <div className="bot-choice">
+          {[true, false].map((on) => (
+            <button
+              key={String(on)}
+              type="button"
+              className={`chip ${(settings.allowNoTrump !== false) === on ? 'on' : ''}`}
+              onClick={() => onChange({ allowNoTrump: on })}
+            >
+              {on ? 'С боем' : 'Без боя'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="setting">
         <span className="muted">Таймер</span>
         <div className="timer-fields">
           <label>

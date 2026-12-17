@@ -14,7 +14,7 @@ public sealed record JoinRequest(string? Name, string? Kind);
 public sealed record SeatTicket(string GameId, int Seat, string Token);
 public sealed record ActionRequest(string ActionId, int? ExpectedVersion);
 public sealed record OpenGameDto(string GameId, string? Host, DateTimeOffset CreatedAt, int TargetScore,
-    bool CombinationsEnabled, bool FourOfAKindEnabled, bool HundredEnabled, int MoveSeconds, int ReserveSeconds);
+    bool CombinationsEnabled, bool FourOfAKindEnabled, bool HundredEnabled, int MoveSeconds, int ReserveSeconds, bool AllowNoTrump);
 
 /// <summary>
 /// Game API — the same for browsers, built-in bots and external AI agents (docs/agent-protocol.md).
@@ -39,7 +39,7 @@ public static class GameEndpoints
             .Where(g => g.Status == SessionStatus.Waiting)
             .OrderByDescending(g => g.CreatedAt)
             .Select(g => new OpenGameDto(g.Id, g.Seats.FirstOrDefault(s => s.Taken)?.Name, g.CreatedAt, g.Rules.TargetScore,
-                g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.HundredEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds)));
+                g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.HundredEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds, g.Rules.AllowNoTrump)));
 
         // Create a game and take the first seat. opponent: "bot" (default) or "open" (wait for someone to join).
         api.MapPost("/games", (CreateGameRequest req, HttpContext http, GameManager games, Auth.UserStore users) =>

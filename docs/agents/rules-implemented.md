@@ -60,7 +60,7 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
 - **Game settings** (lobby form → partial `RuleSet` in `POST /api/games`, checked by `GameEndpoints.CheckSettings`,
   remembered in localStorage): `TargetScore` 51 / 101; combinations: all / without four of a kind
   (`FourOfAKindEnabled = false`) / without "100" and four of a kind (`HundredEnabled = false` too: a run counts at most
-  four cards, the top four are a "50"; no hundred is found, declared, compared or scored) / none (`CombinationsEnabled = false`, Belote still counts); move seconds 10–60 and
+  four cards, the top four are a "50"; no hundred is found, declared, compared or scored) / none (`CombinationsEnabled = false`, Belote still counts); "бой" allowed / not (`AllowNoTrump = false`: round 2 offers only the three suits; engine, bots and the lobby follow it); move seconds 10–60 and
   reserve 0–900 s (defaults 30 / 240). Combinations are switched off inside `Combinations.Find`, so legal actions,
   scoring, bots and their inference all follow. Bots read the target from the rules (`MatchOdds` per target); the
   measured hand-outcome distribution in `MatchOdds` is from games with all combinations (close enough for the others).
