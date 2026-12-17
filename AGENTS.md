@@ -54,6 +54,7 @@ tests/
                                  search / play inference, match odds, whole bot matches
 tools/
   Belote.Arena/                  console: duplicate games between two bots (seats swapped per seed), stats, CSV
+  Belote.Agent/                  Windows tray agent (Chrome launcher, self-update); the site hands it out, see docs/agents/server-features.md
 .github/workflows/arena.yml      the arena on GitHub's servers (manual run, resumable)
 scripts/random-agent.mjs         example external agent: plays a full match over HTTP
 docs/                            rules-ru.md, architecture.md, agent-protocol.md
@@ -122,7 +123,7 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
 |---|---|
 | [`docs/agents/rules-implemented.md`](docs/agents/rules-implemented.md) | Rules as implemented (`RuleSet` defaults, scoring, clocks, game settings), announcing declarations, public events |
 | [`docs/agents/bot.md`](docs/agents/bot.md) | Built-in bots: ExpertBot (counting, inference, sampling, bidding, match awareness), arena results, bot settings |
-| [`docs/agents/server-features.md`](docs/agents/server-features.md) | Match review, live bot notes, stored matches (SQL Server), accounts / dashboards / settings popup |
+| [`docs/agents/server-features.md`](docs/agents/server-features.md) | Match review, live bot notes, stored matches (SQL Server), accounts / dashboards / settings popup, desktop agent and live mirror (menu «Прямой эфир») |
 | [`docs/agents/open-tasks.md`](docs/agents/open-tasks.md) | Open questions, open tasks, settled decisions |
 
 ## Conventions
@@ -133,3 +134,4 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
 - TypeScript strict, `verbatimModuleSyntax` (use `import type`), no enums (`erasableSyntaxOnly`).
 - Don't add heavy dependencies without need.
 - Git: work on branch `claude-agent`; `main` holds the initial commit. Commit only when asked.
+- Desktop agent (`tools/Belote.Agent`): after every change raise `<Version>` and run `scripts/publish-agent.ps1` (owner's rule), so the site and running agents get the new build.

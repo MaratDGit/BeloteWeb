@@ -6,6 +6,12 @@
       "runtimeExecutable": "dotnet",
       "runtimeArgs": ["run", "--project", "src/Belote.Server"],
       "port": 1859
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "src/Belote.Web", "run", "dev"],
+      "port": 5173
     }
   ]
 }

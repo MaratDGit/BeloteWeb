@@ -25,6 +25,8 @@ builder.Services.AddSingleton<DataPaths>();
 builder.Services.AddSingleton<UserStore>();
 builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<StatsStore>();
+builder.Services.AddSingleton<AgentStore>();
+builder.Services.AddSingleton<LiveStore>();
 builder.Services.AddSingleton<IntegrationSettings>();
 builder.Services.AddSingleton<TunnelService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TunnelService>());
@@ -52,6 +54,7 @@ _ = stats.ImportLegacyAsync(app.Services.GetRequiredService<IGameStore>(), app.S
 
 app.MapAuthEndpoints();
 app.MapGameEndpoints();
+app.MapAgentEndpoints();
 
 // SPA: the built web client lives in wwwroot (npm run build in src/Belote.Web).
 app.MapFallbackToFile("index.html");

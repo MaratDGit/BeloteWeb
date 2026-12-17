@@ -1,0 +1,211 @@
+using System.Text.Json;
+
+namespace Belote.Agent;
+
+/// <summary>
+/// Reads the card table of the game in the agent's Chrome and posts it to the site (the real-time mirror). Every tick:
+/// find the frames of the games provider (from Chrome's tab list), run <see cref="SnapshotScript"/> in each, take the one that
+/// shows cards, and send its snapshot when it changed (and every few seconds otherwise, so the site knows it is alive).
+/// The snapshot is the cards (a fingerprint of the drawn corner symbols, position, face-down or not) and the visible texts;
+/// a face-down card is reported without any fingerprint. The drawing of a card is sent once, when the site asks for it.
+/// Nothing is clicked or changed in the page.
+/// </summary>
+public sealed class LiveReader(SiteClient site)
+{
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMilliseconds(900) };
+    private readonly Dictionary<string, CdpClient> _conns = [];
+    private readonly Dictionary<string, int> _contexts = []; // "target/frame" -> execution context of our isolated world
+    private string _lastSig = "";
+    private DateTime _lastPost = DateTime.MinValue;
+    private bool _live;
+    private int _errors;
+
+    public bool Live => _live;
+
+    /// <summary>The page script: the snapshot as a JSON string, or "null" when no card is on the page.</summary>
+    public const string SnapshotScript = """
+(() => {
+  const els = [...document.querySelectorAll('.card-wrapper')];
+  if (!els.length) return 'null';
+  const H = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(16); };
+  const shown = e => { const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.02; };
+  window.__sprites = window.__sprites || {};
+  const cards = [];
+  for (const el of els) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) continue;
+    const svg = el.querySelector('svg');
+    // the page draws no face for a hidden card (class "flipped", no svg), so the face-down test is the page's own
+    const faceDown = !svg || el.classList.contains('flipped');
+    let fp = null;
+    if (!faceDown && svg) {
+      const corner = [...svg.querySelectorAll('path')].filter(p => (p.getAttribute('fill') || '').startsWith('url(')).map(p => p.getAttribute('d')).join('|');
+      fp = H(corner);
+      if (!window.__sprites[fp]) window.__sprites[fp] = svg.outerHTML;
+    }
+    let p = el.parentElement; const cls = [];
+    for (let i = 0; i < 5 && p; i++, p = p.parentElement) cls.push(typeof p.className === 'string' ? p.className.split(' ').filter(Boolean).slice(0, 4).join('.') : '');
+    cards.push({ fp, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), back: faceDown, cls: cls.join('<') });
+  }
+  const texts = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walker.nextNode()) && texts.length < 80) {
+    const s = n.nodeValue.replace(/\s+/g, ' ').trim();
+    const e = n.parentElement;
+    if (!s || !e || !shown(e) || e.closest('svg,script,style')) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.x > innerWidth || r.y > innerHeight) continue;
+    texts.push({ s: s.slice(0, 60), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), cls: typeof e.className === 'string' ? e.className.split(' ').filter(Boolean).slice(0, 3).join('.') : '' });
+  }
+  const game = new URLSearchParams(location.search).get('gameId');
+  const guest = !!document.querySelector('.guest-mode');
+  const body = JSON.stringify({ vw: innerWidth, vh: innerHeight, cards, texts });
+  return JSON.stringify({ sig: H(body.replace(/"x":\d+,"y":\d+/g, m => m.replace(/\d+/g, v => Math.round(v / 8)))), game, guest, vw: innerWidth, vh: innerHeight, cards, texts });
+})()
+""";
+
+    private static string SpriteScript(IEnumerable<string> fps) =>
+        $"JSON.stringify(Object.fromEntries({JsonSerializer.Serialize(fps)}.map(f => [f, (window.__sprites || {{}})[f]]).filter(x => x[1])))";
+
+    public async Task TickAsync()
+    {
+        var targets = await FrameTargetsAsync();
+        if (targets is null) return;
+
+        // forget closed targets
+        foreach (var gone in _conns.Keys.Except(targets.Select(t => t.Id)).ToList())
+        {
+            _conns[gone].Dispose();
+            _conns.Remove(gone);
+        }
+
+        string? best = null;
+        CdpClient? bestConn = null;
+        int? bestCtx = null;
+        var bestCards = 0;
+        foreach (var t in targets)
+        {
+            try
+            {
+                if (!_conns.TryGetValue(t.Id, out var c) || !c.Open)
+                {
+                    c?.Dispose();
+                    using var cts = new CancellationTokenSource(2000);
+                    _conns[t.Id] = c = await CdpClient.ConnectAsync(t.Ws, cts.Token);
+                    foreach (var k in _contexts.Keys.Where(k => k.StartsWith(t.Id + "/")).ToList()) _contexts.Remove(k);
+                }
+                // The table is a frame of its own inside the hall page (same process, so no target of its own): every frame of the
+                // games provider in this target is read through an isolated world of that frame.
+                foreach (var frameId in await FrameIdsAsync(c))
+                {
+                    var key = t.Id + "/" + frameId;
+                    if (!_contexts.TryGetValue(key, out var ctx))
+                    {
+                        var w = await c.CallAsync("Page.createIsolatedWorld", new { frameId, worldName = "belote-agent", grantUniveralAccess = true }, TimeSpan.FromSeconds(2));
+                        if (w is not { } wr || !wr.TryGetProperty("executionContextId", out var cid)) continue;
+                        _contexts[key] = ctx = cid.GetInt32();
+                    }
+                    var json = await c.EvaluateStringAsync(SnapshotScript, TimeSpan.FromSeconds(2), ctx);
+                    if (json is null)
+                    {
+                        _contexts.Remove(key); // the frame navigated: a new world next time
+                        continue;
+                    }
+                    if (json == "null") continue;
+                    var n = Count(json);
+                    if (n > bestCards)
+                    {
+                        best = json;
+                        bestConn = c;
+                        bestCtx = ctx;
+                        bestCards = n;
+                    }
+                }
+            }
+            catch
+            {
+                if (_conns.Remove(t.Id, out var dead)) dead.Dispose();
+            }
+        }
+
+        if (best is null)
+        {
+            if (_live)
+            {
+                _live = false;
+                _lastSig = "";
+                try { await site.LiveEndAsync(); } catch { /* the site is away */ }
+                Log.Write("live: table closed");
+            }
+            return;
+        }
+
+        using var doc = JsonDocument.Parse(best);
+        var sig = doc.RootElement.GetProperty("sig").GetString() ?? "";
+        if (sig == _lastSig && DateTime.UtcNow - _lastPost < TimeSpan.FromSeconds(4)) return;
+        try
+        {
+            var need = await site.LiveAsync(best);
+            _lastSig = sig;
+            _lastPost = DateTime.UtcNow;
+            if (!_live) Log.Write($"live: table seen, {bestCards} cards");
+            _live = true;
+            _errors = 0;
+            if (need.Count > 0 && bestConn is not null)
+            {
+                var sprites = await bestConn.EvaluateStringAsync(SpriteScript(need), TimeSpan.FromSeconds(3), bestCtx);
+                if (sprites is { Length: > 2 }) await site.SpritesAsync(sprites);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_errors++ % 30 == 0) Log.Write("live: cannot send (" + ex.GetType().Name + ")");
+        }
+    }
+
+    private static int Count(string json)
+    {
+        using var d = JsonDocument.Parse(json);
+        return d.RootElement.GetProperty("cards").GetArrayLength();
+    }
+
+    /// <summary>Ids of the frames of the games provider in this target's frame tree (the target's own page and its child frames).</summary>
+    private static async Task<List<string>> FrameIdsAsync(CdpClient c)
+    {
+        var ids = new List<string>();
+        if (await c.CallAsync("Page.getFrameTree", new { }, TimeSpan.FromSeconds(2)) is not { } r || !r.TryGetProperty("frameTree", out var tree)) return ids;
+        void Walk(JsonElement n)
+        {
+            var f = n.GetProperty("frame");
+            if (Uri.TryCreate(f.GetProperty("url").GetString(), UriKind.Absolute, out var u) && u.Host.EndsWith("skillgames-p2p.bet")) ids.Add(f.GetProperty("id").GetString()!);
+            if (n.TryGetProperty("childFrames", out var kids)) foreach (var k in kids.EnumerateArray()) Walk(k);
+        }
+        Walk(tree);
+        return ids;
+    }
+
+    private sealed record Target(string Id, string Ws);
+
+    /// <summary>Frames and tabs of the games provider in the agent's Chrome (the table may be a nested frame).</summary>
+    private async Task<List<Target>?> FrameTargetsAsync()
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(await _http.GetStringAsync($"http://127.0.0.1:{ChromeLauncher.DebugPort}/json"));
+            var list = new List<Target>();
+            foreach (var t in doc.RootElement.EnumerateArray())
+            {
+                var type = t.TryGetProperty("type", out var ty) ? ty.GetString() : null;
+                if (type is not ("page" or "iframe")) continue;
+                if (!Uri.TryCreate(t.GetProperty("url").GetString(), UriKind.Absolute, out var u) || !u.Host.EndsWith("skillgames-p2p.bet")) continue;
+                if (t.TryGetProperty("webSocketDebuggerUrl", out var ws) && ws.GetString() is { Length: > 0 } w) list.Add(new Target(t.GetProperty("id").GetString()!, w));
+            }
+            return list;
+        }
+        catch
+        {
+            return null; // Chrome of the agent is not running
+        }
+    }
+}

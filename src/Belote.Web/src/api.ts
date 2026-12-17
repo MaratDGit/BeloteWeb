@@ -393,6 +393,14 @@ export const api = {
   setUserPassword: (id: string, password: string) => request<unknown>('POST', `/api/admin/users/${id}/password`, { password }),
   setUserDisabled: (id: string, disabled: boolean) => request<unknown>('POST', `/api/admin/users/${id}/disabled`, { disabled }),
 
+  liveList: () => request<LiveInfo[]>('GET', '/api/live'),
+  liveGet: (id: string, since?: number) => request<LiveFrame>('GET', `/api/live/${encodeURIComponent(id)}${since === undefined ? '' : `?since=${since}`}`),
+  liveRecordings: () => request<LiveRecording[]>('GET', '/api/live/recordings'),
+  liveRecording: (game: string) => request<LiveRecordingData>('GET', `/api/live/recordings/${encodeURIComponent(game)}`),
+  liveLabel: (fp: string, code: string | null) => request<unknown>('PUT', '/api/live/labels', { fp, code }),
+
+  agentInfo: () => request<AgentInfo>('GET', '/api/me/agent'),
+
   integrations: () => request<Integrations>('GET', '/api/admin/integrations'),
   saveTelegram: (p: { token?: string; chatId?: string; notify?: boolean; keyword?: string; tunnelMinutes?: number }) =>
     request<Integrations>('PUT', '/api/admin/telegram', p),
@@ -400,6 +408,68 @@ export const api = {
   testTelegram: () => request<unknown>('POST', '/api/admin/telegram/test'),
   startTunnel: (minutes: number) => request<Integrations>('POST', '/api/admin/tunnel/start', { minutes }),
   stopTunnel: () => request<Integrations>('POST', '/api/admin/tunnel/stop'),
+}
+
+/** The real-time mirror of a game on another site (menu «Прямой эфир»). */
+export interface LiveInfo {
+  id: string
+  user: string
+  rev: number
+  updated: string
+  live: boolean
+  cards: number
+}
+export interface LiveCard {
+  fp: string | null
+  x: number
+  y: number
+  w: number
+  h: number
+  back: boolean
+  cls: string
+}
+export interface LiveText {
+  s: string
+  x: number
+  y: number
+  w: number
+  h: number
+  cls: string
+}
+export interface LiveSnapshot {
+  vw: number
+  vh: number
+  cards: LiveCard[]
+  texts: LiveText[]
+}
+/** A saved game of the live mirror: every changed snapshot of the table, in order. */
+export interface LiveRecording {
+  game: string
+  user: string
+  first: string
+  last: string
+  frames: number
+}
+export interface LiveRecordingData {
+  labels: Record<string, string>
+  frames: { t: string; user: string; snapshot: LiveSnapshot }[]
+}
+export interface LiveFrame {
+  unchanged?: boolean
+  rev: number
+  live: boolean
+  updated: string
+  snapshot?: LiveSnapshot
+  labels?: Record<string, string>
+}
+
+/** The desktop agent: the published version and this user's computers that reported in. */
+export interface AgentInfo {
+  available: boolean
+  version?: string
+  sizeBytes?: number
+  keys: number
+  devices: { machine: string; version: string; lastSeen: string }[]
 }
 
 /** The finished match with both hands and the bots' reasons (players only, after the end). */

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type GameSettings, type Integrations, type Me } from './api'
+import { api, type AgentInfo, type GameSettings, type Integrations, type Me } from './api'
 import { BotTab } from './BotSettings'
 import { GameSettingsForm, MOVE_MAX, MOVE_MIN, RESERVE_MAX, clamp } from './GameSettingsForm'
 
-type Tab = 'game' | 'bot' | 'tunnel' | 'telegram'
+type Tab = 'game' | 'bot' | 'agent' | 'tunnel' | 'telegram'
 
 /** Popup "Настройки": defaults of a new game (everybody); Cloudflare tunnel and Telegram (admin). */
 export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () => void; onSaved: (me: Me) => void }) {
@@ -12,6 +12,7 @@ export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () =>
   const tabs: { id: Tab; label: string }[] = [
     { id: 'game', label: 'Игра' },
     { id: 'bot', label: 'Бот' },
+    { id: 'agent', label: 'Агент' },
     ...(isAdmin ? [{ id: 'tunnel' as const, label: 'Туннель' }, { id: 'telegram' as const, label: 'Telegram' }] : []),
   ]
 
@@ -41,6 +42,7 @@ export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () =>
           <div className="modal-body" role="tabpanel">
             {tab === 'game' && <GameTab me={me} onSaved={onSaved} />}
             {tab === 'bot' && <BotTab me={me} onSaved={onSaved} />}
+            {tab === 'agent' && <AgentTab />}
             {tab === 'tunnel' && isAdmin && <TunnelTab />}
             {tab === 'telegram' && isAdmin && <TelegramTab />}
           </div>
@@ -96,6 +98,60 @@ function useIntegrations() {
     reload()
   }, [reload])
   return { data, setData, error, setError, reload }
+}
+
+/** The desktop agent: version, download (a zip with this computer's key), what it does. */
+function AgentTab() {
+  const [info, setInfo] = useState<AgentInfo>()
+  const [error, setError] = useState<string>()
+  useEffect(() => {
+    api.agentInfo().then(setInfo).catch((e) => setError(String(e.message ?? e)))
+  }, [])
+
+  return (
+    <div className="stack">
+      <p className="muted small">
+        Программа для Windows, живёт в трее. Открывает отдельный Chrome, смотрит ваши партии на других сайтах (пока Totogaming) и
+        отправляет их сюда для обучения бота. Обновляется сама; в меню трея (правая кнопка): «Открыть Chrome», версия, «Обновить», «Выход».
+        Одна программа на компьютер: скачайте и распакуйте на каждом своём компьютере.
+      </p>
+      {error && <div className="form-error">{error}</div>}
+      {info &&
+        (info.available ? (
+          <>
+            <div className="setting">
+              <span className="muted">Версия на сайте</span>
+              <b>{info.version}</b> <span className="muted small">({((info.sizeBytes ?? 0) / 1048576).toFixed(0)} МБ)</span>
+            </div>
+            <div>
+              <a href="/api/me/agent/download" download="BeloteAgent.zip">
+                <button type="button" className="primary">
+                  Скачать программу
+                </button>
+              </a>
+            </div>
+            <p className="muted small">
+              В архиве программа и ключ именно этого скачивания. Не передавайте архив другим. Windows может спросить подтверждение при
+              первом запуске: программа пока без подписи. Новое скачивание даёт новый ключ (на пользователя хранится до 10 ключей).
+            </p>
+            <div className="setting">
+              <span className="muted">Ваши компьютеры на связи</span>
+              {info.devices.length === 0 ? (
+                <span className="muted small">пока никто не отвечал{info.keys ? ` (скачиваний: ${info.keys})` : ''}</span>
+              ) : (
+                info.devices.map((d) => (
+                  <div key={d.machine + d.lastSeen} className="small">
+                    {d.machine} · версия {d.version} · {new Date(d.lastSeen).toLocaleString('ru-RU')}
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="muted">Программа ещё не опубликована на сервере (администратору: scripts/publish-agent.ps1).</div>
+        ))}
+    </div>
+  )
 }
 
 function TunnelTab() {

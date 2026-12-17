@@ -162,12 +162,12 @@ public static class AuthEndpoints
         };
     }
 
-    private static ValueTask<object?> RequireUser(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next) =>
+    internal static ValueTask<object?> RequireUser(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next) =>
         Current(ctx.HttpContext) is null
             ? ValueTask.FromResult<object?>(Results.Json(new { error = "Нужен вход." }, statusCode: 401))
             : next(ctx);
 
-    private static ValueTask<object?> RequireAdmin(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next) =>
+    internal static ValueTask<object?> RequireAdmin(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next) =>
         Current(ctx.HttpContext) is not { } u
             ? ValueTask.FromResult<object?>(Results.Json(new { error = "Нужен вход." }, statusCode: 401))
             : u.Role != Roles.Admin

@@ -1,0 +1,128 @@
+using System.IO.Compression;
+using System.Text.Json;
+using Belote.Server.Games;
+using Belote.Server.Services;
+
+namespace Belote.Server.Endpoints;
+
+public sealed record AgentPing(string? Machine, string? Version);
+public sealed record AgentLiveRequest(System.Text.Json.JsonElement Snapshot);
+public sealed record AgentSpritesRequest(Dictionary<string, string>? Sprites);
+public sealed record LabelRequest(string? Fp, string? Code);
+
+/// <summary>
+/// The desktop agent (tray program, Windows): its download for a signed-in user (a zip with the exe and this computer's key),
+/// the calls the agent itself makes with that key (latest version, the exe for the self-update, ping, games it collected).
+/// </summary>
+public static class AgentEndpoints
+{
+    private const string Item = "agent-token";
+
+    public static void MapAgentEndpoints(this IEndpointRouteBuilder app)
+    {
+        // ---- for a signed-in person (the «Агент» tab of the settings)
+        var me = app.MapGroup("/api/me/agent").AddEndpointFilter(AuthEndpoints.RequireUser);
+
+        me.MapGet("", (HttpContext http, AgentStore agents) =>
+        {
+            var u = AuthEndpoints.Current(http)!;
+            var build = agents.Build();
+            var (keys, devices) = agents.Devices(u.Id);
+            return Results.Ok(new { available = build is not null, version = build?.Version, sizeBytes = build?.Size, keys, devices });
+        });
+
+        me.MapGet("/download", (HttpContext http, AgentStore agents, TimeProvider time) =>
+        {
+            var u = AuthEndpoints.Current(http)!;
+            if (agents.Build() is null) return Results.NotFound(new { error = "Программа ещё не опубликована на сервере." });
+            var server = $"{http.Request.Scheme}://{http.Request.Host}";
+            var config = JsonSerializer.Serialize(new { server, token = agents.NewToken(u, time.GetUtcNow()) }, new JsonSerializerOptions { WriteIndented = true });
+            var zip = new MemoryStream();
+            using (var a = new ZipArchive(zip, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                a.CreateEntryFromFile(agents.ExePath, "BeloteAgent.exe", CompressionLevel.NoCompression);
+                using var w = new StreamWriter(a.CreateEntry("agent.json").Open());
+                w.Write(config);
+            }
+            zip.Position = 0;
+            return Results.File(zip, "application/zip", "BeloteAgent.zip");
+        });
+
+        // ---- for the agent itself (Authorization: Bearer <key>)
+        var agent = app.MapGroup("/api/agent").AddEndpointFilter(RequireAgent);
+
+        agent.MapGet("/latest", (AgentStore agents) =>
+            agents.Build() is { } b ? Results.Ok(b) : Results.NotFound(new { error = "No build." }));
+
+        agent.MapGet("/exe", (AgentStore agents) =>
+            agents.Build() is null ? Results.NotFound() : Results.File(agents.ExePath, "application/octet-stream", "BeloteAgent.exe"));
+
+        agent.MapPost("/ping", (AgentPing p, HttpContext http, AgentStore agents, TimeProvider time) =>
+        {
+            agents.Ping((AgentToken)http.Items[Item]!, p.Machine ?? "?", p.Version ?? "?", time.GetUtcNow());
+            return Results.Ok(new { ok = true });
+        });
+
+        // The live mirror of the game the agent sees: snapshots (a changed one is logged), card drawings the site asks for.
+        agent.MapPost("/live", (AgentLiveRequest req, HttpContext http, LiveStore live, TimeProvider time) =>
+        {
+            var t = (AgentToken)http.Items[Item]!;
+            if (req.Snapshot.ValueKind != JsonValueKind.Object || !req.Snapshot.TryGetProperty("sig", out _))
+                return Results.BadRequest(new { error = "Bad snapshot." });
+            return Results.Ok(new { need = live.Update(t.UserId, t.UserName, req.Snapshot, time.GetUtcNow()) });
+        });
+        agent.MapPost("/live/sprites", (AgentSpritesRequest req, LiveStore live) =>
+        {
+            if (req.Sprites is { Count: > 0 and <= 40 }) live.AddSprites(req.Sprites);
+            return Results.Ok(new { ok = true });
+        });
+        agent.MapPost("/live/end", (HttpContext http, LiveStore live) =>
+        {
+            live.End(((AgentToken)http.Items[Item]!).UserId);
+            return Results.Ok(new { ok = true });
+        });
+
+        // ---- for a signed-in person: the real-time mirror («Прямой эфир»)
+        var view = app.MapGroup("/api/live").AddEndpointFilter(AuthEndpoints.RequireUser);
+        view.MapGet("", (HttpContext http, LiveStore live, TimeProvider time) => live.List(AuthEndpoints.Current(http)!, time.GetUtcNow()));
+        view.MapGet("/recordings", (HttpContext http, LiveStore live) => live.Recordings(AuthEndpoints.Current(http)!));
+        view.MapGet("/recordings/{game}", (string game, HttpContext http, LiveStore live) =>
+            live.RecordingJson(AuthEndpoints.Current(http)!, game) is { } json
+                ? Results.Text(json, "application/json")
+                : Results.NotFound(new { error = "Записи нет." }));
+        view.MapGet("/{id}", (string id, long? since, HttpContext http, LiveStore live, TimeProvider time) =>
+        {
+            var g = live.Get(AuthEndpoints.Current(http)!, id, time.GetUtcNow());
+            if (g is null) return Results.NotFound(new { error = "Нет такого эфира." });
+            var (info, snap) = g.Value;
+            return since == info.Rev && info.Live
+                ? Results.Ok(new { unchanged = true, info.Rev, info.Live, info.Updated })
+                : Results.Ok(new { info.Rev, info.Live, info.Updated, snapshot = snap, labels = live.Labels() });
+        });
+        view.MapGet("/sprite/{fp}", (string fp, LiveStore live, HttpContext http) =>
+        {
+            if (live.Sprite(fp) is not { } svg) return Results.NotFound();
+            http.Response.Headers.CacheControl = "private, max-age=86400";
+            return Results.Text(svg, "image/svg+xml");
+        });
+        view.MapPut("/labels", (LabelRequest req, HttpContext http, LiveStore live) =>
+        {
+            if (AuthEndpoints.Current(http)!.Role != Auth.Roles.Admin) return Results.Json(new { error = "Только для администратора." }, statusCode: 403);
+            if (string.IsNullOrEmpty(req.Fp) || (req.Code is { Length: > 0 } && !System.Text.RegularExpressions.Regex.IsMatch(req.Code, "^(9|10|J|Q|K|A)[CDHS]$")))
+                return Results.BadRequest(new { error = "Код карты: 9H, 10S, JC, QD, KH, AS…" });
+            live.SetLabel(req.Fp, req.Code);
+            return Results.Ok(new { ok = true });
+        });
+    }
+
+    private static ValueTask<object?> RequireAgent(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
+    {
+        var http = ctx.HttpContext;
+        var auth = http.Request.Headers.Authorization.FirstOrDefault();
+        var token = auth is not null && auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth[7..].Trim() : null;
+        if (http.RequestServices.GetRequiredService<AgentStore>().Find(token) is not { } t)
+            return ValueTask.FromResult<object?>(Results.Json(new { error = "Unknown agent key." }, statusCode: 401));
+        http.Items[Item] = t;
+        return next(ctx);
+    }
+}

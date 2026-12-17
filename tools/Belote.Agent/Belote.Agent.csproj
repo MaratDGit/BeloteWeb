@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The desktop agent: a tray program (Windows). Its version is the one the site shows on the «Агент» tab:
+       raise <Version> for every release and publish with scripts/publish-agent.ps1. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>BeloteAgent</AssemblyName>
+    <RootNamespace>Belote.Agent</RootNamespace>
+    <Version>0.3.1</Version>
+    <Product>Belote Agent</Product>
+    <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+</Project>

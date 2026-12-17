@@ -57,3 +57,42 @@ one player against the expert = 192 free decisions (154 plays, 16 bidding, 13 de
   with exactly the keyword opens the tunnel and answers with the link; the first such message binds the chat when none is set,
   later ones from other chats are ignored. The match result goes to the bound chat when `GameManager.GameFinished` fires.
 
+
+**Desktop agent** (`tools/Belote.Agent`, WinForms tray program, `net10.0-windows`; its job is to recognise the whole process of a Belote
+game on card sites, for now only Totogaming). Menu of the tray icon (right click): «Открыть Chrome» (Chrome with the agent's OWN
+profile `%APPDATA%\BeloteAgent\chrome-profile` and the local debugging port 9222; NO page is opened, the person goes to the site himself), «Версия X», «Обновить»,
+«Выход», plus a status line «Сайт: …». Every 2 s the agent reads `http://127.0.0.1:9222/json` (tabs and frames of ITS Chrome) and `SiteDetect` (pure, tested, only hosts are looked at) recognises a known site: Totogaming = host `*.totogaming.am`; the Blot game = a frame of `*.skillgames-p2p.bet` with `gameKindId=15`. A change shows a balloon, the status line, the tooltip and a line in `%APPDATA%\BeloteAgent\agent.log`. New sites: add to `SiteDetect.Sites`. Single instance (mutex). **Not done yet: the game recognition itself** (next step: attach to that Chrome over the debugging
+Moves, bids and tricks are not turned into structure yet: the live mirror below records the raw table.
+- Distribution: settings popup → tab «Агент» (everybody) shows the published version and `GET /api/me/agent/download`, a zip with
+  `BeloteAgent.exe` + `agent.json` (`server` = the address the person used, `token` = a NEW key for this download; `AgentStore`
+  keeps only hashes, `data/agent-tokens.json`, at most 10 per user). One program per computer; the agent copies `agent.json` to
+  `%APPDATA%\BeloteAgent` and then lives from there.
+- Publishing: raise `<Version>` in `Belote.Agent.csproj`, run `scripts/publish-agent.ps1` (self-contained single exe ≈ 50 MB, no .NET
+  needed on the person's computer) → `src/Belote.Server/data/agent/BeloteAgent.exe` + `version.txt`. The exe is not code-signed
+  (Windows SmartScreen asks once).
+- Self-update: at start and every 6 h (and «Обновить») the agent calls `GET /api/agent/latest`; a higher version is downloaded
+  (`/api/agent/exe`, SHA-256 checked) to `BeloteAgent.exe.new`, a `cmd` script waits for the exit, moves it over the exe and starts it
+  again. Tested end to end (0.1.0 → 0.1.1 replaced itself and restarted).
+- Calls with `Authorization: Bearer <key>`: `GET /api/agent/latest`, `GET /api/agent/exe`, `POST /api/agent/ping {machine, version}`
+  (the tab shows the computers that pinged since the server started), and the live-mirror calls below (`/api/agent/live`, `/live/sprites`, `/live/end`).
+
+**Live mirror (menu «Прямой эфир», agent 0.3.0+).** The agent (`LiveReader`, every 0.5 s while a Blot game frame is open) finds the
+games-provider targets in ITS Chrome (`/json`, one WebSocket per target, `CdpClient` = `Runtime.evaluate`, `Page.getFrameTree`, `Page.createIsolatedWorld`;
+nothing is clicked). **The table is NOT a target of its own**: `blot.skillgames-p2p.bet/game/game/?gameId=…` is an iframe inside the hall
+frame (`sg-game-hallv1-client…/game-hall/game/15`), same process, so it is read through an isolated world of that frame (seen on a live table
+2026-12-17). The script runs in each such frame and the one with `.card-wrapper` elements wins. Real table DOM: `.card-wrapper` (class `flipped` and no
+`<svg>` = face-down: the page draws no face for hidden cards), zones by ancestors `beat-card` (taken trick), `board_first_card` / `board_cards`
+(table), `cardsContainer.cards-count-N` (+ `.player` = bottom hand), scores `.scoreBar_player-score` / `.scoreBar_opponent-score`, `.clock__txt`,
+`.timer_gameTime_text`, `.notification-text` (a call, e.g. Terz), `.guest-mode` (the person only watches: both hands face-down), the game id
+(`gameId` in the frame url = the id in the history list). Fingerprint check: J of clubs is `b5e3a97a`. Snapshot: `cards` (fingerprint `fp`
+= hash of the gradient-filled corner paths of the card's SVG, rect, `back` = face-down, 3 parent class names) and `texts` (visible text
+nodes with rect and class), `sig` = hash with positions quantised to 8 px. A face-down card gets NO `fp` (the page may hide a real
+face behind the back; it is never reported). Unchanged snapshots are re-sent every 4 s as a heartbeat. The site answers with the
+`fp`s whose drawing it lacks; the agent then sends the card's `<svg>` once (`/api/agent/live/sprites`). Server (`LiveStore`):
+latest snapshot per user, every changed one appended to the RECORDING of its game, `data/live/<gameId>.jsonl` (one line `{t, user, snapshot}` per frame, at most 30 000; `nogame-<date>-<user>` when the frame has no game id; raw material for recognising moves). `GET /api/live/recordings` (own; admin: all) and `GET /api/live/recordings/{game}` (`{labels, frames}`) feed the «Записи партий» block of the page (list + frame-by-frame player),
+drawings and names in `data/live-cards.json`. `GET /api/live` (own sessions; admin: all), `GET /api/live/{id}?since=rev`
+(polled every 0.6 s), `GET /api/live/sprite/{fp}`, `PUT /api/live/labels {fp, code}` (admin: names a fingerprint, e.g. `JC`,
+24 values in all, done once). The page draws the cards (as `<img>` of the sprite, isolated from the page's duplicate svg ids) and
+texts where the other page had them; unnamed cards have a dashed outline. **Not yet:** turning the snapshots into moves, bids,
+tricks (needs the table's real class names: the first real game's `data/live/*.jsonl` shows them). The scripts were tested on the card
+HTML the user supplied (`card.txt`) in headless Chrome; the table DOM of a live game was not seen before the first test.
