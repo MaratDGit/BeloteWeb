@@ -48,3 +48,44 @@ More samples help up to about 800–1600 (the first significant line of the whol
 Conclusion so far: in one hand at 0:0 the bot is flat in every switch: the sampled search already finds about the
 same moves, the rules change few of them. Gains, if any, must come from match play (51 / 101), the number of samples
 (R1c) or new methods.
+
+### Round 2 / 3 (2026-12-17, match mode, all combinations, "бой" on, `B = expert:play=100,bid=40`, `H = human:play=100,bid=40`, `C = B,infer=1,humanopp=1,hide=0.3,infoset=3,strict=1`)
+
+R2: target 51, 2000 pairs, seeds from 200001, [run 50107564263](https://github.com/MaratDGit/BeloteWeb/actions/runs/50107564263).
+R3: target 101, 1500 pairs, seeds from 300001, [run 50107571116](https://github.com/MaratDGit/BeloteWeb/actions/runs/50107571116).
+Paired against B's own line (same opponent, same seeds), units per hand and match wins:
+
+| A | vs | R2 (51) units | R2 wins | R3 (101) units | R3 wins |
+|---|---|---:|---:|---:|---:|
+| `infer=1` | B | +0.067 ± 0.059 (z 2.2) | +0.5% ± 0.6% | +0.034 ± 0.063 | −0.1% ± 0.9% |
+| `hide=0.3` | B | +0.127 ± 0.093 (z 2.7) | +1.3% ± 0.9% | −0.025 ± 0.097 | −1.1% ± 1.3% |
+| `infoset=3` | B | +0.087 ± 0.115 | +0.4% ± 1.1% | +0.042 ± 0.111 | −0.2% ± 1.4% |
+| `humanopp=1` | B | −0.003 ± 0.092 | +0.0% ± 0.8% | −0.046 ± 0.092 | −1.2% ± 1.2% |
+| `strict=1` | B | **0 ± 0** (identical moves) | 0 | 0 ± 0 | 0 |
+| C | B | +0.094 ± 0.133 | +0.7% ± 1.2% | +0.021 ± 0.121 | −1.3% ± 1.5% |
+| `match=0` | B | +0.188 ± 0.080 (z 4.6) | **−1.3% ± 0.8%** | +0.035 ± 0.069 | **−2.0% ± 1.0%** |
+| C | H | −0.041 ± 0.122 | −0.3% ± 1.1% | +0.072 ± 0.106 | −0.6% ± 1.4% |
+| `humanopp=1` | H | −0.074 ± 0.087 | −0.5% ± 0.8% | +0.045 ± 0.080 | +0.2% ± 1.1% |
+
+B against H: 51 +0.69 ± 0.15 units, 56.2% ± 1.1% of matches (Elo +43); 101 +0.73 ± 0.12, 58.1% ± 1.3% (Elo +57).
+
+Decisions: `match=1` (MatchAware) **stays**: it gives up points per hand but wins more matches (significant at both
+targets): the right trade, the matches are what counts. `strict=1` never changed a move at default margins (the cascade
+needs `hide` + a trump rule together): harmless, no value. `infer=1` is the only option positive at both targets
+(small, z 2.2 / 1.0 in units, ±0 in wins). `hide` and `humanopp` flip sign between 51 and 101: noise. The combination C is
+not better than its parts. Options do not move match wins beyond ±1%: **play options are settled; samples are what is left.**
+
+### Round 4 (2026-12-17, sample grid in match mode, `expert` = 400/120)
+
+R4: target 51, 1000 pairs, 8 shards, seeds from 400001, [run 50129664440](https://github.com/MaratDGit/BeloteWeb/actions/runs/50129664440) (2 h 40 min).
+Paired against `expert | expert` on the same seeds:
+
+| A (play / bid samples) | units/hand | z | match wins | ms per move |
+|---|---:|---:|---:|---:|
+| 1600 / 480 | **+0.273 ± 0.150** | +3.6 | +1.4% ± 1.3% | 822 |
+| 800 / 480 | +0.161 ± 0.154 | +2.0 | +0.8% ± 1.3% | 743 |
+| 800 / 240 | +0.107 ± 0.145 | +1.4 | +0.5% ± 1.3% | 441 |
+| 1600 / 240 | +0.105 ± 0.144 | +1.4 | +0.5% ± 1.4% | 540 |
+
+Both sample counts matter and add up: more bid samples (480 vs 240) about +0.06 to +0.17, more play samples (1600 vs 800)
+about +0.0 to +0.11. 1600/480 is the strongest line of the whole tournament so far (4× slower than the default).
