@@ -84,7 +84,7 @@ frame (`sg-game-hallv1-client…/game-hall/game/15`), same process, so it is rea
 `<svg>` = face-down: the page draws no face for hidden cards), zones by ancestors `beat-card` (taken trick), `board_first_card` / `board_cards`
 (table), `cardsContainer.cards-count-N` (+ `.player` = bottom hand), scores `.scoreBar_player-score` / `.scoreBar_opponent-score`, `.clock__txt`,
 `.timer_gameTime_text`, `.notification-text` (a call, e.g. Terz), `.guest-mode` (the person only watches: both hands face-down), the game id
-(`gameId` in the frame url = the id in the history list). Fingerprint check: J of clubs is `b5e3a97a`. Snapshot: `cards` (fingerprint `fp`
+(`gameId` in the frame url = the id in the history list). Fingerprint check: J of clubs is `b5e3a97a`. **Score (agent 0.3.2+)**: the snapshot has `score {bottom, top}` = `{n, name}` read from `.scoreBar_player-score` / `.scoreBar_opponent-score` and the label next to each (Armenian «Ես» = I, «Դուք» = you, or P1 / P2 for a guest); the page turns every change of it into a hand (points = the differences). In a history REPLAY the bar shows the final match score and never changes, so per-hand points exist only for tables watched live; the other way is to sum card points of the tricks of a recording. Snapshot: `cards` (fingerprint `fp`
 = hash of the gradient-filled corner paths of the card's SVG, rect, `back` = face-down, 3 parent class names) and `texts` (visible text
 nodes with rect and class), `sig` = hash with positions quantised to 8 px. A face-down card gets NO `fp` (the page may hide a real
 face behind the back; it is never reported). Unchanged snapshots are re-sent every 4 s as a heartbeat. The site answers with the

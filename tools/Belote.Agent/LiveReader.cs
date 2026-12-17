@@ -58,10 +58,19 @@ public sealed class LiveReader(SiteClient site)
     if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.x > innerWidth || r.y > innerHeight) continue;
     texts.push({ s: s.slice(0, 60), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), cls: typeof e.className === 'string' ? e.className.split(' ').filter(Boolean).slice(0, 3).join('.') : '' });
   }
+  // the match score bar on the left: a number per side and the name above / below it (e.g. Armenian "Ես" = I, "Դուք" = you, or P1 / P2)
+  const bar = cls => {
+    const t = texts.find(x => x.cls.split('.').includes(cls) && /^\d+$/.test(x.s));
+    if (!t) return null;
+    const near = texts.filter(x => x !== t && !/^\d+$/.test(x.s) && !x.cls && Math.abs(x.y - t.y) <= 60 && Math.abs((x.x + x.w / 2) - (t.x + t.w / 2)) <= 40)
+      .sort((a, b) => Math.abs(a.y - t.y) - Math.abs(b.y - t.y))[0];
+    return { n: +t.s, name: near ? near.s : null };
+  };
+  const score = { bottom: bar('scoreBar_player-score'), top: bar('scoreBar_opponent-score') };
   const game = new URLSearchParams(location.search).get('gameId');
   const guest = !!document.querySelector('.guest-mode');
   const body = JSON.stringify({ vw: innerWidth, vh: innerHeight, cards, texts });
-  return JSON.stringify({ sig: H(body.replace(/"x":\d+,"y":\d+/g, m => m.replace(/\d+/g, v => Math.round(v / 8)))), game, guest, vw: innerWidth, vh: innerHeight, cards, texts });
+  return JSON.stringify({ sig: H(body.replace(/"x":\d+,"y":\d+/g, m => m.replace(/\d+/g, v => Math.round(v / 8)))), game, guest, score, vw: innerWidth, vh: innerHeight, cards, texts });
 })()
 """;
 

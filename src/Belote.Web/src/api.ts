@@ -436,7 +436,13 @@ export interface LiveText {
   h: number
   cls: string
 }
+export interface LiveScoreSide {
+  n: number
+  name: string | null
+}
 export interface LiveSnapshot {
+  /** The match score bar of the table: bottom = the seat at the bottom of the screen, top = the other one; name = the label next to it. */
+  score?: { bottom: LiveScoreSide | null; top: LiveScoreSide | null }
   vw: number
   vh: number
   cards: LiveCard[]

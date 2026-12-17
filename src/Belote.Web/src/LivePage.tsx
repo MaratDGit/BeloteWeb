@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type LiveFrame, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveSnapshot } from './api'
+import { api, type LiveFrame, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSnapshot } from './api'
 
 const RANKS = ['9', '10', 'J', 'Q', 'K', 'A']
 const SUITS: [string, string][] = [['C', '♣'], ['D', '♦'], ['H', '♥'], ['S', '♠']]
@@ -7,6 +7,76 @@ const prettyCode = (c: string) => c.slice(0, -1) + (SUITS.find(([k]) => k === c.
 const isRed = (c: string) => c.endsWith('D') || c.endsWith('H')
 
 type Tab = 'live' | 'games'
+
+type Score = { bottom: LiveScoreSide; top: LiveScoreSide }
+
+/** The match score from the score bar on the left of the table (agent 0.3.2+ sends it; older frames are read from the texts). */
+function readScore(snap: LiveSnapshot): Score | undefined {
+  if (snap.score?.bottom && snap.score.top) return { bottom: snap.score.bottom, top: snap.score.top }
+  const side = (cls: string): LiveScoreSide | null => {
+    const t = snap.texts.find((x) => x.cls.split('.').includes(cls) && /^\d+$/.test(x.s))
+    if (!t) return null
+    const near = snap.texts
+      .filter((x) => x !== t && !/^\d+$/.test(x.s) && !x.cls && Math.abs(x.y - t.y) <= 60 && Math.abs(x.x + x.w / 2 - (t.x + t.w / 2)) <= 40)
+      .sort((a, b) => Math.abs(a.y - t.y) - Math.abs(b.y - t.y))[0]
+    return { n: Number(t.s), name: near?.s ?? null }
+  }
+  const bottom = side('scoreBar_player-score')
+  const top = side('scoreBar_opponent-score')
+  return bottom && top ? { bottom, top } : undefined
+}
+
+/** Every change of the score bar = one finished hand: the points of the hand are the differences. */
+function scoreRows(frames: { t: string; snapshot: LiveSnapshot }[]) {
+  const rows: { at: string; bottom: number; top: number; db: number; dt: number; bn: string | null; tn: string | null }[] = []
+  let prev: Score | undefined
+  for (const f of frames) {
+    const s = readScore(f.snapshot)
+    if (!s) continue
+    if (!prev || s.bottom.n !== prev.bottom.n || s.top.n !== prev.top.n) {
+      rows.push({ at: f.t, bottom: s.bottom.n, top: s.top.n, db: prev ? s.bottom.n - prev.bottom.n : 0, dt: prev ? s.top.n - prev.top.n : 0, bn: s.bottom.name, tn: s.top.name })
+      prev = s
+    }
+  }
+  return rows
+}
+
+function ScoreTable({ frames }: { frames: { t: string; snapshot: LiveSnapshot }[] }) {
+  const rows = scoreRows(frames)
+  if (rows.length === 0) return null
+  const last = rows[rows.length - 1]
+  return (
+    <div className="stack">
+      <div className="muted small">
+        Счёт на табло слева: <b>{last.bn ?? 'низ'}</b> {last.bottom} : {last.top} <b>{last.tn ?? 'верх'}</b>
+      </div>
+      {rows.length > 1 ? (
+        <table className="games-table">
+          <thead>
+            <tr>
+              <th>Раздача</th>
+              <th>{last.bn ?? 'Низ'}</th>
+              <th>{last.tn ?? 'Верх'}</th>
+              <th>Очки раздачи</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                <td>{i === 0 ? 'начало' : i}</td>
+                <td>{r.bottom}</td>
+                <td>{r.top}</td>
+                <td>{i === 0 ? '—' : `${r.db >= 0 ? '+' : ''}${r.db} / ${r.dt >= 0 ? '+' : ''}${r.dt}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <div className="muted small">В этой записи счёт на табло не менялся (так показывает просмотр истории: итоговый счёт партии), по раздачам его не разделить.</div>
+      )}
+    </div>
+  )
+}
 
 /**
  * «Прямой эфир» has two tabs. «Прямой эфир» (the default): the table of the game on the air now, read by the desktop agent in its
@@ -197,6 +267,11 @@ function LiveView({ id, labels, setLabels, onPick, isAdmin }: { id: string; labe
           {error}
         </div>
       )}
+      {snap && readScore(snap) && (
+        <div className="muted small">
+          Счёт: <b>{readScore(snap)!.bottom.name ?? 'низ'}</b> {readScore(snap)!.bottom.n} : {readScore(snap)!.top.n} <b>{readScore(snap)!.top.name ?? 'верх'}</b>
+        </div>
+      )}
       {snap ? <Mirror snap={snap} labels={labels} onPick={onPick} dim={!frame?.live} /> : <div className="muted">Ждём кадр…</div>}
     </div>
   )
@@ -262,6 +337,7 @@ function Replay({ game, labels, onPick, isAdmin }: { game: string; labels: Recor
         партия {game} · кадр {i + 1} / {data.frames.length} · {new Date(frame.t).toLocaleTimeString('ru-RU')}
       </div>
       <Mirror snap={frame.snapshot} labels={all} onPick={onPick} dim={false} />
+      <ScoreTable frames={data.frames} />
     </div>
   )
 }

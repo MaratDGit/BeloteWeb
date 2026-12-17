@@ -574,19 +574,76 @@ button:disabled {
 }
 
 .trick-zone {
+  --cw: 96px;
+  --ch: 136px;
   position: relative;
   height: 290px;
+  container-type: size;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
 }
-.trick-slot {
-  width: 96px;
-  height: 136px;
-  border-radius: 10px;
-  border: 2px dashed rgba(255, 255, 255, 0.12);
+/* both cards of the trick: the led one lower left, the answer up and to the right, overlapping */
+.trick-pair {
+  position: relative;
+  width: calc(var(--cw) * 1.5);
+  height: calc(var(--ch) * 1.4);
+}
+.trick-pair .pcard {
+  position: absolute;
+  width: var(--cw);
+  height: var(--ch);
+}
+.trick-pair .pos-0 {
+  left: 0;
+  bottom: 0;
+  z-index: 1;
+}
+.trick-pair .pos-1 {
+  right: 0;
+  top: 0;
+  z-index: 2;
+}
+/* the card that wins the trick lies on top */
+.trick-pair .pcard.winner {
+  z-index: 3;
+}
+/* the last taken trick: small, in the corner of whoever took it */
+.last-trick {
+  position: absolute;
+  right: 4px;
+  display: flex;
+  flex-direction: column;
+}
+.last-trick.mine {
+  bottom: 4px;
+}
+.last-trick.theirs {
+  top: 4px;
+}
+.last-trick .pcard.mini {
+  width: 44px;
+  height: 62px;
+  font-size: 0.8em;
+  border-width: 1px;
+  border-radius: 5px;
+  margin-bottom: -40px; /* one card lies on the other; the top strip of each stays open: rank and suit side by side */
+  animation: pop-in 0.25s ease-out both;
+}
+.last-trick .pcard.mini .corner.tl {
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  top: 3px;
+  left: 4px;
+  line-height: 1;
+}
+.last-trick .pcard.mini .pip,
+.last-trick .pcard.mini .corner.br {
+  display: none;
+}
+.last-trick .pcard.mini:last-child {
+  margin-bottom: 0;
 }
 .trick-card.from-opp {
   animation: fly-from-top 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
@@ -605,22 +662,22 @@ button:disabled {
 .trick-card.from-me.collect-me {
   animation:
     fly-from-bottom 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.1) both,
-    collect-down 0.45s ease-in 0.95s forwards;
+    collect-corner-me 0.5s ease-in 0.95s forwards;
 }
 .trick-card.from-opp.collect-me {
   animation:
     fly-from-top 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.1) both,
-    collect-down 0.45s ease-in 0.95s forwards;
+    collect-corner-me 0.5s ease-in 0.95s forwards;
 }
 .trick-card.from-me.collect-opp {
   animation:
     fly-from-bottom 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.1) both,
-    collect-up 0.45s ease-in 0.95s forwards;
+    collect-corner-opp 0.5s ease-in 0.95s forwards;
 }
 .trick-card.from-opp.collect-opp {
   animation:
     fly-from-top 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.1) both,
-    collect-up 0.45s ease-in 0.95s forwards;
+    collect-corner-opp 0.5s ease-in 0.95s forwards;
 }
 .hand-result {
   position: absolute;
@@ -1049,18 +1106,18 @@ button:disabled {
     scale: 1;
   }
 }
-@keyframes collect-down {
+@keyframes collect-corner-me {
   to {
-    opacity: 0;
-    translate: 0 220px;
-    scale: 0.6;
+    opacity: 0.9;
+    translate: calc(50cqw - 60px) calc(50cqh - 70px);
+    scale: 0.38;
   }
 }
-@keyframes collect-up {
+@keyframes collect-corner-opp {
   to {
-    opacity: 0;
-    translate: 0 -220px;
-    scale: 0.6;
+    opacity: 0.9;
+    translate: calc(50cqw - 60px) calc(-50cqh + 70px);
+    scale: 0.38;
   }
 }
 @keyframes flip-in {
@@ -1300,13 +1357,11 @@ button:disabled {
     font-size: 0.7em;
   }
   .trick-zone {
+    --cw: 72px;
+    --ch: 102px;
     height: 216px;
-    gap: 4px;
   }
-  .trick-zone .pcard.lg,
-  .trick-slot {
-    width: 72px;
-    height: 102px;
+  .trick-zone .pcard.lg {
     font-size: 0.95em;
   }
   .hand-result {

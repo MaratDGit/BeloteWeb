@@ -323,18 +323,28 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
             </div>
 
             <div className="trick-zone">
-              {[opp, me].map((s) =>
-                trickBySeat[s] ? (
-                  <PlayingCard
-                    key={`${v.handNumber}-${s}-${trickBySeat[s]}`}
-                    code={trickBySeat[s]}
-                    size="lg"
-                    trump={trickBySeat[s]!.endsWith(trumpSuit ?? '#')}
-                    className={`trick-card ${s === me ? 'from-me' : 'from-opp'} ${held && held.trick.winner === s ? 'winner' : ''} ${held ? (held.trick.winner === me ? 'collect-me' : 'collect-opp') : ''}`}
-                  />
-                ) : (
-                  <div key={s} className={`trick-slot ${s === me ? 'from-me' : 'from-opp'}`} />
-                ),
+              {/* As on the big sites: the card led lies lower left, the answer lies on it, up and to the right (both stay readable). */}
+              <div className="trick-pair">
+                {[0, 1].map((p) => {
+                  const s = (trick.leader + p) % 2
+                  return trickBySeat[s] ? (
+                    <PlayingCard
+                      key={`${v.handNumber}-${s}-${trickBySeat[s]}`}
+                      code={trickBySeat[s]}
+                      size="lg"
+                      trump={trickBySeat[s]!.endsWith(trumpSuit ?? '#')}
+                      className={`trick-card pos-${p} ${s === me ? 'from-me' : 'from-opp'} ${held && held.trick.winner === s ? 'winner' : ''} ${held ? (held.trick.winner === me ? 'collect-me' : 'collect-opp') : ''}`}
+                    />
+                  ) : null
+                })}
+              </div>
+              {/* The last taken trick, small, in the corner of the player who took it. */}
+              {!held && v.lastTrick && v.lastTrick.winner >= 0 && v.lastTrick.cards.length > 0 && (
+                <div className={`last-trick ${v.lastTrick.winner === me ? 'mine' : 'theirs'}`} title="Последняя взятка">
+                  {v.lastTrick.cards.map((c) => (
+                    <PlayingCard key={c} code={c} size="sm" className="mini" trump={c.endsWith(trumpSuit ?? '#')} />
+                  ))}
+                </div>
               )}
               {held?.result && (
                 <div className="hand-result">

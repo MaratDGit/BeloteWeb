@@ -59,9 +59,13 @@ public sealed class CardMap
     /// <summary>The cards of one place, in deck order (deterministic).</summary>
     public IReadOnlyList<Card> Cards(string place)
     {
-        if (!_byPlace.TryGetValue(place, out var list))
-            _byPlace[place] = list = Deck.Standard24.Where(c => _place[c] == place).ToList();
-        return list;
+        // The sampler's worker threads share one map: the lazy cache needs the lock (a plain Dictionary is not safe to fill concurrently).
+        lock (_byPlace)
+        {
+            if (!_byPlace.TryGetValue(place, out var list))
+                _byPlace[place] = list = Deck.Standard24.Where(c => _place[c] == place).ToList();
+            return list;
+        }
     }
 
     private readonly Dictionary<string, List<Card>> _byPlace = new();

@@ -12,6 +12,20 @@ public class CardMapTests
     }
 
     [Fact]
+    public void Cards_can_be_asked_from_many_threads_at_once()
+    {
+        // The sampler's worker threads share one map; the lazy per-place lists once raised IndexOutOfRangeException.
+        var m = PlayStarted();
+        var view = PlayerView.For(m, m.Hand.Dealer);
+        string[] places = [CardPlaces.Mine, CardPlaces.Unknown, CardPlaces.Opponent, CardPlaces.Played, CardPlaces.Stock, CardPlaces.Out];
+        for (var round = 0; round < 300; round++)
+        {
+            var map = new CardMap(view, [], _ => true);
+            Parallel.For(0, 16, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => _ = map.Cards(places[i % places.Length]).Count);
+        }
+    }
+
+    [Fact]
     public void Places_every_card_and_counts_match_the_view()
     {
         var m = PlayStarted();
