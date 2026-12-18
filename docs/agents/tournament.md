@@ -89,3 +89,38 @@ Paired against `expert | expert` on the same seeds:
 
 Both sample counts matter and add up: more bid samples (480 vs 240) about +0.06 to +0.17, more play samples (1600 vs 800)
 about +0.0 to +0.11. 1600/480 is the strongest line of the whole tournament so far (4× slower than the default).
+
+R4b: target 101, 800 pairs, 8 shards, seeds from 500001, [run 50129671274](https://github.com/MaratDGit/BeloteWeb/actions/runs/50129671274).
+Paired against `expert | expert`: 1600/480 −0.005 ± 0.121 units, −1.2% ± 1.6% wins; 800/480 +0.052, −0.8%; 800/240
+−0.027, −1.9%; 1600/240 −0.061, −1.4%. **The R4 gain does not repeat at 101**: no sample count wins more matches.
+
+### Round 5 (2026-12-18, game modes, hands mode, 1000 pairs each, 4 shards, seeds 600001 + 10000 per mode)
+
+Matchups `C* = expert:play=1600,bid=480,infer=1`, `P = expert:play=1600,bid=480`, and `expert` (400/120), each against
+`expert`. Paired against `expert | expert` on the same seeds, units per hand (± about 0.17–0.24):
+
+| combinations | "бой" | C* | P | C* − P |
+|---|---|---:|---:|---:|
+| all | on | +0.270 (z 2.2) | +0.251 (z 2.2) | +0.02 |
+| all | off | +0.129 | +0.072 | +0.06 |
+| no4 | on | +0.040 | −0.065 | +0.11 |
+| no4 | off | +0.086 | −0.103 | +0.19 |
+| no100 | on | −0.067 | −0.113 | +0.05 |
+| no100 | off | +0.106 | +0.094 | +0.01 |
+| none | on | +0.176 (z 1.9) | +0.080 | +0.10 |
+| none | off | +0.083 | +0.109 | −0.03 |
+| **mean of 8** | | **+0.10** | **+0.04** | **+0.06** |
+
+Runs: [all/on](https://github.com/MaratDGit/BeloteWeb/actions/runs/50161772733), [all/off](https://github.com/MaratDGit/BeloteWeb/actions/runs/50161779058),
+[no4/on](https://github.com/MaratDGit/BeloteWeb/actions/runs/50161785531), [no4/off](https://github.com/MaratDGit/BeloteWeb/actions/runs/50161791694),
+[no100/on](https://github.com/MaratDGit/BeloteWeb/actions/runs/50161797265), [no100/off](https://github.com/MaratDGit/BeloteWeb/actions/runs/50161802642),
+[none/on](https://github.com/MaratDGit/BeloteWeb/actions/runs/50161807958), [none/off](https://github.com/MaratDGit/BeloteWeb/actions/runs/50161813693).
+C* is positive in 7 of 8 modes but significant in none alone; `infer=1` is better than without in 7 of 8 modes. No game
+mode makes the samples clearly worth 4× the time.
+
+### Round 6 (2026-12-18, confirmation on fresh seeds, match mode, 1500 pairs, 10 shards)
+
+Matchups `C* | expert ; expert:infer=1 | expert ; expert | expert`, paired against `expert | expert`.
+
+R6 target 51, seeds from 700001, [run 50180571950](https://github.com/MaratDGit/BeloteWeb/actions/runs/50180571950):
+C* +0.098 ± 0.125 units (z 1.5), match wins +0.5% ± 1.1%; `expert:infer=1` +0.000 ± 0.066, +0.1% ± 0.6%.
