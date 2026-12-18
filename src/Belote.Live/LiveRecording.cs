@@ -29,4 +29,12 @@ public static class LiveRecording
 
     public static LiveGame Recognize(IEnumerable<string> lines, IReadOnlyDictionary<string, string> labels) =>
         LiveRecognizer.Recognize(Frames(lines, labels));
+
+    /// <summary>The recording recognised, and every place the recognition could not handle (<see cref="LiveIssues"/>).</summary>
+    public static (LiveGame Game, IReadOnlyList<LiveIssue> Issues) Analyze(IEnumerable<string> lines, IReadOnlyDictionary<string, string> labels)
+    {
+        var frames = Frames(lines, labels);
+        var game = LiveRecognizer.Recognize(frames);
+        return (game, LiveIssues.Find(game, frames));
+    }
 }

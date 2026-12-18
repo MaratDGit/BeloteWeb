@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, loadTicket, saveTicket, type Me, type SeatTicket } from './api'
 import { DashboardPage } from './Dashboard'
 import { GameView } from './GameView'
@@ -6,7 +6,7 @@ import { HistoryPage } from './HistoryPage'
 import { LobbyPage } from './LobbyPage'
 import { LoginPage } from './LoginPage'
 import { SettingsModal } from './SettingsModal'
-import { LivePage } from './LivePage'
+import { LivePage, type LeaveGuard } from './LivePage'
 import { UsersPage } from './UsersPage'
 
 type Page = 'dashboard' | 'games' | 'history' | 'live' | 'users'
@@ -71,10 +71,52 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
   const [error, setError] = useState<string>()
   const isAdmin = me.role === 'admin'
 
+  // A page may hold the person back (the live mirror while its game is being recorded): it asks, then lets them go on.
+  const guard = useRef<LeaveGuard | null>(null)
+  const pass = useRef(false)
+  const approved = useRef<string | null>(null) // an address change already allowed (the menu asked before)
+  const setLeaveGuard = useCallback((g: LeaveGuard | null) => {
+    guard.current = g
+  }, [])
+  /** Runs `leave` now, or after the page's question; true when the page holds it back for now. */
+  const held = (leave: () => void) => {
+    if (pass.current || !guard.current) return false
+    return guard.current(() => {
+      pass.current = true
+      try {
+        leave()
+      } finally {
+        pass.current = false
+      }
+    })
+  }
+
   useEffect(() => {
-    const on = () => setRoute(parseHash())
+    let current = location.hash
+    const on = () => {
+      const next = location.hash
+      if (approved.current === next) {
+        approved.current = null
+        current = next
+        setRoute(parseHash())
+        return
+      }
+      // back / forward / a typed address: put the address back while the page asks
+      if (
+        held(() => {
+          approved.current = next
+          location.hash = next
+        })
+      ) {
+        history.replaceState(null, '', current || '/')
+        return
+      }
+      current = next
+      setRoute(parseHash())
+    }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const enter = useCallback((t: SeatTicket) => {
@@ -113,12 +155,20 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
 
   const page = route.page === 'users' && !isAdmin ? 'dashboard' : route.page
   const go = (p: string) => {
-    location.hash = `#/${p}`
     setDrawer(false)
     setUserMenu(false)
+    const to = `#/${p}`
+    if (to === location.hash) return
+    const move = () => {
+      approved.current = to
+      location.hash = to
+    }
+    if (held(move)) return
+    move()
   }
 
   async function logout() {
+    if (held(() => void logout())) return
     await api.logout().catch(() => {})
     setMe(null)
   }
@@ -196,7 +246,7 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
         {page === 'dashboard' && <DashboardPage key={route.arg ?? 'me'} userId={route.arg} />}
         {page === 'games' && <LobbyPage me={me} onEnter={enter} />}
         {page === 'history' && <HistoryPage isAdmin={isAdmin} />}
-        {page === 'live' && <LivePage isAdmin={isAdmin} />}
+        {page === 'live' && <LivePage isAdmin={isAdmin} meId={me.id} setLeaveGuard={setLeaveGuard} />}
         {page === 'users' && <UsersPage onOpenDashboard={(id) => go(`dashboard/${id}`)} />}
       </main>
 

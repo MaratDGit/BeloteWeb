@@ -54,6 +54,60 @@ public class LiveRecognizerTests(ITestOutputHelper output)
         Assert.True(exact >= 45, $"trump found in only {exact} of 60 hands");
     }
 
+    /// <summary>
+    /// The page on the air recognises the recording so far: a hand cut after any frame must be marked as going on (not as a
+    /// mistake), and what was already seen (bids, the person's cards, finished tricks) must agree with the whole hand.
+    /// </summary>
+    [Fact]
+    public void RecognisesHandInProgress()
+    {
+        for (var seed = 1UL; seed <= 20; seed++)
+        {
+            var (frames, _) = Simulate(seed, guest: false);
+            var whole = Assert.Single(LiveRecognizer.Recognize(frames).Hands);
+            for (var n = 1; n < frames.Count - 1; n++)
+            {
+                var h = Assert.Single(LiveRecognizer.Recognize(frames.Take(n).ToList()).Hands);
+                Assert.True(h.Cut, $"seed {seed}, frame {n}: an unfinished hand is not marked as going on");
+                Assert.True(h.Problems.Count == 0, $"seed {seed}, frame {n}: " + string.Join("; ", h.Problems) + "\n" + Describe(h));
+                Assert.Equal(whole.Bids.Select(b => (b.Side, b.Kind)).Take(h.Bids.Count), h.Bids.Select(b => (b.Side, b.Kind)));
+                if (h.BottomCards is not null) Assert.Equal(whole.BottomCards, h.BottomCards); // all 9 are seen once bidding is over
+                foreach (var t in h.Tricks.Where(t => t.Answer is not null && t.Winner is not null && t.OrderSure))
+                {
+                    var w = whole.Tricks[t.Number - 1];
+                    Assert.Equal((w.Lead, w.Answer, w.Winner), (t.Lead, t.Answer, t.Winner));
+                }
+            }
+        }
+    }
+
+    /// <summary>The journal of what was not recognised: nothing for a clean hand; an unknown bubble and an unnamed drawing are listed once.</summary>
+    [Fact]
+    public void ListsWhatWasNotRecognised()
+    {
+        for (var seed = 1UL; seed <= 20; seed++)
+        {
+            var (frames, _) = Simulate(seed, guest: false);
+            var game = LiveRecognizer.Recognize(frames);
+            // (the trump may stay ambiguous: some hands do not show it, RecognisesSimulatedHands allows that too)
+            Assert.Empty(LiveIssues.Find(game, frames).Where(x => x.Kind != IssueKind.TrumpUnknown));
+
+            // the same hand with a bubble nobody knows and a card whose drawing has no name, both seen in several frames
+            var odd = frames.Select((f, i) => i is < 3 or > 6 ? f : f with
+            {
+                Texts = [new FrameText("Ես խաղում եմ բաց", "notification-text", 0, 500)],
+                Cards = [.. f.Cards, new FrameCard(Zone.Other, null, 0, 0, "abc123")],
+            }).ToList();
+            var issues = LiveIssues.Find(LiveRecognizer.Recognize(odd), odd);
+            var text = Assert.Single(issues, x => x.Kind == IssueKind.UnknownText);
+            Assert.Equal("Ես խաղում եմ բաց", text.Key);
+            Assert.Equal(1, text.Hand);
+            var card = Assert.Single(issues, x => x.Kind == IssueKind.UnnamedCard);
+            Assert.Equal("abc123", card.Key);
+            Assert.Equal(odd[3].Time, card.Time);
+        }
+    }
+
     private static Live.Side SideOf(int seat) => seat == 0 ? Live.Side.Bottom : Live.Side.Top;
 
     /// <summary>One hand of the engine (random legal actions, never conceding) drawn frame by frame; seat 0 at the bottom.</summary>

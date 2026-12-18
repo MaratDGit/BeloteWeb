@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { PlayingCard } from './PlayingCard'
-import { api, type LiveFrame, type LiveHand, type LiveHands, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSide, type LiveSnapshot } from './api'
+import { api, type LiveFrame, type LiveGameIssues, type LiveHand, type LiveHands, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSide, type LiveSnapshot } from './api'
 
 const RANKS = ['9', '10', 'J', 'Q', 'K', 'A']
 const SUITS: [string, string][] = [['C', '♣'], ['D', '♦'], ['H', '♥'], ['S', '♠']]
 const prettyCode = (c: string) => c.slice(0, -1) + (SUITS.find(([k]) => k === c.slice(-1))?.[1] ?? '')
 const isRed = (c: string) => c.endsWith('D') || c.endsWith('H')
 
-type Tab = 'live' | 'games'
+type Tab = 'live' | 'games' | 'issues'
 
 type Score = { bottom: LiveScoreSide; top: LiveScoreSide }
 
@@ -84,15 +84,62 @@ function ScoreTable({ frames }: { frames: { t: string; snapshot: LiveSnapshot }[
  * Chrome and drawn at the same places. «Партии»: the saved games, the list on the left and the selected game replayed on the right.
  * Cards the site has not been told the name of yet are marked: the admin clicks one and says which card it is (once per card).
  */
-export function LivePage({ isAdmin }: { isAdmin: boolean }) {
+/** Asked before the person leaves the page: true = held back (the page asks and calls `leave` if they go on). */
+export type LeaveGuard = (leave: () => void) => boolean
+
+export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; meId: string; setLeaveGuard: (g: LeaveGuard | null) => void }) {
   const [tab, setTab] = useState<Tab>('live')
   const [sessions, setSessions] = useState<LiveInfo[]>([])
   const [recordings, setRecordings] = useState<LiveRecording[]>([])
   const [liveId, setLiveId] = useState<string>()
   const [game, setGame] = useState<string>()
+  const [at, setAt] = useState<string>() // a moment of the recording to open (from the journal)
+  const [issues, setIssues] = useState<LiveGameIssues[]>([])
   const [labels, setLabels] = useState<Record<string, string>>({})
   const [pick, setPick] = useState<string>() // fingerprint being named
   const [error, setError] = useState<string>()
+  const [leaving, setLeaving] = useState<() => void>() // the person wants to leave while their game is being recorded
+  const [busy, setBusy] = useState(false)
+
+  // The person's own game on the air that is not saved yet: leaving the page asks what to do with it.
+  const mine = sessions.find((s) => s.id === meId && s.recordingState === 'live')
+  const onAir = !!mine
+  useEffect(() => {
+    if (!onAir) {
+      setLeaveGuard(null)
+      return
+    }
+    setLeaveGuard((leave) => {
+      setLeaving(() => leave)
+      return true
+    })
+    // closing the tab or reloading: the browser shows its own question (it allows no choice of ours)
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onUnload)
+    return () => {
+      setLeaveGuard(null)
+      window.removeEventListener('beforeunload', onUnload)
+    }
+  }, [onAir, setLeaveGuard])
+
+  /** Finish a game on the air (save = to «Партии»); the list shows the new state at once. */
+  async function finish(id: string, save: boolean) {
+    setBusy(true)
+    try {
+      const info = await api.liveFinish(id, save)
+      setSessions((l) => l.map((s) => (s.id === id ? { ...s, recordingState: info.recordingState, recording: info.recording } : s)))
+      api.liveRecordings().then(setRecordings).catch(() => {})
+      return true
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
 
   // who is on the air, and the saved games
   useEffect(() => {
@@ -107,6 +154,7 @@ export function LivePage({ isAdmin }: { isAdmin: boolean }) {
         })
         .catch((e) => setError(String(e.message ?? e)))
       api.liveRecordings().then((r) => !stop && setRecordings(r)).catch(() => {})
+      api.liveIssues().then((r) => !stop && setIssues(r)).catch(() => {})
     }
     tick()
     const t = setInterval(tick, 3000)
@@ -143,6 +191,9 @@ export function LivePage({ isAdmin }: { isAdmin: boolean }) {
         <button type="button" className={`chip ${tab === 'games' ? 'on' : ''}`} onClick={() => setTab('games')}>
           Партии ({recordings.length})
         </button>
+        <button type="button" className={`chip ${tab === 'issues' ? 'on' : ''}`} onClick={() => setTab('issues')}>
+          Нераспознанное ({issues.reduce((n, g) => n + g.issues.length, 0)})
+        </button>
       </div>
       {error && (
         <div className="form-error" onClick={() => setError(undefined)}>
@@ -165,7 +216,18 @@ export function LivePage({ isAdmin }: { isAdmin: boolean }) {
                   ))}
                 </div>
               )}
-              {liveId && <LiveView key={liveId} id={liveId} labels={labels} setLabels={setLabels} onPick={onPick} isAdmin={isAdmin} />}
+              {liveId && (
+                <LiveView
+                  key={liveId}
+                  id={liveId}
+                  labels={labels}
+                  setLabels={setLabels}
+                  onPick={onPick}
+                  isAdmin={isAdmin}
+                  busy={busy}
+                  onFinish={(save) => finish(liveId, save)}
+                />
+              )}
             </div>
           )}
         </section>
@@ -177,7 +239,15 @@ export function LivePage({ isAdmin }: { isAdmin: boolean }) {
             <h3>Партии</h3>
             {recordings.length === 0 && <div className="muted small">Записей пока нет: партия сохраняется, пока агент видит стол.</div>}
             {recordings.map((r) => (
-              <button key={r.game} type="button" className={`live-item ${game === r.game ? 'on' : ''}`} onClick={() => setGame(r.game)}>
+              <button
+                key={r.game}
+                type="button"
+                className={`live-item ${game === r.game ? 'on' : ''}`}
+                onClick={() => {
+                  setGame(r.game)
+                  setAt(undefined)
+                }}
+              >
                 <b>{r.game}</b>
                 <span className="muted small">
                   {r.user} · {new Date(r.first).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {r.frames} кадров
@@ -186,12 +256,79 @@ export function LivePage({ isAdmin }: { isAdmin: boolean }) {
             ))}
           </section>
           {game ? (
-            <Replay key={game} game={game} labels={labels} onPick={onPick} isAdmin={isAdmin} />
+            <Replay key={game} game={game} at={at} labels={labels} onPick={onPick} isAdmin={isAdmin} />
           ) : (
             <section className="panel live-empty">
               <div className="muted">Выберите партию слева.</div>
             </section>
           )}
+        </div>
+      )}
+
+      {tab === 'issues' && (
+        <IssuesView
+          issues={issues}
+          setIssues={setIssues}
+          isAdmin={isAdmin}
+          labels={labels}
+          onPick={onPick}
+          onOpen={(g, t) => {
+            setGame(g)
+            setAt(t)
+            setTab('games')
+          }}
+          onError={setError}
+        />
+      )}
+
+      {leaving && mine && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setLeaving(undefined)}>
+          <div className="modal" role="dialog" aria-label="Партия в эфире">
+            <div className="modal-head">
+              <h2>Партия ещё в эфире</h2>
+              <button className="ghost" onClick={() => setLeaving(undefined)} aria-label="Остаться">
+                ✕
+              </button>
+            </div>
+            <div className="modal-body stack">
+              <p>Партия {mine.recording} записывается и ещё не сохранена. Сохранить её в «Партии» перед уходом со страницы?</p>
+              <p className="muted small">
+                «Не сохранять» убирает запись этой партии из списка, и дальше она не записывается. Если просто остаться, запись продолжится и
+                сохранится сама, когда агент уйдёт со стола или начнётся другая партия.
+              </p>
+              <div className="inline-form">
+                <button
+                  className="primary small"
+                  disabled={busy}
+                  onClick={async () => {
+                    const go = leaving
+                    if (await finish(mine.id, true)) {
+                      setLeaving(undefined)
+                      go()
+                    }
+                  }}
+                >
+                  Сохранить и уйти
+                </button>
+                <button
+                  className="secondary small"
+                  disabled={busy}
+                  onClick={async () => {
+                    const go = leaving
+                    if (await finish(mine.id, false)) {
+                      setLeaving(undefined)
+                      go()
+                    }
+                  }}
+                >
+                  Не сохранять
+                </button>
+                <button className="ghost small" onClick={() => setLeaving(undefined)}>
+                  Остаться
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -230,11 +367,33 @@ export function LivePage({ isAdmin }: { isAdmin: boolean }) {
 }
 
 /** The table on the air, polled about twice a second. */
-function LiveView({ id, labels, setLabels, onPick, isAdmin }: { id: string; labels: Record<string, string>; setLabels: (l: Record<string, string>) => void; onPick?: (fp: string) => void; isAdmin: boolean }) {
+function LiveView({
+  id,
+  labels,
+  setLabels,
+  onPick,
+  isAdmin,
+  busy,
+  onFinish,
+}: {
+  id: string
+  labels: Record<string, string>
+  setLabels: (l: Record<string, string>) => void
+  onPick?: (fp: string) => void
+  isAdmin: boolean
+  busy: boolean
+  onFinish: (save: boolean) => Promise<boolean>
+}) {
   const [frame, setFrame] = useState<LiveFrame>()
   const [snap, setSnap] = useState<LiveSnapshot>()
   const [error, setError] = useState<string>()
   const rev = useRef<number | undefined>(undefined)
+  const [showRec, setShowRec] = useState(() => localStorage.getItem('belote.live.recognition') !== '0')
+  const toggleRec = () =>
+    setShowRec((v) => {
+      localStorage.setItem('belote.live.recognition', v ? '0' : '1')
+      return !v
+    })
 
   useEffect(() => {
     let stop = false
@@ -263,9 +422,28 @@ function LiveView({ id, labels, setLabels, onPick, isAdmin }: { id: string; labe
   const unnamed = new Set(snap?.cards.filter((c) => c.fp && !labels[c.fp]).map((c) => c.fp))
   return (
     <div className="stack">
-      <div className="muted small">
+      <div className="live-air-bar">
+        <div className="muted small" style={{ flex: 1 }}>
         {frame?.live ? '● в эфире' : '○ не в эфире'} · карт на столе: {snap?.cards.length ?? 0} · обновлено {frame ? new Date(frame.updated).toLocaleTimeString('ru-RU') : '—'}
         {unnamed.size > 0 && isAdmin ? ` · не подписано карт: ${unnamed.size} (нажмите на карту с пунктирной рамкой)` : ''}
+        </div>
+        {frame?.recordingState === 'live' && (
+          <button
+            type="button"
+            className="primary small"
+            disabled={busy}
+            title="Партия попадёт в «Партии». Если игра продолжится, запись дополнится в той же партии."
+            onClick={async () => {
+              if (await onFinish(true)) setFrame((f) => (f ? { ...f, recordingState: 'saved' } : f))
+            }}
+          >
+            Завершить и сохранить партию
+          </button>
+        )}
+        {frame?.recordingState === 'saved' && <span className="muted small">✓ партия сохранена в «Партиях»</span>}
+        <button type="button" className={`chip ${showRec ? 'on' : ''}`} onClick={toggleRec}>
+          {showRec ? 'Скрыть распознавание' : 'Показать распознавание'}
+        </button>
       </div>
       {error && (
         <div className="form-error" onClick={() => setError(undefined)}>
@@ -277,13 +455,26 @@ function LiveView({ id, labels, setLabels, onPick, isAdmin }: { id: string; labe
           Счёт: <b>{readScore(snap)!.bottom.name ?? 'низ'}</b> {readScore(snap)!.bottom.n} : {readScore(snap)!.top.n} <b>{readScore(snap)!.top.name ?? 'верх'}</b>
         </div>
       )}
-      {snap ? <Mirror snap={snap} labels={labels} onPick={onPick} dim={!frame?.live} /> : <div className="muted">Ждём кадр…</div>}
+      <div className={`live-air${showRec ? ' with-rec' : ''}`}>
+        <div className="live-air-table">
+          {snap ? <Mirror snap={snap} labels={labels} onPick={onPick} dim={!frame?.live} /> : <div className="muted">Ждём кадр…</div>}
+        </div>
+        {showRec && (
+          <div className="live-recognized live-air-rec">
+            {frame?.recording ? (
+              <HandsView key={frame.recording} game={frame.recording} rev={frame.rev} />
+            ) : (
+              <div className="muted small">Распознавание появится, когда агент пришлёт первый кадр партии.</div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
 /** A saved game replayed frame by frame. */
-function Replay({ game, labels, onPick, isAdmin }: { game: string; labels: Record<string, string>; onPick?: (fp: string) => void; isAdmin: boolean }) {
+function Replay({ game, at, labels, onPick, isAdmin }: { game: string; at?: string; labels: Record<string, string>; onPick?: (fp: string) => void; isAdmin: boolean }) {
   const [data, setData] = useState<LiveRecordingData>()
   const [i, setI] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -298,6 +489,17 @@ function Replay({ game, labels, onPick, isAdmin }: { game: string; labels: Recor
       })
       .catch((e) => setError(String(e.message ?? e)))
   }, [game])
+
+  // opened from the journal: go to that moment
+  useEffect(() => {
+    if (!data || !at) return
+    const when = new Date(at).getTime()
+    const k = data.frames.findIndex((f) => new Date(f.t).getTime() >= when)
+    if (k >= 0) {
+      setPlaying(false)
+      setI(k)
+    }
+  }, [data, at])
 
   useEffect(() => {
     if (!playing || !data) return
@@ -362,27 +564,180 @@ function Replay({ game, labels, onPick, isAdmin }: { game: string; labels: Recor
   )
 }
 
+const ISSUE_KIND: Record<string, string> = {
+  Problem: 'не сходится с правилами',
+  UnknownText: 'незнакомая надпись',
+  UnnamedCard: 'карта без подписи',
+  TrumpUnknown: 'козырь не найден',
+}
+
+/**
+ * The journal of what the recognition could not handle: a summary (the same text / card over all games) and every place by game.
+ * Click a place = open the recording at that moment. The server files it at every recognition; a fixed case disappears.
+ */
+function IssuesView({
+  issues,
+  setIssues,
+  isAdmin,
+  labels,
+  onPick,
+  onOpen,
+  onError,
+}: {
+  issues: LiveGameIssues[]
+  setIssues: (l: LiveGameIssues[]) => void
+  isAdmin: boolean
+  labels: Record<string, string>
+  onPick?: (fp: string) => void
+  onOpen: (game: string, time: string) => void
+  onError: (e: string) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  // the same thing over all games: what to support first
+  const summary = new Map<string, { kind: string; key: string; text: string; games: Set<string>; count: number }>()
+  for (const g of issues)
+    for (const i of g.issues) {
+      const id = i.kind + '|' + (i.kind === 'Problem' ? i.text.replace(/^взятка \d+: /, '').replace(/[0-9]+(10)?[CDHS]/g, '…') : i.key)
+      const e = summary.get(id) ?? { kind: i.kind, key: i.key, text: i.text, games: new Set<string>(), count: 0 }
+      e.games.add(g.game)
+      e.count++
+      summary.set(id, e)
+    }
+  const rows = [...summary.values()].filter((e) => !(e.kind === 'UnnamedCard' && labels[e.key])).sort((a, b) => b.count - a.count)
+  const time = (t: string) => new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+  async function checkAll() {
+    setBusy(true)
+    try {
+      setIssues(await api.liveIssuesCheck())
+    } catch (e) {
+      onError(String((e as Error).message ?? e))
+    }
+    setBusy(false)
+  }
+
+  return (
+    <section className="panel live-issues stack">
+      <div className="inline-form">
+        <h3 style={{ margin: 0, flex: 1 }}>Что не удалось распознать</h3>
+        {isAdmin && (
+          <button type="button" className="secondary small" disabled={busy} onClick={checkAll}>
+            {busy ? 'Проверяю…' : 'Проверить все записи заново'}
+          </button>
+        )}
+      </div>
+      <p className="muted small">
+        Сервер записывает сюда каждое место, где распознавание не справилось: незнакомые надписи сайта, карты без подписи, раздачи, которые не
+        сходятся с правилами, и раздачи без найденного козыря. Список обновляется при каждом распознавании партии и когда агент уходит со стола;
+        то, что распознаватель научился понимать, исчезает само. Нажмите на строку, чтобы открыть это место в записи.
+      </p>
+      {issues.length === 0 && <div className="muted">Пока всё распознано.</div>}
+      {rows.length > 0 && (
+        <>
+          <h4>Сводка</h4>
+          <table className="live-issue-table">
+            <tbody>
+              {rows.map((e) => (
+                <tr key={e.kind + e.key + e.text}>
+                  <td className="muted small">{ISSUE_KIND[e.kind] ?? e.kind}</td>
+                  <td>
+                    {e.kind === 'UnnamedCard' ? (
+                      <img src={`/api/live/sprite/${e.key}`} alt="" className="live-issue-card" onClick={() => onPick?.(e.key)} style={{ cursor: onPick ? 'pointer' : undefined }} />
+                    ) : e.kind === 'UnknownText' ? (
+                      <b>«{e.key}»</b>
+                    ) : (
+                      e.text
+                    )}
+                  </td>
+                  <td className="muted small">
+                    {e.count} раз, партий: {e.games.size}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {issues.map((g) => (
+        <div key={g.game} className="live-issue-game">
+          <h4>
+            Партия {g.game} <span className="muted small">· {g.user} · раздач {g.hands} · проверено {time(g.checked)}</span>
+          </h4>
+          {g.issues.map((i, k) => (
+            <button key={k} type="button" className="live-issue" onClick={() => onOpen(g.game, i.time)}>
+              <span className="muted small">{time(i.time)}</span>
+              <span className="muted small">{i.hand ? `раздача ${i.hand}` : 'до раздачи'}</span>
+              <span className="small">{ISSUE_KIND[i.kind] ?? i.kind}</span>
+              <span>
+                {i.kind === 'UnnamedCard' ? (
+                  <>
+                    <img src={`/api/live/sprite/${i.key}`} alt="" className="live-issue-card" /> {labels[i.key] ? `теперь подписана: ${prettyCode(labels[i.key])}` : ''}
+                  </>
+                ) : (
+                  i.text
+                )}
+              </span>
+            </button>
+          ))}
+        </div>
+      ))}
+    </section>
+  )
+}
+
 const SUIT_NAMES: Record<string, string> = { C: 'трефы', D: 'бубны', H: 'черви', S: 'пики', NT: 'бой (без козыря)' }
 
-/** What the server recognised in the recording: hand by hand, the bids, the trump and every trick (click a hand to see it). */
-function HandsView({ game, onJump }: { game: string; onJump: (t: string) => void }) {
+/**
+ * What the server recognised in the recording: hand by hand, the bids, the trump and every trick (click a hand to see it).
+ * With `rev` (the game on the air) it is fetched again as the table changes and follows the newest hand until another is picked.
+ */
+function HandsView({ game, onJump, rev }: { game: string; onJump?: (t: string) => void; rev?: number }) {
   const [data, setData] = useState<LiveHands>()
   const [error, setError] = useState<string>()
-  const [ix, setIx] = useState(0)
+  const [picked, setPicked] = useState<number>() // undefined: follow the newest hand
+  const live = rev !== undefined
+  const latest = useRef(rev)
+  latest.current = rev
   useEffect(() => {
-    api.liveHands(game).then(setData).catch((e) => setError(String(e.message ?? e)))
-  }, [game])
-  if (error) return <div className="form-error">{error}</div>
+    let stop = false
+    let fetched: number | undefined
+    let busy = false
+    const load = () => {
+      if (busy || (fetched !== undefined && fetched === latest.current)) return
+      busy = true
+      const at = latest.current
+      api
+        .liveHands(game)
+        .then((d) => {
+          if (stop) return
+          setData(d)
+          setError(undefined)
+          fetched = at
+        })
+        .catch((e) => !stop && setError(String(e.message ?? e)))
+        .finally(() => (busy = false))
+    }
+    load()
+    // on the air: again whenever the table changed, at most about once a second
+    const t = live ? setInterval(load, 1000) : undefined
+    return () => {
+      stop = true
+      clearInterval(t)
+    }
+  }, [game, live])
+  if (error && !data) return <div className="form-error">{error}</div>
   if (!data) return <div className="muted small">Распознаю игру…</div>
-  const who = (s: LiveSide | null) => (s === null ? '?' : data.guest ? (s === 'bottom' ? 'P1 (снизу)' : 'P2 (сверху)') : s === 'bottom' ? 'Вы' : 'Соперник')
+  const ix = picked ?? (live ? data.hands.length - 1 : 0)
+  const who = (s: LiveSide | null) => (s == null ? '?' : data.guest ? (s === 'bottom' ? 'P1 (снизу)' : 'P2 (сверху)') : s === 'bottom' ? 'Вы' : 'Соперник')
   return (
     <div className="stack">
       <h3>
-        Распознанная игра: {data.hands.length} раздач, без противоречий {data.consistent}
+        {live ? 'Игра сейчас' : 'Распознанная игра'}: {data.hands.length} раздач, без противоречий {data.consistent}
       </h3>
       <p className="muted small">
-        Сервер переводит кадры в раздачи, торговлю и взятки и проверяет каждую раздачу правилами (кто взял взятку, ход в масть). Красным — где
-        распознанное не сходится с правилами. Нажмите на раздачу, чтобы перейти к ней в записи.
+        {live
+          ? 'Раздачи, торговля и взятки этой партии распознаются по ходу игры. Карты соперника видны, когда он их сыграл. Красным — где распознанное не сходится с правилами.'
+          : 'Сервер переводит кадры в раздачи, торговлю и взятки и проверяет каждую раздачу правилами (кто взял взятку, ход в масть). Красным — где распознанное не сходится с правилами. Нажмите на раздачу, чтобы перейти к ней в записи.'}
       </p>
       {data.hands.length > 0 && (
         <nav className="review-hands">
@@ -392,8 +747,8 @@ function HandsView({ game, onJump }: { game: string; onJump: (t: string) => void
               type="button"
               className={`rh-tab ${i === Math.min(ix, data.hands.length - 1) ? 'on' : ''}`}
               onClick={() => {
-                setIx(i)
-                onJump(h.start)
+                setPicked(live && i === data.hands.length - 1 ? undefined : i)
+                onJump?.(h.start)
               }}
             >
               Раздача {h.number}
@@ -403,15 +758,19 @@ function HandsView({ game, onJump }: { game: string; onJump: (t: string) => void
         </nav>
       )}
       {data.hands[Math.min(ix, data.hands.length - 1)] && (
-        <HandCard h={data.hands[Math.min(ix, data.hands.length - 1)]} who={who} onJump={onJump} />
+        <HandCard h={data.hands[Math.min(ix, data.hands.length - 1)]} who={who} onJump={onJump ?? (() => {})} live={live && ix === data.hands.length - 1} />
       )}
     </div>
   )
 }
 
-function HandCard({ h, who, onJump }: { h: LiveHand; who: (s: LiveSide | null) => string; onJump: (t: string) => void }) {
+function HandCard({ h, who, onJump, live }: { h: LiveHand; who: (s: LiveSide | null) => string; onJump: (t: string) => void; live?: boolean }) {
   const bidText = (k: string) => (k === 'pass' ? 'пас' : k === 'take' ? 'беру' : 'беру без карты')
-  const flags = [h.partial && 'запись началась посреди раздачи', h.cut && 'запись оборвалась', h.conceded && 'раздача закончена досрочно'].filter(Boolean)
+  const flags = [
+    h.partial && 'запись началась посреди раздачи',
+    h.cut && (live ? 'раздача идёт' : 'запись оборвалась'),
+    h.conceded && 'раздача закончена досрочно',
+  ].filter(Boolean)
   const trump = h.trumpKnown ? h.trump ?? undefined : undefined
   const isTrump = (c: string) => !!trump && trump !== 'NT' && c.endsWith(trump)
   // Each side's cards: the 9 seen in the hand (a replay: the person's own), else the 9 it played (all tricks seen).
@@ -462,6 +821,16 @@ function HandCard({ h, who, onJump }: { h: LiveHand; who: (s: LiveSide | null) =
           </div>
         )
       })}
+      {live && h.cut && h.bottomCards && (
+        <div className="rv-player">
+          <div className="rv-name">На руке сейчас: {who('bottom')}</div>
+          <div className="rv-hand">
+            {sortCards(h.bottomCards.filter((c) => !played('bottom').includes(c))).map((c) => (
+              <PlayingCard key={c} code={c} size="sm" trump={isTrump(c)} />
+            ))}
+          </div>
+        </div>
+      )}
       {h.tricks.length > 0 && (
         <div className="live-tricks">
           {h.tricks.map((t) => (
@@ -479,7 +848,7 @@ function HandCard({ h, who, onJump }: { h: LiveHand; who: (s: LiveSide | null) =
           ))}
         </div>
       )}
-      {h.pointsBottom !== null && h.pointsTop !== null && (
+      {h.pointsBottom != null && h.pointsTop != null && (
         <div className="small">
           Очки за взятки: {who('bottom')} {h.pointsBottom}, {who('top')} {h.pointsTop}
         </div>

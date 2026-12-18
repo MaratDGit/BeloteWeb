@@ -9,6 +9,7 @@ public sealed record AgentPing(string? Machine, string? Version);
 public sealed record AgentLiveRequest(System.Text.Json.JsonElement Snapshot);
 public sealed record AgentSpritesRequest(Dictionary<string, string>? Sprites);
 public sealed record LabelRequest(string? Fp, string? Code);
+public sealed record FinishRequest(bool Save);
 
 /// <summary>
 /// The desktop agent (tray program, Windows): its download for a signed-in user (a zip with the exe and this computer's key),
@@ -94,14 +95,29 @@ public static class AgentEndpoints
             live.Recognize(AuthEndpoints.Current(http)!, game) is { } g
                 ? Results.Ok(LiveHandsDto.From(g))
                 : Results.NotFound(new { error = "Записи нет." }));
+        // the journal of what the recognition could not handle (filed at every recognition and when a table is left)
+        view.MapGet("/issues", (HttpContext http, LiveStore live) => live.Issues(AuthEndpoints.Current(http)!));
+        view.MapPost("/issues/check", (HttpContext http, LiveStore live) =>
+        {
+            var who = AuthEndpoints.Current(http)!;
+            if (who.Role != Auth.Roles.Admin) return Results.Json(new { error = "Только для администратора." }, statusCode: 403);
+            live.CheckAll();
+            return Results.Ok(live.Issues(who));
+        });
         view.MapGet("/{id}", (string id, long? since, HttpContext http, LiveStore live, TimeProvider time) =>
         {
             var g = live.Get(AuthEndpoints.Current(http)!, id, time.GetUtcNow());
             if (g is null) return Results.NotFound(new { error = "Нет такого эфира." });
             var (info, snap) = g.Value;
             return since == info.Rev && info.Live
-                ? Results.Ok(new { unchanged = true, info.Rev, info.Live, info.Updated })
-                : Results.Ok(new { info.Rev, info.Live, info.Updated, snapshot = snap, labels = live.Labels() });
+                ? Results.Ok(new { unchanged = true, info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState })
+                : Results.Ok(new { info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState, snapshot = snap, labels = live.Labels() });
+        });
+        // finish the game on the air: save = it goes to «Партии» (once), otherwise its recording is put aside and not listed
+        view.MapPost("/{id}/finish", (string id, FinishRequest req, HttpContext http, LiveStore live, TimeProvider time) =>
+        {
+            var (info, error) = live.Finish(AuthEndpoints.Current(http)!, id, req.Save, time.GetUtcNow());
+            return info is not null ? Results.Ok(info) : Results.BadRequest(new { error });
         });
         view.MapGet("/sprite/{fp}", (string fp, LiveStore live, HttpContext http) =>
         {

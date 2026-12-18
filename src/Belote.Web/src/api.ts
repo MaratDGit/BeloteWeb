@@ -407,6 +407,10 @@ export const api = {
   liveRecordings: () => request<LiveRecording[]>('GET', '/api/live/recordings'),
   liveRecording: (game: string) => request<LiveRecordingData>('GET', `/api/live/recordings/${encodeURIComponent(game)}`),
   liveHands: (game: string) => request<LiveHands>('GET', `/api/live/recordings/${encodeURIComponent(game)}/hands`),
+  /** finish the game on the air: save = put it in «Партии» (once), otherwise its recording is put aside */
+  liveFinish: (id: string, save: boolean) => request<LiveInfo>('POST', `/api/live/${encodeURIComponent(id)}/finish`, { save }),
+  liveIssues: () => request<LiveGameIssues[]>('GET', '/api/live/issues'),
+  liveIssuesCheck: () => request<LiveGameIssues[]>('POST', '/api/live/issues/check'),
   liveLabel: (fp: string, code: string | null) => request<unknown>('PUT', '/api/live/labels', { fp, code }),
 
   agentInfo: () => request<AgentInfo>('GET', '/api/me/agent'),
@@ -428,6 +432,10 @@ export interface LiveInfo {
   updated: string
   live: boolean
   cards: number
+  /** the recording the table is being written to (the game on the air), for the hands recognised so far */
+  recording: string | null
+  /** live = the game on the air is being recorded (not among the games yet), saved = it is in «Партии», null = no game */
+  recordingState: 'live' | 'saved' | null
 }
 export interface LiveCard {
   fp: string | null
@@ -500,6 +508,22 @@ export interface LiveHands {
   consistent: number
   hands: LiveHand[]
 }
+/** The journal of what the recognition could not handle, per recording (as of its last check). */
+export interface LiveIssue {
+  kind: 'Problem' | 'UnknownText' | 'UnnamedCard' | 'TrumpUnknown'
+  hand: number | null
+  text: string
+  /** the raw value: the bubble text, the card's fingerprint */
+  key: string
+  time: string
+}
+export interface LiveGameIssues {
+  game: string
+  user: string
+  checked: string
+  hands: number
+  issues: LiveIssue[]
+}
 export interface LiveRecordingData {
   labels: Record<string, string>
   frames: { t: string; user: string; snapshot: LiveSnapshot }[]
@@ -509,6 +533,8 @@ export interface LiveFrame {
   rev: number
   live: boolean
   updated: string
+  recording?: string | null
+  recordingState?: 'live' | 'saved' | null
   snapshot?: LiveSnapshot
   labels?: Record<string, string>
 }

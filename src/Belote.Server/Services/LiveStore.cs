@@ -13,9 +13,27 @@ public sealed class LiveSession(string id, string user)
     public bool Live { get; set; }
     public JsonElement Snapshot { get; set; }
     public string Signature { get; set; } = "";
+    /// <summary>The recording the latest snapshot went to (<c>data/live/&lt;name&gt;.jsonl</c>): the game being played now.</summary>
+    public string? Recording { get; set; }
+    /// <summary>
+    /// The game on the air is finished: saved with the button, or the agent left the table. Until then it is not listed among the
+    /// games («Партии»). More frames of the same game still go to the same recording (one game = one file: no duplicates).
+    /// </summary>
+    public bool Saved { get; set; }
+    /// <summary>A game the person chose not to keep: its frames are not recorded until another game appears.</summary>
+    public string? Discarded { get; set; }
+
+    /// <summary>"live" = the game on the air is being recorded, "saved" = it is among the games, null = no game.</summary>
+    public string? RecordingState => Recording is null ? null : Saved ? "saved" : "live";
 }
 
-public sealed record LiveInfo(string Id, string User, long Rev, DateTimeOffset Updated, bool Live, int Cards);
+public sealed record LiveInfo(string Id, string User, long Rev, DateTimeOffset Updated, bool Live, int Cards, string? Recording, string? RecordingState);
+/// <summary>One thing the recognition could not handle (see <see cref="Belote.Live.LiveIssue"/>); Kind = Problem | UnknownText | UnnamedCard | TrumpUnknown.</summary>
+public sealed record IssueEntry(string Kind, int? Hand, string Text, string Key, DateTimeOffset Time);
+
+/// <summary>What was not recognised in one recording, as of its last check.</summary>
+public sealed record GameIssues(string Game, string User, DateTimeOffset Checked, int Hands, IReadOnlyList<IssueEntry> Issues);
+
 public sealed record RecordingInfo(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames);
 
 /// <summary>
@@ -72,31 +90,107 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
             var sig = snapshot.GetProperty("sig").GetString() ?? "";
             s.Updated = now;
             s.Live = true;
+            string? finished = null;
             if (sig != s.Signature)
             {
                 s.Signature = sig;
                 s.Snapshot = snapshot.Clone();
                 s.Rev++;
-                Append(userName, now, snapshot);
+                var name = RecordingName(userName, now, snapshot);
+                if (s.Discarded is not null && s.Discarded != name) s.Discarded = null;
+                if (s.Discarded != name)
+                {
+                    if (name != s.Recording)
+                    {
+                        // another game: the previous one is finished by itself
+                        finished = s.Saved ? null : s.Recording;
+                        s.Recording = name;
+                        s.Saved = false;
+                    }
+                    Append(name, userName, now, snapshot);
+                }
             }
             var book = Book();
-            return Fingerprints(snapshot).Split(',', StringSplitOptions.RemoveEmptyEntries).Where(f => !book.Sprites.ContainsKey(f)).ToList();
+            var need = Fingerprints(snapshot).Split(',', StringSplitOptions.RemoveEmptyEntries).Where(f => !book.Sprites.ContainsKey(f)).ToList();
+            if (finished is not null) _ = Task.Run(() => Analyze(finished));
+            return need;
         }
     }
+
+    /// <summary>
+    /// Finishes the game on the air of this session: <paramref name="save"/> = it goes to the games («Партии», once: the same file
+    /// whatever happens later); otherwise its recording is moved to <c>data/live/discarded</c> (kept, not listed) and the rest of
+    /// that game is not recorded. Returns the session's new state, or an error text (Russian).
+    /// </summary>
+    public (LiveInfo? Info, string? Error) Finish(AuthUser who, string id, bool save, DateTimeOffset now)
+    {
+        string? check = null;
+        LiveInfo info;
+        lock (_lock)
+        {
+            if (!_sessions.TryGetValue(id, out var s) || (who.Role != Roles.Admin && s.Id != who.Id)) return (null, "Нет такого эфира.");
+            if (s.Recording is not { } name) return (null, "Сейчас нет партии в эфире.");
+            if (save)
+            {
+                if (!s.Saved)
+                {
+                    s.Saved = true;
+                    s.Rev++;
+                    check = name;
+                }
+            }
+            else
+            {
+                if (s.Saved) return (null, "Эта партия уже сохранена в «Партиях».");
+                try
+                {
+                    var from = Path.Combine(_logDir, name + ".jsonl");
+                    if (File.Exists(from))
+                    {
+                        var dir = Path.Combine(_logDir, "discarded");
+                        Directory.CreateDirectory(dir);
+                        var to = Path.Combine(dir, name + ".jsonl");
+                        for (var k = 2; File.Exists(to); k++) to = Path.Combine(dir, $"{name}-{k}.jsonl");
+                        File.Move(from, to);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.LogError(ex, "Cannot move the recording {Name} away", name);
+                    return (null, "Не удалось убрать запись.");
+                }
+                _frames.Remove(name);
+                _recognized.Remove(name);
+                _recCache.Remove(name + ".jsonl");
+                if (IssueBook().Remove(name)) SaveIssues();
+                s.Discarded = name;
+                s.Recording = null;
+                s.Saved = false;
+                s.Rev++;
+            }
+            info = Info(s, now);
+        }
+        if (check is not null) Analyze(check);
+        return (info, null);
+    }
+
+    private static LiveInfo Info(LiveSession s, DateTimeOffset now) =>
+        new(s.Id, s.User, s.Rev, s.Updated, s.Live && now - s.Updated < LiveFor,
+            s.Snapshot.ValueKind == JsonValueKind.Object && s.Snapshot.TryGetProperty("cards", out var c) ? c.GetArrayLength() : 0,
+            s.Recording, s.RecordingState);
+
+    /// <summary>Recordings being written now and not finished: not listed among the games yet.</summary>
+    private HashSet<string> OnAir() => _sessions.Values.Where(s => s.Recording is not null && !s.Saved).Select(s => s.Recording!).ToHashSet();
 
     public const int MaxFramesPerGame = 30_000;
     private readonly Dictionary<string, int> _frames = [];
 
     /// <summary>Every changed snapshot goes to the recording of its game (<c>data/live/&lt;game id&gt;.jsonl</c>, one line per frame).</summary>
-    private void Append(string user, DateTimeOffset now, JsonElement snapshot)
+    private void Append(string name, string user, DateTimeOffset now, JsonElement snapshot)
     {
         try
         {
             Directory.CreateDirectory(_logDir);
-            var game = snapshot.TryGetProperty("game", out var g) && g.ValueKind == JsonValueKind.String ? g.GetString() : null;
-            var name = game is { Length: > 0 and <= 14 } && game.All(char.IsAsciiDigit)
-                ? game
-                : $"nogame-{now:yyyyMMdd}-{new string(user.Where(char.IsAsciiLetterOrDigit).ToArray())}";
             var path = Path.Combine(_logDir, name + ".jsonl");
             if (!_frames.TryGetValue(name, out var n)) n = File.Exists(path) ? File.ReadLines(path).Count() : 0;
             if (n >= MaxFramesPerGame) return;
@@ -106,14 +200,28 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         catch (Exception ex) { log.LogError(ex, "Cannot write the live recording"); }
     }
 
+    /// <summary>The recording of a snapshot: the site's game id, or one per day and person when the frame has none.</summary>
+    private static string RecordingName(string user, DateTimeOffset now, JsonElement snapshot)
+    {
+        var game = snapshot.TryGetProperty("game", out var g) && g.ValueKind == JsonValueKind.String ? g.GetString() : null;
+        return game is { Length: > 0 and <= 14 } && game.All(char.IsAsciiDigit)
+            ? game
+            : $"nogame-{now:yyyyMMdd}-{new string(user.Where(char.IsAsciiLetterOrDigit).ToArray())}";
+    }
+
     private readonly Dictionary<string, (long Length, DateTime Stamp, RecordingInfo Info)> _recCache = [];
 
-    /// <summary>Recordings the person may see (admin: all; others: their own), newest first.</summary>
-    public IReadOnlyList<RecordingInfo> Recordings(AuthUser who)
+    /// <summary>
+    /// Recordings the person may see (admin: all; others: their own), newest first. The games («Партии») are the finished ones;
+    /// <paramref name="withOnAir"/> also gives those still being played (to read the game on the air).
+    /// </summary>
+    public IReadOnlyList<RecordingInfo> Recordings(AuthUser who, bool withOnAir = false)
     {
         var list = new List<RecordingInfo>();
         if (!Directory.Exists(_logDir)) return list;
         lock (_lock)
+        {
+            var onAir = withOnAir ? new HashSet<string>() : OnAir();
             foreach (var f in new DirectoryInfo(_logDir).GetFiles("*.jsonl"))
             {
                 try
@@ -138,10 +246,11 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
                             a.RootElement.GetProperty("t").GetDateTimeOffset(), b.RootElement.GetProperty("t").GetDateTimeOffset(), count));
                         _recCache[key] = c;
                     }
-                    if (who.Role == Roles.Admin || c.Info.User == who.Username) list.Add(c.Info);
+                    if ((who.Role == Roles.Admin || c.Info.User == who.Username) && !onAir.Contains(c.Info.Game)) list.Add(c.Info);
                 }
                 catch (Exception ex) { log.LogWarning(ex, "Unreadable recording {File}", f.Name); }
             }
+        }
         return list.OrderByDescending(r => r.Last).ToList();
     }
 
@@ -149,37 +258,137 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
     public string? RecordingJson(AuthUser who, string game)
     {
         if (game.Length is 0 or > 60 || !game.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-')) return null;
-        if (Recordings(who).All(r => r.Game != game)) return null;
+        if (Recordings(who, withOnAir: true).All(r => r.Game != game)) return null;
         var path = Path.Combine(_logDir, game + ".jsonl");
         lock (_lock)
             return "{\"labels\":" + JsonSerializer.Serialize(Book().Labels, Json) + ",\"frames\":[" +
                    string.Join(",", File.ReadLines(path).Where(l => l.Length > 0)) + "]}";
     }
 
-    /// <summary>The recording turned into hands (deal, bids, tricks; <see cref="Belote.Live.LiveRecognizer"/>), or null when there is none for this person.</summary>
+    private readonly Dictionary<string, (long Length, int Labels, Belote.Live.LiveGame Game)> _recognized = [];
+    private int _labelsVersion;
+
+    /// <summary>
+    /// The recording turned into hands (deal, bids, tricks; <see cref="Belote.Live.LiveRecognizer"/>), or null when there is none
+    /// for this person. Also for the game being played right now: the page polls it while the table is on the air, so the result
+    /// is kept until the recording grows (or a card gets a name).
+    /// </summary>
     public Belote.Live.LiveGame? Recognize(AuthUser who, string game)
     {
-        if (game.Length is 0 or > 60 || !game.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-')) return null;
-        if (Recordings(who).All(r => r.Game != game)) return null;
+        if (!ValidName(game) || Recordings(who, withOnAir: true).All(r => r.Game != game)) return null;
+        return Analyze(game);
+    }
+
+    private static bool ValidName(string game) => game.Length is > 0 and <= 60 && game.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-');
+
+    /// <summary>Recognises a recording (cached until it grows or a card is named) and files what could not be recognised.</summary>
+    private Belote.Live.LiveGame? Analyze(string game)
+    {
         var path = Path.Combine(_logDir, game + ".jsonl");
         string[] lines;
         Dictionary<string, string> labels;
+        long length;
+        int version;
         lock (_lock)
         {
+            if (!File.Exists(path)) return null;
+            length = new FileInfo(path).Length;
+            version = _labelsVersion;
+            if (_recognized.TryGetValue(game, out var c) && c.Length == length && c.Labels == version) return c.Game;
             lines = File.ReadAllLines(path);
             labels = new Dictionary<string, string>(Book().Labels);
         }
-        return Belote.Live.LiveRecording.Recognize(lines, labels);
+        var (result, issues) = Belote.Live.LiveRecording.Analyze(lines, labels);
+        var user = "";
+        if (lines.FirstOrDefault(l => l.Length > 0) is { } first)
+            try
+            {
+                using var doc = JsonDocument.Parse(first);
+                user = doc.RootElement.TryGetProperty("user", out var u) ? u.GetString() ?? "" : "";
+            }
+            catch (JsonException) { }
+        lock (_lock)
+        {
+            if (_recognized.Count > 50) _recognized.Clear();
+            _recognized[game] = (length, version, result);
+            FileIssues(game, user, result, issues);
+        }
+        return result;
+    }
+
+    // ---- the journal of what was not recognised (data/live-issues.json): one entry per recording, replaced at every check,
+    // so a case the recognizer learned to handle disappears by itself.
+
+    private readonly string _issuesPath = paths.File("live-issues.json");
+    private Dictionary<string, GameIssues>? _issues;
+
+    private Dictionary<string, GameIssues> IssueBook()
+    {
+        if (_issues is not null) return _issues;
+        try { _issues = File.Exists(_issuesPath) ? JsonSerializer.Deserialize<Dictionary<string, GameIssues>>(File.ReadAllText(_issuesPath), Json) ?? [] : []; }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Cannot read {Path}", _issuesPath);
+            _issues = [];
+        }
+        return _issues;
+    }
+
+    /// <summary>Under <see cref="_lock"/>.</summary>
+    private void FileIssues(string game, string user, Belote.Live.LiveGame result, IReadOnlyList<Belote.Live.LiveIssue> found)
+    {
+        var book = IssueBook();
+        var list = found.Select(i => new IssueEntry(i.Kind.ToString(), i.Hand, i.Text, i.Key, i.Time)).ToList();
+        if (book.TryGetValue(game, out var old) && old.Issues.SequenceEqual(list) && old.Hands == result.Hands.Count) return;
+        if (list.Count == 0 && old is null) return;
+        if (list.Count == 0) book.Remove(game);
+        else book[game] = new GameIssues(game, user, DateTimeOffset.UtcNow, result.Hands.Count, list);
+        SaveIssues();
+    }
+
+    private void SaveIssues()
+    {
+        try { File.WriteAllText(_issuesPath, JsonSerializer.Serialize(IssueBook(), Json)); }
+        catch (Exception ex) { log.LogError(ex, "Cannot write {Path}", _issuesPath); }
+    }
+
+    /// <summary>What was not recognised, by recording (admin: all; others: their own), newest first.</summary>
+    public IReadOnlyList<GameIssues> Issues(AuthUser who)
+    {
+        lock (_lock)
+            return IssueBook().Values.Where(g => who.Role == Roles.Admin || g.User == who.Username)
+                .OrderByDescending(g => g.Issues.Count > 0 ? g.Issues[^1].Time : g.Checked).ToList();
+    }
+
+    /// <summary>Checks every recording again (after the recognizer or the card names changed); returns how many were checked.</summary>
+    public int CheckAll()
+    {
+        if (!Directory.Exists(_logDir)) return 0;
+        var games = new DirectoryInfo(_logDir).GetFiles("*.jsonl").Select(f => Path.GetFileNameWithoutExtension(f.Name)).Where(ValidName).ToList();
+        lock (_lock)
+        {
+            // recordings that are gone leave the journal
+            var book = IssueBook();
+            foreach (var g in book.Keys.Except(games).ToList()) book.Remove(g);
+        }
+        foreach (var g in games) Analyze(g);
+        return games.Count;
     }
 
     public void End(string userId)
     {
+        string? recording = null;
         lock (_lock)
             if (_sessions.TryGetValue(userId, out var s) && s.Live)
             {
                 s.Live = false;
                 s.Rev++;
+                recording = s.Recording;
+                // the agent left the table: the game is finished and goes to the games by itself
+                s.Saved = s.Recording is not null;
             }
+        // the table was left: check the whole game for the journal, also when nobody had the page open
+        if (recording is not null) Analyze(recording);
     }
 
     public void AddSprites(Dictionary<string, string> sprites)
@@ -211,6 +420,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
             var book = Book();
             if (string.IsNullOrEmpty(code)) book.Labels.Remove(fp);
             else book.Labels[fp] = code;
+            _labelsVersion++;
             SaveBook();
         }
     }
@@ -219,8 +429,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
     {
         lock (_lock)
             return _sessions.Values.Where(s => who.Role == Roles.Admin || s.Id == who.Id)
-                .Select(s => new LiveInfo(s.Id, s.User, s.Rev, s.Updated, s.Live && now - s.Updated < LiveFor,
-                    s.Snapshot.ValueKind == JsonValueKind.Object && s.Snapshot.TryGetProperty("cards", out var c) ? c.GetArrayLength() : 0))
+                .Select(s => Info(s, now))
                 .OrderByDescending(i => i.Updated).ToList();
     }
 
@@ -229,7 +438,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         lock (_lock)
         {
             if (!_sessions.TryGetValue(id, out var s) || (who.Role != Roles.Admin && s.Id != who.Id)) return null;
-            return (new LiveInfo(s.Id, s.User, s.Rev, s.Updated, s.Live && now - s.Updated < LiveFor, 0), s.Snapshot);
+            return (Info(s, now) with { Cards = 0 }, s.Snapshot);
         }
     }
 }

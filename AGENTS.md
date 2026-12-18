@@ -28,6 +28,8 @@ src/
     TurnClock.cs                 move time + reserve, pure (time passed in)
     Bots.cs                      IBot, RandomBot, GreedyBot, Bots.Create — decide from PlayerView only
     ExpertBot.cs                 strong bot: card counting + inference + sampled deals + exact search (see below)
+    ExpertOptions.cs             every ExpertBot tunable as plain data (stored per user, written by the settings popup)
+    HumanBot.cs                  how people bid, fitted to real decisions (the expert's model of a human opponent)
     DoubleDummySolver.cs         exact minimax over all move sequences of the rest of a hand (both hands known)
     InfoSetSearch.cs             endgame search over all consistent opponent hands (ExpertBot `InfoSetTricks`, off)
     CardMap.cs                   the bots' validation layer: all 24 cards placed (mine / played / opponent / stock / unknown)
@@ -38,25 +40,47 @@ src/
   Belote.Server/                 ASP.NET Core minimal API, serves the built web client from wwwroot
     Games/GameSession.cs         one server-authoritative match: seats, tokens, lock, clock, revision, long-poll wait
     Games/GameManager.cs         in-memory sessions, bot driver, GameClockService (1 s tick)
+    Games/IGameStore.cs          stored finished match (seed + rules + actions) and its review; NullGameStore without a DB
+    Games/SqlServerGameStore.cs  finished matches in SQL Server (`ConnectionStrings:Belote`; tables Games + Steps)
+    Games/StatsStore.cs          per-match records for the dashboards in data/games.jsonl (works without the DB)
+    Auth/UserStore.cs            users + their default settings, admin from config, cookie sessions, DataPaths (data/)
     Endpoints/GameEndpoints.cs   /api/* HTTP + WebSocket (same for browsers and agents)
+    Endpoints/AuthEndpoints.cs   login, users (admin), personal settings and dashboard, integrations (tunnel, Telegram)
+    Endpoints/AgentEndpoints.cs  desktop agent: download (zip + key), self-update, ping, collected games, live snapshots
+    Endpoints/LiveHandsDto.cs    recognised hands of a live recording as JSON
+    Services/AgentStore.cs       agent keys (hashes) and the agent build the site hands out (data/agent)
+    Services/LiveStore.cs        live mirror: the agents' latest snapshots of another site's table, recordings
+    Services/IntegrationSettings.cs  admin integration settings (data/integrations.json)
+    Services/TelegramService.cs  Telegram bot: match results, keyword that opens the tunnel
+    Services/TunnelService.cs    temporary Cloudflare quick tunnel (public https address for this server)
+    data/                        runtime data (users, tokens, games.jsonl, agent builds, live recordings); git-ignored
   Belote.Web/                    Vite + React 19 + TypeScript (no rules in the client)
     src/api.ts                   types mirroring the server JSON, API calls, seat tickets in localStorage
     src/cards.ts                 Russian labels for cards / actions / combinations / speech bubbles (eventText)
     src/PlayingCard.tsx          card face / back, pure CSS
-    src/App.tsx                  lobby: table of open games (player, code, target, combinations, timer) + one settings
-                                 panel (name, target, combinations, clock, bot) for both "create game" and "play vs bot"
+    src/App.tsx                  app shell: sign-in check, menu (mobile too), page switch, settings popup, open game
+    src/LoginPage.tsx            sign-in
+    src/Dashboard.tsx            personal dashboard (results vs bots / people)
+    src/LobbyPage.tsx            "Игры": table of open games + create game / play vs bot
+    src/GameSettingsForm.tsx     the game settings form (target, combinations, clock, bot) used by the lobby and settings
+    src/HistoryPage.tsx          finished matches, opens their review
+    src/LivePage.tsx             «Прямой эфир»: live mirror of another site's table, recordings with recognised hands
+    src/UsersPage.tsx            users (admin)
+    src/SettingsModal.tsx        settings popup: game defaults, bot, desktop agent, integrations (admin)
+    src/BotSettings.tsx          the bot tab of the settings popup (ExpertOptions)
     src/GameView.tsx             table over the seat WebSocket (bubbles, held trick, clocks)
     src/ReviewView.tsx           "Разбор партии": after the match, step by step with both hands and the bots' reasons
     src/index.css                felt table design + all animations (deal-in, fly-from-*, collect-*, bubble-*, flip-in)
+    src/ui.css                   app shell, login, dashboards, settings popup
   Belote.Live/                   PURE recognition of the live mirror: snapshots of the other site's table -> hands, bids, tricks,
                                  checked with the engine (LiveRecognizer; see docs/agents/server-features.md, "Live mirror")
-  Belote.Learn/                  self-play data for a learned bidding evaluator (`gen`; run on GitHub: Actions → Bidding data)
 tests/
   Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, showing, scoring, clocks, solver / infoset
                                  search / play inference, match odds, whole bot matches
 tools/
   Belote.Arena/                  console: duplicate games between two bots (seats swapped per seed), stats, CSV
   Belote.Agent/                  Windows tray agent (Chrome launcher, self-update); the site hands it out, see docs/agents/server-features.md
+  Belote.Learn/                  self-play data for a learned bidding evaluator (`gen`; run on GitHub: Actions → Bidding data)
 .github/workflows/arena.yml      the arena on GitHub's servers (manual run, resumable)
 scripts/random-agent.mjs         example external agent: plays a full match over HTTP
 docs/                            rules-ru.md, architecture.md, agent-protocol.md
@@ -64,7 +88,7 @@ docs/                            rules-ru.md, architecture.md, agent-protocol.md
 
 ## Run
 
-Prerequisites: .NET 10 SDK, Node 22+. A database is optional: live games are in memory; with `ConnectionStrings:Belote` (SQL Server, set in `appsettings.Development.json` for the dev machine: database `BeloteWeb`, Windows login) finished matches are also stored (see "Stored matches").
+Prerequisites: .NET 10 SDK, Node 22+. A database is optional: live games are in memory; with `ConnectionStrings:Belote` (SQL Server, set in `appsettings.Development.json` for the dev machine: database `BeloteWeb`, Windows login) finished matches are also stored (see "Stored matches"). Users, settings and dashboard stats are files in `src/Belote.Server/data/` and need no database.
 
 Dev (two terminals):
 ```

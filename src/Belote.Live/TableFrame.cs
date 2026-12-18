@@ -10,8 +10,11 @@ public enum Side { Bottom, Top }
 /// <summary>Where a card is drawn on the other site's table.</summary>
 public enum Zone { BottomHand, TopHand, BoardFirst, BoardSecond, BeatBottom, BeatTop, Desk, OpenCard, Other }
 
-/// <summary>One card of a snapshot. <see cref="Card"/> is null for a face-down card or a drawing nobody has named yet.</summary>
-public sealed record FrameCard(Zone Zone, Card? Card, double X, double Y);
+/// <summary>
+/// One card of a snapshot. <see cref="Card"/> is null for a face-down card or a drawing nobody has named yet;
+/// <see cref="Unnamed"/> = the fingerprint of a face-up drawing that has no name (null otherwise).
+/// </summary>
+public sealed record FrameCard(Zone Zone, Card? Card, double X, double Y, string? Unnamed = null);
 
 /// <summary>One visible text of a snapshot (<see cref="Class"/> = the first class name of its element).</summary>
 public sealed record FrameText(string Text, string Class, double X, double Y);
@@ -62,8 +65,13 @@ public sealed record TableFrame(DateTimeOffset Time, string? Game, bool Guest, d
                 var cls = Str(c, "cls") ?? "";
                 var back = c.TryGetProperty("back", out var b) && b.ValueKind == JsonValueKind.True;
                 Card? card = null;
-                if (!back && Str(c, "fp") is { } fp && labels.TryGetValue(fp, out var code) && TryCard(code, out var parsed)) card = parsed;
-                cards.Add(new FrameCard(ZoneOf(cls), card, Num(c, "x"), Num(c, "y")));
+                string? unnamed = null;
+                if (!back && Str(c, "fp") is { Length: > 0 } fp)
+                {
+                    if (labels.TryGetValue(fp, out var code) && TryCard(code, out var parsed)) card = parsed;
+                    else unnamed = fp;
+                }
+                cards.Add(new FrameCard(ZoneOf(cls), card, Num(c, "x"), Num(c, "y"), unnamed));
             }
         var texts = new List<FrameText>();
         if (snapshot.TryGetProperty("texts", out var ts) && ts.ValueKind == JsonValueKind.Array)

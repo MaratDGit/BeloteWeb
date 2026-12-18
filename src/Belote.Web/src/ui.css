@@ -1428,11 +1428,43 @@ body:not(:has(.game-page)) {
   }
 }
 
-/* live tab: the card keeps its old width (the tabs above stay in the left corner) */
+/* live tab: the card keeps its width (the tabs above stay in the left corner) */
 .live-page:not(.live-full) > .panel {
-  max-width: 1200px;
+  max-width: 1500px;
   width: 100%;
 }
+/* the table on the air (a bit smaller) and, on the right, the game recognised so far */
+.live-air-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.live-air { display: grid; grid-template-columns: minmax(0, 760px); gap: 16px; align-items: start; }
+.live-air.with-rec { grid-template-columns: minmax(0, 760px) minmax(300px, 1fr); }
+.live-air-rec { max-height: calc(100dvh - 170px); overflow-y: auto; padding-right: 4px; }
+@media (max-width: 1000px) {
+  .live-air.with-rec { grid-template-columns: 1fr; }
+  .live-air-rec { max-height: none; }
+}
+
+/* the journal of what was not recognised */
+.live-issues { max-width: 1200px; }
+.live-issues h4 { margin: 10px 0 4px; }
+.live-issue-table { border-collapse: collapse; width: 100%; }
+.live-issue-table td { padding: 4px 8px; border-bottom: 1px solid var(--line, #2a3340); vertical-align: middle; }
+.live-issue-card { height: 44px; vertical-align: middle; border-radius: 3px; }
+.live-issue {
+  display: grid;
+  grid-template-columns: 130px 90px 170px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line, #2a3340);
+  padding: 6px 4px;
+  color: inherit;
+  cursor: pointer;
+}
+.live-issue:hover { background: #7aa2ff14; }
+@media (max-width: 700px) { .live-issue { grid-template-columns: 1fr 1fr; } }
 
 /* settings popup */
 .modal .primary.small {
