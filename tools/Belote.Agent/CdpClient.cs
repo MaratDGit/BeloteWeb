@@ -32,11 +32,14 @@ public sealed class CdpClient : IDisposable
     }
 
     /// <summary>One protocol call; returns its <c>result</c> object, or null when the browser answered with an error.</summary>
-    public async Task<JsonElement?> CallAsync(string method, object parameters, TimeSpan timeout)
+    /// <param name="sessionId">A target session on the browser connection (<c>Target.attachToTarget</c> with flatten), or null.</param>
+    public async Task<JsonElement?> CallAsync(string method, object parameters, TimeSpan timeout, string? sessionId = null)
     {
         using var cts = new CancellationTokenSource(timeout);
         var id = ++_id;
-        var req = JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = parameters });
+        var req = sessionId is null
+            ? JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = parameters })
+            : JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = parameters, sessionId });
         await _ws.SendAsync(req, WebSocketMessageType.Text, true, cts.Token);
         var buffer = new byte[64 * 1024];
         while (true)

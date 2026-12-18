@@ -41,7 +41,7 @@ public sealed class TrayApp : ApplicationContext
         {
             try
             {
-                if (ChromeLauncher.Open() is { } error) Say(error);
+                if (ChromeLauncher.Open(_config?.Server) is { } error) Say(error);
             }
             catch (Exception ex)
             {
