@@ -93,6 +93,22 @@ latest snapshot per user, every changed one appended to the RECORDING of its gam
 drawings and names in `data/live-cards.json`. `GET /api/live` (own sessions; admin: all), `GET /api/live/{id}?since=rev`
 (polled every 0.6 s), `GET /api/live/sprite/{fp}`, `PUT /api/live/labels {fp, code}` (admin: names a fingerprint, e.g. `JC`,
 24 values in all, done once). The page draws the cards (as `<img>` of the sprite, isolated from the page's duplicate svg ids) and
-texts where the other page had them; unnamed cards have a dashed outline. **Not yet:** turning the snapshots into moves, bids,
-tricks (needs the table's real class names: the first real game's `data/live/*.jsonl` shows them). The scripts were tested on the card
-HTML the user supplied (`card.txt`) in headless Chrome; the table DOM of a live game was not seen before the first test.
+texts where the other page had them; unnamed cards have a dashed outline. **Recognition (`src/Belote.Live`, pure, 2026-12-18):** `TableFrame.Parse` turns a snapshot into zones (bottom / top hand by
+`cardsContainer[.player]`, `board_first_card` = lead, `board_second_card` = answer, `last-beat.player|opponent` = the last trick moved to its
+winner, `trumpcard` = the offered card, shown only while bidding and sometimes during trick 1, `desk_cards` = the stock, there all hand) and
+texts (the bubble `notification-text`: its side = above / below half the page height; `scoreBar_*`; in a history replay «N / M» = hand N).
+`LiveRecognizer` cuts hands (a replay: the hand number, a rewind is skipped; live / guest: the offered card or the status bubble
+«Ղոզի ընտրություն...» appearing with an empty board after cards were played), reads bids («Չեմ ուզում» pass, «Վերցնում եմ» take,
+«Վերցնում եմ առանց տակի քարտի» take without the card) and other bubbles as calls (declarations «Թերզ» «50» «100» «Չորս թուղթ», «Բլոտ» /
+«Ռե բլոտ», «Նետել քարտերը» thrown cards, «Հանձնվել» surrender, «Ժամանակը ավարտվեց» time over, «Կրկնապատկել» / «Ընդունել» double /
+accept: the site has doubling, our rules do not), builds tricks from lead / answer / last-trick sets (a trick seen only in the last-trick
+zone gets a guessed order, `OrderSure = false`; the previous hand's last trick drawn again at the next deal is ignored), takes the elder
+from the hand that got smaller at the first lead, the trump from a round-1 take (the offered card's suit) or else from the tricks (the
+only suit, or «бой», under which every trick went to the side the page moved it to; «Բլոտ» narrows it), and checks the hand with the
+engine (`CardValues.TrickWinner`, `BeloteGame.LegalCards` for a side whose 9 cards are known: the person's own in a replay, the other's when
+all 9 were played). Every mismatch is a `Problems` line (Russian, shown in red on the page). On the 25 recordings of 2026-12-17/18:
+113 of 116 hands consistent (every replay hand; the 3 others: the bid bubble's side contradicts the first lead). Test:
+`LiveRecognizerTests` (60 engine hands drawn as the site draws them, in both modes, must come back exactly; plus the local recordings when
+`src/Belote.Server/data/live` exists, report to the file in `LIVE_REPORT`). `GET /api/live/recordings/{game}/hands` (`LiveStore.Recognize`,
+`LiveHandsDto`) feeds «Распознанная игра» under the replay (click a hand = jump to it). **Next:** match the hands with the score table
+«Հաշիվ» at the end of a match (`round_score-details` «(55+20)»), declarations' cards, and the review of the person's moves by the bot.

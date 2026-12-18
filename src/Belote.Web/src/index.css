@@ -1850,3 +1850,19 @@ button:disabled {
     overscroll-behavior: contain;
   }
 }
+
+/* «Прямой эфир» → «Записи партий»: one recognised hand (red when it does not fit the rules) */
+.live-hand {
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.live-hand:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.live-hand-bad {
+  border-color: #c0392b;
+}

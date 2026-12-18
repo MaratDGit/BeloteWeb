@@ -90,6 +90,10 @@ public static class AgentEndpoints
             live.RecordingJson(AuthEndpoints.Current(http)!, game) is { } json
                 ? Results.Text(json, "application/json")
                 : Results.NotFound(new { error = "Записи нет." }));
+        view.MapGet("/recordings/{game}/hands", (string game, HttpContext http, LiveStore live) =>
+            live.Recognize(AuthEndpoints.Current(http)!, game) is { } g
+                ? Results.Ok(LiveHandsDto.From(g))
+                : Results.NotFound(new { error = "Записи нет." }));
         view.MapGet("/{id}", (string id, long? since, HttpContext http, LiveStore live, TimeProvider time) =>
         {
             var g = live.Get(AuthEndpoints.Current(http)!, id, time.GetUtcNow());

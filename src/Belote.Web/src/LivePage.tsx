@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type LiveFrame, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSnapshot } from './api'
+import { api, type LiveFrame, type LiveHand, type LiveHands, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSide, type LiveSnapshot } from './api'
 
 const RANKS = ['9', '10', 'J', 'Q', 'K', 'A']
 const SUITS: [string, string][] = [['C', '♣'], ['D', '♦'], ['H', '♥'], ['S', '♠']]
@@ -338,6 +338,111 @@ function Replay({ game, labels, onPick, isAdmin }: { game: string; labels: Recor
       </div>
       <Mirror snap={frame.snapshot} labels={all} onPick={onPick} dim={false} />
       <ScoreTable frames={data.frames} />
+      <HandsView
+        game={game}
+        onJump={(t) => {
+          const k = data.frames.findIndex((f) => f.t >= t)
+          if (k >= 0) {
+            setPlaying(false)
+            setI(k)
+          }
+        }}
+      />
+    </div>
+  )
+}
+
+const SUIT_NAMES: Record<string, string> = { C: 'трефы', D: 'бубны', H: 'черви', S: 'пики', NT: 'бой (без козыря)' }
+
+function Code({ c }: { c: string | null }) {
+  if (!c) return <span className="muted">?</span>
+  return <b style={{ color: isRed(c) ? '#c0392b' : undefined }}>{prettyCode(c)}</b>
+}
+
+/** What the server recognised in the recording: hand by hand, the bids, the trump and every trick (click a hand to see it). */
+function HandsView({ game, onJump }: { game: string; onJump: (t: string) => void }) {
+  const [data, setData] = useState<LiveHands>()
+  const [error, setError] = useState<string>()
+  useEffect(() => {
+    api.liveHands(game).then(setData).catch((e) => setError(String(e.message ?? e)))
+  }, [game])
+  if (error) return <div className="form-error">{error}</div>
+  if (!data) return <div className="muted small">Распознаю игру…</div>
+  const who = (s: LiveSide | null) => (s === null ? '?' : data.guest ? (s === 'bottom' ? 'P1 (снизу)' : 'P2 (сверху)') : s === 'bottom' ? 'Вы' : 'Соперник')
+  return (
+    <div className="stack">
+      <h3>
+        Распознанная игра: {data.hands.length} раздач, без противоречий {data.consistent}
+      </h3>
+      <p className="muted small">
+        Сервер переводит кадры в раздачи, торговлю и взятки и проверяет каждую раздачу правилами (кто взял взятку, ход в масть). Красным — где
+        распознанное не сходится с правилами. Нажмите на раздачу, чтобы перейти к ней в записи.
+      </p>
+      {data.hands.map((h) => (
+        <HandCard key={h.number} h={h} who={who} onJump={onJump} />
+      ))}
+    </div>
+  )
+}
+
+function HandCard({ h, who, onJump }: { h: LiveHand; who: (s: LiveSide | null) => string; onJump: (t: string) => void }) {
+  const bidText = (k: string) => (k === 'pass' ? 'пас' : k === 'take' ? 'беру' : 'беру без карты')
+  const flags = [h.partial && 'запись началась посреди раздачи', h.cut && 'запись оборвалась', h.conceded && 'раздача закончена досрочно'].filter(Boolean)
+  return (
+    <div className={`live-hand${h.problems.length ? " live-hand-bad" : ""}`} style={{ cursor: 'pointer' }} onClick={() => onJump(h.start)}>
+      <div>
+        <b>Раздача {h.number}</b>
+        {h.openCard && (
+          <>
+            {' '}
+            · открыта <Code c={h.openCard} />
+          </>
+        )}
+        {' '}· козырь: {h.trumpKnown ? <b>{SUIT_NAMES[h.trump ?? 'NT']}</b> : <span className="muted">не ясен ({h.trumpHow})</span>}
+        {h.taker && <> · заказал: {who(h.taker)}</>}
+        {h.pointsBottom !== null && h.pointsTop !== null && (
+          <>
+            {' '}
+            · очки за взятки: {who('bottom')} {h.pointsBottom}, {who('top')} {h.pointsTop}
+          </>
+        )}
+        {h.scoreBefore && h.scoreAfter && (h.scoreAfter.bottom !== h.scoreBefore.bottom || h.scoreAfter.top !== h.scoreBefore.top) && (
+          <>
+            {' '}
+            · счёт {h.scoreBefore.bottom}:{h.scoreBefore.top} → {h.scoreAfter.bottom}:{h.scoreAfter.top}
+          </>
+        )}
+      </div>
+      {flags.length > 0 && <div className="muted small">{flags.join(' · ')}</div>}
+      {h.bids.length > 0 && (
+        <div className="small">
+          Торговля: {h.bids.map((b) => `${who(b.side)} — ${bidText(b.kind)}`).join(', ')}
+        </div>
+      )}
+      {h.calls.length > 0 && <div className="small">Объявления и реплики: {h.calls.map((c) => `${who(c.side)}: «${c.text}»`).join(', ')}</div>}
+      {h.bottomCards && (
+        <div className="small">
+          Карты ({who('bottom')}):{' '}
+          {h.bottomCards.map((c) => (
+            <span key={c}>
+              <Code c={c} />{' '}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="small">
+        {h.tricks.map((t) => (
+          <span key={t.number} style={{ marginRight: 12, whiteSpace: 'nowrap' }} title={t.orderSure ? undefined : 'порядок карт угадан'}>
+            {t.number}. <Code c={t.lead} />–<Code c={t.answer} /> → {t.winner ? who(t.winner) : '?'}
+            {t.orderSure ? '' : '~'}
+          </span>
+        ))}
+      </div>
+      {h.problems.map((p) => (
+        <div key={p} className="form-error small">
+          {p}
+        </div>
+      ))}
     </div>
   )
 }

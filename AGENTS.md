@@ -48,6 +48,8 @@ src/
     src/GameView.tsx             table over the seat WebSocket (bubbles, held trick, clocks)
     src/ReviewView.tsx           "Разбор партии": after the match, step by step with both hands and the bots' reasons
     src/index.css                felt table design + all animations (deal-in, fly-from-*, collect-*, bubble-*, flip-in)
+  Belote.Live/                   PURE recognition of the live mirror: snapshots of the other site's table -> hands, bids, tricks,
+                                 checked with the engine (LiveRecognizer; see docs/agents/server-features.md, "Live mirror")
   Belote.Learn/                  self-play data for a learned bidding evaluator (`gen`; run on GitHub: Actions → Bidding data)
 tests/
   Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, showing, scoring, clocks, solver / infoset

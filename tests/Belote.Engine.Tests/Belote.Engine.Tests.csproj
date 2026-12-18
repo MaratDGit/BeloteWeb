@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Belote.Engine\Belote.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Belote.Live\Belote.Live.csproj" />
   </ItemGroup>
 
 </Project>

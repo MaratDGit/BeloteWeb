@@ -156,6 +156,22 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
                    string.Join(",", File.ReadLines(path).Where(l => l.Length > 0)) + "]}";
     }
 
+    /// <summary>The recording turned into hands (deal, bids, tricks; <see cref="Belote.Live.LiveRecognizer"/>), or null when there is none for this person.</summary>
+    public Belote.Live.LiveGame? Recognize(AuthUser who, string game)
+    {
+        if (game.Length is 0 or > 60 || !game.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-')) return null;
+        if (Recordings(who).All(r => r.Game != game)) return null;
+        var path = Path.Combine(_logDir, game + ".jsonl");
+        string[] lines;
+        Dictionary<string, string> labels;
+        lock (_lock)
+        {
+            lines = File.ReadAllLines(path);
+            labels = new Dictionary<string, string>(Book().Labels);
+        }
+        return Belote.Live.LiveRecording.Recognize(lines, labels);
+    }
+
     public void End(string userId)
     {
         lock (_lock)

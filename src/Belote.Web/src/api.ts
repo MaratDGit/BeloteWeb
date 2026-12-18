@@ -399,6 +399,7 @@ export const api = {
   liveGet: (id: string, since?: number) => request<LiveFrame>('GET', `/api/live/${encodeURIComponent(id)}${since === undefined ? '' : `?since=${since}`}`),
   liveRecordings: () => request<LiveRecording[]>('GET', '/api/live/recordings'),
   liveRecording: (game: string) => request<LiveRecordingData>('GET', `/api/live/recordings/${encodeURIComponent(game)}`),
+  liveHands: (game: string) => request<LiveHands>('GET', `/api/live/recordings/${encodeURIComponent(game)}/hands`),
   liveLabel: (fp: string, code: string | null) => request<unknown>('PUT', '/api/live/labels', { fp, code }),
 
   agentInfo: () => request<AgentInfo>('GET', '/api/me/agent'),
@@ -457,6 +458,40 @@ export interface LiveRecording {
   first: string
   last: string
   frames: number
+}
+/** A recording turned into hands by the server (deal, bids, tricks), checked against the rules: problems = where it does not fit. */
+export type LiveSide = 'bottom' | 'top'
+export interface LiveHand {
+  number: number
+  partial: boolean
+  cut: boolean
+  conceded: boolean
+  openCard: string | null
+  elder: LiveSide | null
+  taker: LiveSide | null
+  trumpKnown: boolean
+  /** suit letter, 'NT' for «бой», null when unknown */
+  trump: string | null
+  trumpHow: string
+  bids: { side: LiveSide; kind: 'pass' | 'take' | 'takewithoutcard'; text: string }[]
+  calls: { side: LiveSide; text: string }[]
+  bottomCards: string[] | null
+  topCards: string[] | null
+  tricks: { number: number; leader: LiveSide; lead: string; answer: string | null; winner: LiveSide | null; orderSure: boolean }[]
+  pointsBottom: number | null
+  pointsTop: number | null
+  scoreBefore: { bottom: number; top: number } | null
+  scoreAfter: { bottom: number; top: number } | null
+  start: string
+  end: string
+  problems: string[]
+}
+export interface LiveHands {
+  game: string | null
+  guest: boolean
+  frames: number
+  consistent: number
+  hands: LiveHand[]
 }
 export interface LiveRecordingData {
   labels: Record<string, string>
