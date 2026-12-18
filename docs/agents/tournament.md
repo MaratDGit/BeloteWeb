@@ -124,3 +124,20 @@ Matchups `C* | expert ; expert:infer=1 | expert ; expert | expert`, paired again
 
 R6 target 51, seeds from 700001, [run 50180571950](https://github.com/MaratDGit/BeloteWeb/actions/runs/50180571950):
 C* +0.098 ± 0.125 units (z 1.5), match wins +0.5% ± 1.1%; `expert:infer=1` +0.000 ± 0.066, +0.1% ± 0.6%.
+
+R6 target 101, seeds from 800001, [run 50180577016](https://github.com/MaratDGit/BeloteWeb/actions/runs/50180577016):
+C* +0.076 ± 0.092 units (z 1.6), match wins +1.0% ± 1.2%; `expert:infer=1` +0.023 ± 0.059, +0.7% ± 0.8%.
+
+## Summary (2026-12-18)
+
+- **No setting passes the acceptance rule** (95% interval of the gain above zero, confirmed on fresh seeds): the defaults
+  stay. The current `expert` is already at a plateau: options move a hand by < 0.1 units and matches by < ±1%.
+- **Best candidate: `play=1600,bid=480,infer=1`.** Positive almost everywhere (R4 51 +0.27, R5 7 of 8 modes, mean +0.10;
+  R6 51 +0.10, 101 +0.08 units; match wins +0.5% / +1.0%), but never confirmed alone, not at 101 in R4b, and 4× slower
+  (≈ 0.85 s instead of 0.2 s per move on one thread). A possible "strong" level for the site, not a new default.
+- **`infer=1` (PlayInference)**: small, consistent lean (+0.0 to +0.07 units, +0.1% to +0.7% wins); costs nothing.
+  Candidate for a default after one larger run.
+- **`match=1` stays** (proven: −1.3% / −2.0% match wins without it). `strict` never changes a move at default margins.
+  `hide`, `infoset`, `humanopp`, thresholds, margins: noise.
+- The base bot beats `human` (the owner's bidding style) by +0.7 units per hand, 56–58% of matches.
+- Next gains must come from new methods (the learned bidding evaluator, `Belote.Learn`), not from these switches.
