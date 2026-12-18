@@ -208,15 +208,17 @@ export function BotTab({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
         {o.infoSetTricks > 0 && num('infoSetMaxWorlds', 'Максимум возможных рук', 'Если рук больше — используется обычная выборка (иначе слишком долго).', 10, 2000, 10, 'По умолчанию 400.')}
       </Group>
 
-      <div className="row-buttons">
-        <button className="primary" onClick={save}>
-          Сохранить
-        </button>
-        <button className="secondary" disabled={!defaults} onClick={() => defaults && setO(defaults)}>
-          По умолчанию
-        </button>
+      <div className="sticky-foot">
+        {msg && <div className={msg.ok ? 'form-ok' : 'form-error'}>{msg.text}</div>}
+        <div className="row-buttons">
+          <button className="primary" onClick={save}>
+            Сохранить
+          </button>
+          <button className="secondary" disabled={!defaults} onClick={() => defaults && setO(defaults)}>
+            По умолчанию
+          </button>
+        </div>
       </div>
-      {msg && <div className={msg.ok ? 'form-ok' : 'form-error'}>{msg.text}</div>}
     </div>
   )
 }

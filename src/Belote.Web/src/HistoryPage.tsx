@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api, type HistoryItem } from './api'
 import { END_REASON } from './cards'
 import { ReviewView } from './ReviewView'
@@ -10,6 +10,19 @@ interface Filter {
   reason: string
   from: string
   to: string
+}
+const PAGE_SIZES = [10, 20, 50, 100]
+
+/** Human text of every active filter, for the chips in the card header. */
+function filterChips(f: Filter): { key: keyof Filter; text: string }[] {
+  const out: { key: keyof Filter; text: string }[] = []
+  if (f.player) out.push({ key: 'player', text: `Игрок: ${f.player}` })
+  if (f.result) out.push({ key: 'result', text: f.result === 'first' ? 'Победил первый' : 'Победил второй' })
+  if (f.target) out.push({ key: 'target', text: `До ${f.target}` })
+  if (f.reason) out.push({ key: 'reason', text: f.reason === 'score' ? 'Набраны очки' : 'Время, выход, сдача' })
+  if (f.from) out.push({ key: 'from', text: `С ${f.from.split('-').reverse().join('.')}` })
+  if (f.to) out.push({ key: 'to', text: `По ${f.to.split('-').reverse().join('.')}` })
+  return out
 }
 const NO_FILTER: Filter = { player: '', target: '', result: '', reason: '', from: '', to: '' }
 
@@ -115,19 +128,41 @@ export function HistoryPage({ isAdmin }: { isAdmin: boolean }) {
       setError(String((e as Error).message ?? e))
     }
   }
-  const active = Object.values(filter).filter(Boolean).length
-  const shown = past?.filter((h) => matches(h, filter))
+  const chips = filterChips(filter)
+  const shown = useMemo(() => past?.filter((h) => matches(h, filter)), [past, filter])
+  const [page, setPage] = useState(0)
+  const [pageSize, setPageSize] = useState(20)
+  const total = shown?.length ?? 0
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+  const cur = Math.min(page, pages - 1)
+  const rows = shown?.slice(cur * pageSize, cur * pageSize + pageSize)
+  useEffect(() => setPage(0), [filter, pageSize])
 
   useEffect(() => {
     api.history().then(setPast).catch(() => setPast([]))
   }, [])
 
   return (
-    <section className="panel">
-      <div className="panel-head">
+    <section className="panel history-card">
+      <div className="panel-head history-head">
         <h3>История партий</h3>
+        <div className="filter-chips">
+          {chips.map((c) => (
+            <span key={c.key} className="filter-chip">
+              {c.text}
+              <button type="button" aria-label="Убрать фильтр" onClick={() => setFilter({ ...filter, [c.key]: '' })}>
+                ✕
+              </button>
+            </span>
+          ))}
+          {chips.length > 1 && (
+            <button type="button" className="ghost small" onClick={() => setFilter(NO_FILTER)}>
+              Очистить всё
+            </button>
+          )}
+        </div>
         <button className="secondary small" onClick={() => setFilterOpen(true)}>
-          Фильтр{active > 0 ? ` (${active})` : ''}
+          Фильтр
         </button>
       </div>
       {error && <div className="form-error">{error}</div>}
@@ -138,7 +173,7 @@ export function HistoryPage({ isAdmin }: { isAdmin: boolean }) {
       ) : shown.length === 0 ? (
         <div className="muted empty-games">Ничего не найдено по фильтру.</div>
       ) : (
-        <div className="games-table-wrap">
+        <div className="games-table-wrap history-body">
           <table className="games-table">
             <thead>
               <tr>
@@ -151,7 +186,7 @@ export function HistoryPage({ isAdmin }: { isAdmin: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {shown.map((h) => {
+              {rows?.map((h) => {
                 const nm = (s?: { name?: string }) => s?.name ?? 'игрок'
                 return (
                   <tr key={h.key}>
@@ -179,6 +214,34 @@ export function HistoryPage({ isAdmin }: { isAdmin: boolean }) {
               })}
             </tbody>
           </table>
+        </div>
+      )}
+      {shown && shown.length > 0 && (
+        <div className="history-foot">
+          <span className="muted small">
+            {cur * pageSize + 1}–{Math.min(total, cur * pageSize + pageSize)} из {total}
+          </span>
+          <div className="pager">
+            <label className="muted small">
+              на странице{' '}
+              <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
+                {PAGE_SIZES.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="secondary small" disabled={cur === 0} onClick={() => setPage(cur - 1)} aria-label="Назад">
+              ‹
+            </button>
+            <span className="small">
+              {cur + 1} / {pages}
+            </span>
+            <button className="secondary small" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)} aria-label="Вперёд">
+              ›
+            </button>
+          </div>
         </div>
       )}
       {filterOpen && (

@@ -69,12 +69,13 @@ public static class AuthEndpoints
         me.MapGet("/settings", (HttpContext http, UserStore users) => users.GetSettings(Current(http)!.Id));
         me.MapPut("/settings", (UserGameSettings s, HttpContext http, UserStore users) =>
             users.SetSettings(Current(http)!.Id, s) is { } e ? Results.BadRequest(new { error = e }) : Results.Ok(users.GetSettings(Current(http)!.Id)));
-        me.MapGet("/dashboard", (string? userId, HttpContext http, StatsStore stats) =>
+        me.MapGet("/dashboard", (string? userId, string? from, string? to, HttpContext http, StatsStore stats) =>
         {
             var u = Current(http)!;
+            DateTime? Day(string? v) => DateTime.TryParseExact(v, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
             // The admin may look at any user's dashboard.
             var target = u.Role == Roles.Admin && !string.IsNullOrEmpty(userId) ? userId : u.Id;
-            return Results.Ok(stats.Build(target));
+            return Results.Ok(stats.Build(target, Day(from), Day(to)));
         });
 
         // ---- admin: users

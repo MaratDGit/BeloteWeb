@@ -1,8 +1,4 @@
 using System.Diagnostics;
-using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Sockets;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -14,8 +10,8 @@ public sealed record TunnelStatus(string State, string? Url, DateTimeOffset? Exp
 /// <summary>
 /// A temporary Cloudflare "quick tunnel" (<c>cloudflared tunnel --url http://localhost:PORT</c>): a public
 /// https://….trycloudflare.com address for this server, open until stopped or until the time runs out.
-/// cloudflared prints the address before Cloudflare serves it (and sometimes Cloudflare never does: error 1016, no DNS
-/// record), so the address is given out only after a request through it reached this server.
+/// The address is given out once cloudflared reports a registered connection (as in Partnerly); it is not checked
+/// further, so if Cloudflare publishes no DNS record for it (error 1016) the link will not open: try again later.
 /// </summary>
 public sealed partial class TunnelService(IConfiguration config, IServer server, ILogger<TunnelService> log) : IHostedService
 {
@@ -26,6 +22,7 @@ public sealed partial class TunnelService(IConfiguration config, IServer server,
     private string? _url, _error;
     private DateTimeOffset? _expires;
     private TaskCompletionSource<string?>? _ready;
+    private TaskCompletionSource? _registered;
     private string? _lastLine;
 
     [GeneratedRegex(@"https://[a-z0-9-]+\.trycloudflare\.com", RegexOptions.IgnoreCase)]
@@ -75,6 +72,7 @@ public sealed partial class TunnelService(IConfiguration config, IServer server,
             {
                 if (_state != "starting") return Status; // stopped meanwhile
                 _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _registered = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 wait = _ready.Task;
                 try
                 {
@@ -125,23 +123,11 @@ public sealed partial class TunnelService(IConfiguration config, IServer server,
             }
             return Status;
         }
+        // The address is printed a little before the tunnel works: wait for the connection, but not for long.
+        Task? registered;
         Process? process;
-        lock (_lock) process = _process;
-        if (!await ReachableAsync(url, process))
-        {
-            bool mine;
-            lock (_lock) mine = _process == process && _state == "starting";
-            if (mine)
-            {
-                Stop();
-                lock (_lock)
-                {
-                    _state = "error";
-                    _error = "Cloudflare выдал адрес, но он не открывается (ошибка на стороне Cloudflare). Попробуйте позже или обновите cloudflared.";
-                }
-            }
-            return Status;
-        }
+        lock (_lock) { process = _process; registered = _registered?.Task; }
+        if (registered is not null) await Task.WhenAny(registered, Task.Delay(TimeSpan.FromSeconds(15)));
         lock (_lock)
         {
             if (_process != process || _state != "starting") return Status; // stopped meanwhile
@@ -162,6 +148,7 @@ public sealed partial class TunnelService(IConfiguration config, IServer server,
         if (line is null) return;
         log.LogDebug("cloudflared: {Line}", line);
         if (line.Length > 0 && !line.Contains("Thank you for trying")) lock (_lock) if (_process == p) _lastLine = line.Length > 200 ? line[..200] : line;
+        if (line.Contains("Registered tunnel connection", StringComparison.OrdinalIgnoreCase)) lock (_lock) if (_process == p) _registered?.TrySetResult();
         var m = UrlPattern().Match(line);
         if (!m.Success) return;
         lock (_lock)
@@ -170,93 +157,6 @@ public sealed partial class TunnelService(IConfiguration config, IServer server,
             _ready?.TrySetResult(m.Value);
         }
         log.LogInformation("Tunnel address: {Url}, checking that it answers", m.Value);
-    }
-
-    private static readonly HttpClient Doh = new() { Timeout = TimeSpan.FromSeconds(10) };
-
-    /// <summary>
-    /// Waits up to 2.5 minutes until a request to <paramref name="url"/> reaches this server. The name is resolved over
-    /// DNS-over-HTTPS (Cloudflare 1.1.1.1), not by Windows, so an early "no such name" is not cached on this machine.
-    /// If the check itself cannot run (no DoH), the address is accepted unchecked.
-    /// </summary>
-    private async Task<bool> ReachableAsync(string url, Process? process)
-    {
-        var host = new Uri(url).Host;
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(150);
-        var checkedOnce = false;
-        string last = "no answer";
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            lock (_lock) if (_process != process || _state != "starting") return false;
-            try
-            {
-                var ip = await ResolveAsync(host);
-                checkedOnce = true;
-                if (ip is null) last = "no DNS record yet";
-                else
-                {
-                    var code = await GetThroughAsync(url, ip);
-                    if (code < 500)
-                    {
-                        log.LogInformation("Tunnel open: {Url}", url);
-                        return true;
-                    }
-                    last = $"HTTP {code}";
-                }
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or SocketException)
-            {
-                last = ex.Message;
-            }
-            await Task.Delay(TimeSpan.FromSeconds(3));
-        }
-        if (!checkedOnce)
-        {
-            log.LogWarning("Tunnel {Url}: could not check it ({Last}), giving it out unchecked", url, last);
-            return true;
-        }
-        log.LogWarning("Tunnel {Url} does not answer: {Last}", url, last);
-        return false;
-    }
-
-    /// <summary>The first IPv4 address of <paramref name="host"/> from Cloudflare's DNS-over-HTTPS, null if none.</summary>
-    private static async Task<IPAddress?> ResolveAsync(string host)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Get, $"https://cloudflare-dns.com/dns-query?name={Uri.EscapeDataString(host)}&type=A");
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/dns-json"));
-        using var res = await Doh.SendAsync(req);
-        res.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-        if (!doc.RootElement.TryGetProperty("Answer", out var answers)) return null;
-        foreach (var a in answers.EnumerateArray())
-            if (a.TryGetProperty("type", out var t) && t.GetInt32() == 1 && IPAddress.TryParse(a.GetProperty("data").GetString(), out var ip))
-                return ip;
-        return null;
-    }
-
-    /// <summary>Status code of GET <paramref name="url"/>, connecting to <paramref name="ip"/> (TLS still checks the name).</summary>
-    private static async Task<int> GetThroughAsync(string url, IPAddress ip)
-    {
-        using var handler = new SocketsHttpHandler
-        {
-            ConnectCallback = async (ctx, ct) =>
-            {
-                var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try
-                {
-                    await socket.ConnectAsync(ip, ctx.DnsEndPoint.Port, ct);
-                    return new NetworkStream(socket, ownsSocket: true);
-                }
-                catch
-                {
-                    socket.Dispose();
-                    throw;
-                }
-            },
-        };
-        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
-        using var res = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-        return (int)res.StatusCode;
     }
 
     private void OnExited(Process p)

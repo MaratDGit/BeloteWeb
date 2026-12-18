@@ -4,16 +4,6 @@ import { BOT_LABEL } from './cards'
 
 const pct = (w: number, g: number) => (g ? Math.round((w / g) * 100) : 0)
 
-function Tile({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
-  return (
-    <div className="tile">
-      <div className="tile-value">{value}</div>
-      <div className="tile-label">{label}</div>
-      {hint && <div className="tile-hint">{hint}</div>}
-    </div>
-  )
-}
-
 /** A row with a win-rate bar: label, wins of games, bar. */
 function RateRow({ name, games, wins, extra }: { name: string; games: number; wins: number; extra?: string }) {
   const p = pct(wins, games)
@@ -32,17 +22,52 @@ function RateRow({ name, games, wins, extra }: { name: string; games: number; wi
   )
 }
 
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const ago = (days: number) => {
+  const d = new Date()
+  d.setDate(d.getDate() - days)
+  return iso(d)
+}
+
+type Preset = { id: string; label: string; range: () => [string, string] }
+const PRESETS: Preset[] = [
+  { id: 'all', label: 'Всё время', range: () => ['', ''] },
+  { id: 'today', label: 'Сегодня', range: () => [ago(0), ago(0)] },
+  { id: 'yesterday', label: 'Вчера', range: () => [ago(1), ago(1)] },
+  { id: '7', label: '7 дней', range: () => [ago(6), ago(0)] },
+  { id: '30', label: '30 дней', range: () => [ago(29), ago(0)] },
+  {
+    id: 'month',
+    label: 'Этот месяц',
+    range: () => {
+      const n = new Date()
+      return [iso(new Date(n.getFullYear(), n.getMonth(), 1)), ago(0)]
+    },
+  },
+]
+
 export function DashboardPage({ userId }: { userId?: string }) {
   const [d, setD] = useState<Data>()
   const [error, setError] = useState<string>()
+  const [preset, setPreset] = useState('all')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
 
   useEffect(() => {
-    api.dashboard(userId).then(setD).catch((e) => setError(String(e.message ?? e)))
-  }, [userId])
+    api.dashboard(userId, from || undefined, to || undefined).then(setD).catch((e) => setError(String(e.message ?? e)))
+  }, [userId, from, to])
+
+  const pick = (p: Preset) => {
+    const [f, t] = p.range()
+    setPreset(p.id)
+    setFrom(f)
+    setTo(t)
+  }
+  const filtered = from !== '' || to !== ''
 
   if (error) return <div className="form-error">{error}</div>
   if (!d) return <div className="muted">Загрузка…</div>
-  if (d.total.games === 0)
+  if (d.total.games === 0 && !filtered)
     return (
       <div className="panel empty-state">
         <h3>Пока нет сыгранных партий</h3>
@@ -58,16 +83,79 @@ export function DashboardPage({ userId }: { userId?: string }) {
 
   return (
     <div className="dash">
-      <div className="tiles">
-        <Tile label="Партий" value={d.total.games} />
-        <Tile label="Побед" value={d.total.wins} hint={`поражений: ${d.total.losses}`} />
-        <Tile label="Серия побед" value={d.winStreak} hint={`лучшая: ${d.bestStreak}`} />
-        <Tile label="Раздач в партии" value={d.avgHands} hint="в среднем" />
+      <div className="panel filters">
+        <div className="chips">
+          {PRESETS.map((p) => (
+            <button key={p.id} type="button" className={`chip${preset === p.id ? ' on' : ''}`} onClick={() => pick(p)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <div className="range">
+          <label>
+            <span className="muted small">с</span>
+            <input
+              type="date"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => {
+                setPreset('custom')
+                setFrom(e.target.value)
+              }}
+            />
+          </label>
+          <label>
+            <span className="muted small">по</span>
+            <input
+              type="date"
+              value={to}
+              min={from || undefined}
+              onChange={(e) => {
+                setPreset('custom')
+                setTo(e.target.value)
+              }}
+            />
+          </label>
+        </div>
       </div>
 
       <div className="dash-grid">
+        <div className="dash-side">
+          <section className="panel">
+            <h3>Последние партии</h3>
+            <div className="recent">
+              {d.recent.length === 0 && <div className="muted">Партий за этот период нет.</div>}
+                {d.recent.slice(0, 6).map((g, i) => (
+                <div key={i} className="recent-row">
+                  <span className={`badge ${g.won ? 'win' : 'loss'}`}>{g.won ? 'победа' : 'поражение'}</span>
+                  <b className="recent-opp">{g.opponent}</b>
+                  <span>
+                    {g.scores[0]} : {g.scores[1]}
+                  </span>
+                  <span className="muted small hide-sm">до {g.targetScore}</span>
+                  <span className="muted small">
+                    {new Date(g.finishedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="panel">
+            <h3>Против людей</h3>
+            {d.byOpponent.length === 0 ? (
+              <div className="muted">Партий с людьми ещё не было.</div>
+            ) : (
+              d.byOpponent.map((t) => <RateRow key={t.name} name={t.name} games={t.games} wins={t.wins} />)
+            )}
+          </section>
+        </div>
+
+
         <section className="panel">
-          <h3>Победы</h3>
+          <div className="panel-head">
+            <h3>Победы</h3>
+            <span className="muted small">партий: {d.total.games}</span>
+          </div>
           <div className="ring-wrap">
             <div className="win-ring" style={{ ['--p' as string]: `${rate}%` }}>
               <div className="win-ring-in">
@@ -108,23 +196,17 @@ export function DashboardPage({ userId }: { userId?: string }) {
           {d.byTarget.map((t) => (
             <RateRow key={t.name} name={t.name} games={t.games} wins={t.wins} />
           ))}
-          <h3 className="sub">По играм: комбинации</h3>
+        </section>
+
+        <section className="panel">
+          <h3>По играм: комбинации</h3>
           {d.byCombos.map((t) => (
             <RateRow key={t.name} name={t.name} games={t.games} wins={t.wins} />
           ))}
         </section>
 
-        <section className="panel">
-          <h3>Против людей</h3>
-          {d.byOpponent.length === 0 ? (
-            <div className="muted">Партий с людьми ещё не было.</div>
-          ) : (
-            d.byOpponent.map((t) => <RateRow key={t.name} name={t.name} games={t.games} wins={t.wins} />)
-          )}
-        </section>
-
         <section className="panel wide-panel">
-          <h3>Последние 14 дней</h3>
+          <h3>{filtered ? 'По дням' : 'Последние 14 дней'}</h3>
           <div className="columns">
             {d.days.map((x) => (
               <div key={x.day} className="col" title={`${x.day}: партий ${x.games}, побед ${x.wins}`}>
@@ -144,25 +226,6 @@ export function DashboardPage({ userId }: { userId?: string }) {
             <span>
               <i className="dot loss" /> остальные партии
             </span>
-          </div>
-        </section>
-
-        <section className="panel wide-panel">
-          <h3>Последние партии</h3>
-          <div className="recent">
-            {d.recent.map((g, i) => (
-              <div key={i} className="recent-row">
-                <span className={`badge ${g.won ? 'win' : 'loss'}`}>{g.won ? 'победа' : 'поражение'}</span>
-                <b className="recent-opp">{g.opponent}</b>
-                <span>
-                  {g.scores[0]} : {g.scores[1]}
-                </span>
-                <span className="muted small hide-sm">до {g.targetScore}</span>
-                <span className="muted small">
-                  {new Date(g.finishedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                </span>
-              </div>
-            ))}
           </div>
         </section>
       </div>

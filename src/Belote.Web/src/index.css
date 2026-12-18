@@ -1860,6 +1860,26 @@ button:disabled {
   flex-direction: column;
   gap: 4px;
 }
+.live-hand {
+  cursor: pointer;
+}
+.live-hand-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.live-tricks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.live-trick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+}
 .live-hand:hover {
   background: rgba(255, 255, 255, 0.05);
 }

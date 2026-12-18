@@ -117,9 +117,14 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
         _ => "все комбинации",
     };
 
-    public Dashboard Build(string userId)
+    /// <summary>The dashboard of one user, optionally only for matches finished in [from, to] (local dates, inclusive).</summary>
+    public Dashboard Build(string userId, DateTime? from = null, DateTime? to = null)
     {
-        var games = OfUser(userId); // newest first
+        IReadOnlyList<GameRecord> games = [.. OfUser(userId).Where(g =>
+        {
+            var d = g.FinishedAt.ToLocalTime().Date;
+            return (from is null || d >= from.Value.Date) && (to is null || d <= to.Value.Date);
+        })]; // newest first
         int Me(GameRecord g) => g.Seats[0].UserId == userId ? 0 : 1;
         bool? Won(GameRecord g) => g.Winner is { } w ? w == Me(g) : null;
 
@@ -152,14 +157,18 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
             .GroupBy(g => g.Seats[1 - Me(g)].Name ?? "игрок")
             .Select(grp => new NamedTally(grp.Key, grp.Count(), grp.Count(g => Won(g) == true))).OrderByDescending(t => t.Games).Take(8).ToList();
 
-        var today = DateTime.Now.Date;
-        var days = Enumerable.Range(0, 14).Select(i => today.AddDays(i - 13)).Select(d =>
+        // Chart days: the chosen period (at most the last 31 days of it), else the last 14 days.
+        var last = (to ?? DateTime.Now).Date;
+        var first = from is { } f ? f.Date : last.AddDays(-13);
+        if (first > last) first = last;
+        if ((last - first).TotalDays > 30) first = last.AddDays(-30);
+        var days = Enumerable.Range(0, (int)(last - first).TotalDays + 1).Select(i => first.AddDays(i)).Select(d =>
         {
             var day = games.Where(g => g.FinishedAt.ToLocalTime().Date == d).ToList();
             return new DayStat(d.ToString("yyyy-MM-dd"), day.Count, day.Count(g => Won(g) == true));
         }).ToList();
 
-        var recent = games.Take(10).Select(g =>
+        var recent = games.Take(30).Select(g =>
         {
             var opp = g.Seats[1 - Me(g)];
             var name = opp.Kind == SeatKinds.Bot ? $"Бот ({opp.Bot})" : opp.Name ?? "игрок";

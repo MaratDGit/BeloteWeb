@@ -1,15 +1,14 @@
 import { DEFAULT_SETTINGS, type GameSettings } from './api'
 import { BOT_LABEL } from './cards'
 
-type ComboMode = 'none' | 'noHundred' | 'noFours' | 'all'
+type ComboMode = 'none' | 'noHundred' | 'all'
 const COMBO_MODES: { mode: ComboMode; label: string }[] = [
   { mode: 'none', label: 'Без комбинаций' },
   { mode: 'noHundred', label: 'Без 100 и 4 карт' },
-  { mode: 'noFours', label: 'Без 4 карт' },
   { mode: 'all', label: 'Все комбинации' },
 ]
 const comboMode = (s: GameSettings): ComboMode =>
-  !s.combinationsEnabled ? 'none' : s.fourOfAKindEnabled ? 'all' : s.hundredEnabled ? 'noFours' : 'noHundred'
+  !s.combinationsEnabled ? 'none' : s.fourOfAKindEnabled ? 'all' : 'noHundred'
 
 /** Limits as on the server (GameEndpoints.CheckSettings). */
 export const MOVE_MIN = 10
@@ -55,7 +54,7 @@ export function GameSettingsForm({
                 onChange({
                   combinationsEnabled: mode !== 'none',
                   fourOfAKindEnabled: mode === 'all',
-                  hundredEnabled: mode === 'all' || mode === 'noFours',
+                  hundredEnabled: mode === 'all',
                 })
               }
             >
@@ -116,7 +115,7 @@ export function GameSettingsForm({
       <div className="setting">
         <span className="muted">Бот (для игры с ботом)</span>
         <div className="bot-choice">
-          {(bots.length ? bots : ['expert']).map((b) => (
+          {(bots.length ? bots : ['expert']).filter((b) => b !== 'random').map((b) => (
             <button key={b} type="button" className={`chip ${bot === b ? 'on' : ''}`} onClick={() => onBot(b)}>
               {BOT_LABEL[b] ?? b}
             </button>

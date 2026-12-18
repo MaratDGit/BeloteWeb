@@ -99,7 +99,6 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
             Играть с ботом
           </button>
         </div>
-        <div className="muted small">Изменения здесь — только для этой игры. Значения по умолчанию — в «Настройках».</div>
         {error && <div className="form-error">{error}</div>}
       </section>
     </div>

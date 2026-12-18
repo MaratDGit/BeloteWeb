@@ -82,9 +82,11 @@ function GameTab({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
     <div className="stack">
       <p className="muted small">Значения по умолчанию для новой игры. В самой игре их можно поменять только на один раз.</p>
       <GameSettingsForm settings={settings} bot={bot} bots={bots} onChange={(p) => setSettings({ ...settings, ...p })} onBot={setBot} />
-      <button className="primary" onClick={save}>
-        Сохранить
-      </button>
+      <div className="row-buttons">
+        <button className="primary small" onClick={save}>
+          Сохранить
+        </button>
+      </div>
       {msg && <div className={msg.ok ? 'form-ok' : 'form-error'}>{msg.text}</div>}
     </div>
   )
@@ -104,9 +106,19 @@ function useIntegrations() {
 function AgentTab() {
   const [info, setInfo] = useState<AgentInfo>()
   const [error, setError] = useState<string>()
-  useEffect(() => {
-    api.agentInfo().then(setInfo).catch((e) => setError(String(e.message ?? e)))
+  const [loading, setLoading] = useState(false)
+  const refresh = useCallback(() => {
+    setLoading(true)
+    setError(undefined)
+    api
+      .agentInfo()
+      .then(setInfo)
+      .catch((e) => setError(String(e.message ?? e)))
+      .finally(() => setLoading(false))
   }, [])
+  useEffect(() => {
+    refresh()
+  }, [refresh])
 
   return (
     <div className="stack">
@@ -134,14 +146,19 @@ function AgentTab() {
               В архиве программа и ключ именно этого скачивания. Не передавайте архив другим. Windows может спросить подтверждение при
               первом запуске: программа пока без подписи. Новое скачивание даёт новый ключ (на пользователя хранится до 10 ключей).
             </p>
-            <div className="setting">
-              <span className="muted">Ваши компьютеры на связи</span>
+            <div className="panel agent-devices">
+              <div className="panel-head">
+                <h3>Ваши компьютеры на связи</h3>
+                <button type="button" className="secondary small" disabled={loading} onClick={refresh} title="Обновить список и переподключиться">
+                  {loading ? 'Обновляем…' : '↻ Обновить'}
+                </button>
+              </div>
               {info.devices.length === 0 ? (
                 <span className="muted small">пока никто не отвечал{info.keys ? ` (скачиваний: ${info.keys})` : ''}</span>
               ) : (
                 info.devices.map((d) => (
                   <div key={d.machine + d.lastSeen} className="small">
-                    {d.machine} · версия {d.version} · {new Date(d.lastSeen).toLocaleString('ru-RU')}
+                    <b>{d.machine}</b> · версия {d.version} · {new Date(d.lastSeen).toLocaleString('ru-RU')}
                   </div>
                 ))
               )}

@@ -48,6 +48,8 @@ export function ReviewView({ ticket, historyKey, onClose }: { ticket?: SeatTicke
   }
 
   return (
+    <div className="modal-backdrop review-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal review-modal" role="dialog" aria-modal="true" aria-label="Разбор партии">
     <div className="review">
       <header className="review-top">
         <div className="brand">Разбор партии</div>
@@ -58,8 +60,8 @@ export function ReviewView({ ticket, historyKey, onClose }: { ticket?: SeatTicke
             {data.review.endReason && data.review.endReason !== 'score' && ` (${END_REASON[data.review.endReason] ?? data.review.endReason})`}
           </div>
         )}
-        <button className="ghost" onClick={onClose}>
-          ✕ Закрыть
+        <button className="ghost" onClick={onClose} aria-label="Закрыть" title="Закрыть">
+          ✕
         </button>
       </header>
 
@@ -125,6 +127,8 @@ export function ReviewView({ ticket, historyKey, onClose }: { ticket?: SeatTicke
           </div>
         </>
       )}
+    </div>
+    </div>
     </div>
   )
 }

@@ -379,7 +379,7 @@ export const api = {
   openGames: () => request<OpenGame[]>('GET', '/api/games'),
   create: (name: string, opponent: 'bot' | 'open', rules: GameSettings, bot?: string) =>
     request<SeatTicket>('POST', '/api/games', { name, opponent, bot, rules }),
-  history: () => request<HistoryItem[]>('GET', '/api/history?limit=50'),
+  history: () => request<HistoryItem[]>('GET', '/api/history?limit=1000'),
   deleteHistory: (key: number) => request<unknown>('DELETE', `/api/history/${key}`),
   join: (gameId: string, name: string) => request<SeatTicket>('POST', `/api/games/${gameId}/join`, { name }),
 
@@ -387,7 +387,14 @@ export const api = {
   login: (username: string, password: string) => request<Me>('POST', '/api/auth/login', { username, password }),
   logout: () => request<unknown>('POST', '/api/auth/logout'),
   saveSettings: (s: UserGameSettings) => request<UserGameSettings>('PUT', '/api/me/settings', s),
-  dashboard: (userId?: string) => request<Dashboard>('GET', `/api/me/dashboard${userId ? `?userId=${encodeURIComponent(userId)}` : ''}`),
+  dashboard: (userId?: string, from?: string, to?: string) => {
+    const q = new URLSearchParams()
+    if (userId) q.set('userId', userId)
+    if (from) q.set('from', from)
+    if (to) q.set('to', to)
+    const qs = q.toString()
+    return request<Dashboard>('GET', `/api/me/dashboard${qs ? `?${qs}` : ''}`)
+  },
 
   users: () => request<AdminUser[]>('GET', '/api/admin/users'),
   addUser: (username: string, password: string) => request<AdminUser>('POST', '/api/admin/users', { username, password }),

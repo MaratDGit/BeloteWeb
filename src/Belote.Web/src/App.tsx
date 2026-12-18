@@ -129,13 +129,14 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
         <button className="ghost burger" onClick={() => setDrawer(true)} aria-label="Меню">
           ☰
         </button>
-        <span className="logo-s">BH</span>
       </div>
       {drawer && <div className="drawer-backdrop" onClick={() => setDrawer(false)} />}
 
       <aside className={`sidebar ${drawer ? 'open' : ''}`}>
-      <button className="ghost menu-toggle" onClick={toggleMenu} aria-label={collapsed ? 'Открыть меню' : 'Закрыть меню'} title={collapsed ? 'Открыть меню' : 'Закрыть меню'}>
-        {collapsed ? '>' : '<'}
+      <button className="ghost menu-toggle" onClick={() => (window.matchMedia('(max-width: 760px)').matches ? setDrawer(false) : toggleMenu())} aria-label={collapsed ? 'Открыть меню' : 'Закрыть меню'} title={collapsed ? 'Открыть меню' : 'Закрыть меню'}>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block' }}>
+          <path d={collapsed && !drawer ? 'M4.5 2l4 4-4 4' : 'M7.5 2l-4 4 4 4'} />
+        </svg>
       </button>
         <div className="brand">
           <b>BH</b>
