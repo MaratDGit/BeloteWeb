@@ -5,13 +5,14 @@ namespace Belote.Arena;
 
 /// <summary>
 /// A bot with settings, written as <c>name</c> or <c>name:key=value,key=value</c>, e.g. <c>expert:play=100,bid=60,margin=0.3</c>.
-/// The whole text is the label in reports, so two settings of the same bot can be compared.
+/// The whole text is the label in reports, so two settings of the same bot can be compared. <c>id</c> is a name only
+/// (candidates of the knockout tournament), it changes nothing.
 /// </summary>
 public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<string, string> Options)
 {
     private static readonly Dictionary<string, string[]> Known = new()
     {
-        ["expert"] = ["play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "humanopp", "strict"],
+        ["expert"] = ["id", "play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "humanopp", "strict"],
         ["human"] = ["play", "bid"],
         ["greedy"] = [],
         ["random"] = [],

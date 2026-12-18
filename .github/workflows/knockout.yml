@@ -1,0 +1,200 @@
+# Knockout tournament of candidate bot settings (docs/agents/tournament.md, "Knockout"; tools/Belote.Arena/Knockout.cs).
+# One run = one stage: plan the games still to play, play them in parallel shards, decide (winner by the 95% bound, ties
+# get twice the games), then start the next stage itself (workflow_dispatch with state_run = this run). The whole bracket
+# lives in the artifact "knockout-state" (knockout.json + the progress files of matches still open).
+# Start: Actions → Knockout → Run workflow (state_run empty). Stopped / failed stage: run again with state_run = the id of
+# the last run whose "decide" job succeeded (its artifact holds the state); the config of a running tournament comes
+# from the state, the other inputs are then ignored.
+name: Knockout
+
+on:
+  workflow_dispatch:
+    inputs:
+      state_run:
+        description: 'Run id holding the state to continue (empty = start a new tournament)'
+        required: false
+        default: ''
+      candidates:
+        description: 'Number of candidate settings'
+        required: true
+        default: '100'
+      seed:
+        description: 'Candidate seed (the settings and the draw follow from it)'
+        required: true
+        default: '20261218'
+      pairs:
+        description: 'Pairs per match at first (each pair = 2 games, seats swapped)'
+        required: true
+        default: '500'
+      max_pairs:
+        description: 'Pairs per match at most (a statistical tie doubles the pairs up to this)'
+        required: true
+        default: '4000'
+      mode:
+        description: 'match (whole matches) or hands (one hand per game)'
+        required: true
+        type: choice
+        options: [match, hands]
+        default: match
+      target:
+        description: 'Match target score'
+        required: true
+        default: '51'
+      samples:
+        description: 'Samples for every bot, e.g. play=100,bid=40 (empty = defaults 400 / 120)'
+        required: false
+        default: ''
+      auto:
+        description: 'Start the next stage automatically'
+        required: true
+        type: choice
+        options: ['1', '0']
+        default: '1'
+
+permissions:
+  contents: read
+  actions: write # download the previous stage's artifact, start the next stage
+
+run-name: "Knockout ${{ inputs.state_run == '' && 'start' || format('after {0}', inputs.state_run) }}"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+      mode: ${{ steps.plan.outputs.mode }}
+      target: ${{ steps.plan.outputs.target }}
+      combos: ${{ steps.plan.outputs.combos }}
+      notrump: ${{ steps.plan.outputs.notrump }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.4xx'
+      - name: Build
+        run: dotnet build -c Release tools/Belote.Arena
+
+      - name: State
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE_RUN: ${{ inputs.state_run }}
+          CANDIDATES: ${{ inputs.candidates }}
+          SEED: ${{ inputs.seed }}
+          PAIRS: ${{ inputs.pairs }}
+          MAX_PAIRS: ${{ inputs.max_pairs }}
+          MODE: ${{ inputs.mode }}
+          TARGET: ${{ inputs.target }}
+          SAMPLES: ${{ inputs.samples }}
+        run: |
+          set -e
+          mkdir -p state/progress
+          if [ -n "$STATE_RUN" ]; then
+            gh run download "$STATE_RUN" --repo "$GITHUB_REPOSITORY" -n knockout-state -D state
+          else
+            args=(--candidates "$CANDIDATES" --seed "$SEED" --pairs "$PAIRS" --max-pairs "$MAX_PAIRS" --mode "$MODE" --target "$TARGET")
+            [ -n "$SAMPLES" ] && args+=(--samples "$SAMPLES")
+            dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll --knockout-init state/knockout.json "${args[@]}"
+          fi
+          mkdir -p state/progress
+
+      - id: plan
+        run: |
+          set -e
+          arena=tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll
+          matrix=$(dotnet $arena --knockout-plan state/knockout.json state/progress)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "jobs=$(echo "$matrix" | jq '.include | length')" >> "$GITHUB_OUTPUT"
+          for k in mode target combos notrump; do
+            K=$(echo "$k" | sed 's/./\U&/'); [ "$k" = notrump ] && K=NoTrump
+            echo "$k=$(jq -r ".Config.$K" state/knockout.json)" >> "$GITHUB_OUTPUT"
+          done
+          echo "$matrix" | jq -r '.include[] | .name + " (" + (.pairs|tostring) + " pairs)"'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: knockout-input
+          path: state
+          include-hidden-files: true
+
+  play:
+    needs: plan
+    if: needs.plan.outputs.jobs != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    name: "${{ matrix.name }}"
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.4xx'
+      - name: Build
+        run: dotnet build -c Release tools/Belote.Arena
+      - name: Play
+        env:
+          BOT_A: ${{ matrix.a }}
+          BOT_B: ${{ matrix.b }}
+          PAIRS: ${{ matrix.pairs }}
+          SEED: ${{ matrix.seed }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          TARGET: ${{ needs.plan.outputs.target }}
+          COMBOS: ${{ needs.plan.outputs.combos }}
+          NOTRUMP: ${{ needs.plan.outputs.notrump }}
+        run: |
+          dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll "$BOT_A" "$BOT_B" \
+            --mode "$MODE" --pairs "$PAIRS" --seed "$SEED" --target "$TARGET" --combos "$COMBOS" --notrump "$NOTRUMP" \
+            --save progress.arena.jsonl
+      - name: Name
+        if: always()
+        id: name
+        run: echo "id=$(echo '${{ matrix.a }}|${{ matrix.b }}|${{ matrix.seed }}' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kp-${{ steps.name.outputs.id }}
+          path: progress.arena.jsonl
+          if-no-files-found: ignore
+
+  decide:
+    needs: [plan, play]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.4xx'
+      - name: Build
+        run: dotnet build -c Release tools/Belote.Arena
+      - uses: actions/download-artifact@v4
+        with:
+          name: knockout-input
+          path: state
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kp-*
+          path: new
+      - name: Decide
+        id: decide
+        run: |
+          set -e
+          mkdir -p state/progress
+          for d in new/kp-*; do [ -f "$d/progress.arena.jsonl" ] && mv "$d/progress.arena.jsonl" "state/progress/${GITHUB_RUN_ID}-$(basename "$d").arena.jsonl"; done
+          status=$(dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll --knockout-step state/knockout.json state/progress --summary summary.md)
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          { echo "## Knockout (stage of run $GITHUB_RUN_ID: $status)"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          cp summary.md state/summary.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: knockout-state
+          path: state
+          retention-days: 90
+          include-hidden-files: true
+      - name: Next stage
+        if: steps.decide.outputs.status == 'continue' && inputs.auto == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run knockout.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f state_run="$GITHUB_RUN_ID" -f auto=1

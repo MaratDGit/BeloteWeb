@@ -141,3 +141,48 @@ C* +0.076 ± 0.092 units (z 1.6), match wins +1.0% ± 1.2%; `expert:infer=1` +0.
   `hide`, `infoset`, `humanopp`, thresholds, margins: noise.
 - The base bot beats `human` (the owner's bidding style) by +0.7 units per hand, 56–58% of matches.
 - Next gains must come from new methods (the learned bidding evaluator, `Belote.Learn`), not from these switches.
+
+## Knockout of 100 candidates (prepared 2026-12-18, not run yet)
+
+Owner's request: 100 bots with different settings (internal only, never in the UI or the settings popup), a knockout
+bracket where each match is 1000 games, many matches in parallel, the loser leaves; one champion that beats bots and
+people by numbers, not by luck.
+
+**What the stored human games say** (SQL Server `BeloteWeb`, 102 matches of the owner against the expert, replayed with
+the engine; throwaway analyzer in the session scratchpad):
+- The expert now wins **65 of 102 matches (64%)**, +1.3 ± 1.2 units per hand (the first 21 matches, before the bidding
+  work of 2026-12-15..17: human 13 : 8; since then 24 : 57).
+- Round-1 bids of the person follow `HumanBid` (take from strength 6) in **361 of 377 (96%)**: never a take below 5, 2 of 89
+  at 5, 54 of 65 at 6, all from 8. Round 2 (68 bids): 76% pass-or-choose agreement.
+- Every bidding category of the expert is positive now (units of the hand, contractor's side): round-1 take +4.9 (n 158),
+  round-2 choice without the offered card +3.8 (n 72, it was −4.7 on 2026-12-15), with it +5.7 (n 30), "бой" with the card
+  +4.4 (n 14), "бой" without it −5.5 (n 4). Contracts made: expert 81%, person 79%; the expert plays 61% of the contracts.
+- Consequence for the candidates: half model the opponent as this person (`humanopp=1`), the rest vary the soft model's
+  thresholds around it (`take` 4.5–6.5, `choose` 4.5–7.5); `margin` −0.25…1.5; and `human` stays in the final check.
+
+**Candidates** (`Belote.Arena --candidates 100 --seed 20261218`, `tools/Belote.Arena/Candidates.cs`): K000 = the current
+defaults, K001 = `infer=1`, K002–K099 random: `margin`, `humanopp` or `take`/`choose`, `infer` + `temp` (60%), `tie` (50%),
+`hide` (60%), `keeptrump`, `sparetrump`, `safetrump`, `drawtrump` (each off in 20%), `strict` (30%), `smartdecl` (50%),
+`infoset` 2/3/4 (50%). Fixed: samples 400 / 120 for every bot (more samples are known to win, so equal samples compare the
+rules, not the thinking time), `match`, `decided`, the hard inferences, `pass`. The `id=K…` key is a name only.
+
+**Bracket** (`tools/Belote.Arena/Knockout.cs`, workflow **Actions → Knockout**, `.github/workflows/knockout.yml`): match mode,
+target 51, all combinations, "бой" on. Seeded draw, 100 → 50 → 25 → 13 → 7 → 4 → 2 → 1 (byes to the most convincing
+winner). A match starts with 500 pairs = 1000 games (duplicate: every seed twice, seats swapped). Winner = match wins
+beyond |z| ≥ 2.36, else units per hand beyond it; otherwise a statistical tie: the match goes on with twice the pairs on
+new seeds (1000, 2000, 4000 pairs). 2.36 is Pocock's bound for four looks, so the repeated looks keep a wrong call at 5%.
+A tie still open at 4000 pairs (8000 games) goes to the larger estimate and is marked "tie at the cap": those two are equal
+within about ±0.13 units per hand / ±1% match wins. The champion then plays 4000 pairs each against `expert` (the current
+defaults), `human` and `greedy`; adopted as the default only if the interval against `expert` is above zero (AGENTS.md).
+
+**Expectation (honest)**: 1000 games detect only differences above about 0.36 units per hand or 2.6% match wins; every
+option measured so far moves a bot by less than 0.1 units and 1% (rounds 1–6). Clearly bad candidates fall in 1000 games;
+most matches between reasonable ones will need 4000 pairs and many will end "tie at the cap". The bracket then finds a
+bot that is not worse than the others, and the gauntlet says by how much it beats the default.
+
+**Cost** (GitHub's 4-core runners, about 8–10 s per pair in match mode at 400 / 120; public repository: no charge, up to 20
+jobs at once): 99 matches × 500 pairs ≈ 125 runner-hours if every match were decided at once; realistically 500–750
+runner-hours (most matches extended), at most ≈ 1000; plus the gauntlet ≈ 25. Wall time ≈ 1–2 days (≈ 50 h at most);
+the workflow starts every next stage itself, a stopped stage resumes with `state_run` = the last finished run.
+
+Results: (to be added after the run)
