@@ -144,6 +144,14 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public bool VoidTrumpControl { get; init; }
 
     /// <summary>
+    /// "Бой" (no trump) when the opponent leads the first trick: whoever leads can run a long suit with an ace for many
+    /// tricks in a row, and the sampled estimate is optimistic about it (in each imagined deal I answer with full
+    /// knowledge). So "бой" without the first lead must beat the best other option by this many units more. When I lead
+    /// (I am the elder) nothing changes. 0 = off (arena: <c>ntmargin=X</c>).
+    /// </summary>
+    public double NoTrumpFollowerMargin { get; init; }
+
+    /// <summary>
     /// No risky trump lead: while the jack of trump may be in the opponent's hand (not mine, not played), I do not lead
     /// the 9 or the ace of trump (the jack would take it, 14 / 11 points) when I hold another trump to lead instead —
     /// unless the risky lead is worth more than this many units over the best safe card (a critical position where only
@@ -1255,6 +1263,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         for (var i = 0; i < now.Count; i++)
         {
             var value = total[i] / weightSum;
+            if (now[i].Trump is null && !iAmElder) value -= NoTrumpFollowerMargin;
             if (value > bestValue)
             {
                 bestValue = value;

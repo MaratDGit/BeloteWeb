@@ -36,6 +36,7 @@ public sealed record ExpertOptions
     public double KeepLastTrumpMargin { get; init; } = 1.0;
     public double SpareTrumpMargin { get; init; } = 0.3;
     public bool VoidTrumpControl { get; init; }
+    public double NoTrumpFollowerMargin { get; init; }
     public double SafeTrumpMargin { get; init; } = 1.0;
     public double DrawTrumpMargin { get; init; } = 0.5;
     public double HideMargin { get; init; }
@@ -75,7 +76,7 @@ public sealed record ExpertOptions
         Workers = workers,
         BidMargin = BidMargin, ModelPass = ModelPass, MatchAware = MatchAware, PointsWhenDecided = PointsWhenDecided, TieMargin = TieMargin,
         SmartDeclare = SmartDeclare, PlayInference = PlayInference, CheapDiscard = CheapDiscard, HideMargin = HideMargin, StrictMargins = StrictMargins,
-        KeepLastTrumpMargin = KeepLastTrumpMargin, SpareTrumpMargin = SpareTrumpMargin, VoidTrumpControl = VoidTrumpControl, SafeTrumpMargin = SafeTrumpMargin,
+        KeepLastTrumpMargin = KeepLastTrumpMargin, SpareTrumpMargin = SpareTrumpMargin, VoidTrumpControl = VoidTrumpControl, NoTrumpFollowerMargin = NoTrumpFollowerMargin, SafeTrumpMargin = SafeTrumpMargin,
         DrawTrumpMargin = DrawTrumpMargin, BeloteInference = BeloteInference, RunInference = RunInference, DeclarationInference = DeclarationInference, KindInference = KindInference,
         DiscardTemperature = DiscardTemperature, InfoSetTricks = InfoSetTricks, InfoSetMaxWorlds = InfoSetMaxWorlds,
         OpponentTakeThreshold = OpponentTakeThreshold, OpponentChooseThreshold = OpponentChooseThreshold, HumanOpponent = HumanOpponent,

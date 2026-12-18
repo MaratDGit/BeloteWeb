@@ -77,6 +77,10 @@
    cashed all four trumps in a row (all moves valued equal, the match was nearly won) instead of keeping them to take
    the opponent's aces. Across 121 stored matches: 42 of 319 bot-contract hands had such leads, no loss of the last trick
    found, so the gain is expected small; the arena decides.
+   `NoTrumpFollowerMargin` (arena `ntmargin=X`, 0 = off): "бой" without the first lead (the opponent is the elder)
+   must beat the best other option by X more. Why: in 121 stored matches the bot named "бой" 21 times, 18 of them
+   leading; one of the 3 followed cases lost 1 of 9 tricks (opponent ran 5 in a row). The search solves each imagined deal
+   with both hands known, which flatters a follower in "бой".
 9. Safe trump leads (`SafeTrumpMargin`, 1.0, arena `safetrump=X`): while the jack of trump may be with the opponent
    (card map: its or unknown), the 9 / ace of trump is not led when another trump could be, unless the risky lead is
    worth more than the margin over the best safe card (a critical position). Drawing trumps (`DrawTrumpMargin`, 0.5,
