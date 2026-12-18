@@ -136,6 +136,14 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public double SpareTrumpMargin { get; init; } = 0.3;
 
     /// <summary>
+    /// Trump control also when the opponent is known to have no trumps (it did not follow a trump lead): the trumps still
+    /// unseen are in the dead stock, so my trumps are sure tricks just like when all 6 are accounted for, and the keep /
+    /// spare rules above apply (a trump can take a plain ace later instead of being cashed now for nothing). Off by
+    /// default until the arena confirms it (arena: <c>voidctl=1</c>).
+    /// </summary>
+    public bool VoidTrumpControl { get; init; }
+
+    /// <summary>
     /// No risky trump lead: while the jack of trump may be in the opponent's hand (not mine, not played), I do not lead
     /// the 9 or the ace of trump (the jack would take it, 14 / 11 points) when I hold another trump to lead instead —
     /// unless the risky lead is worth more than this many units over the best safe card (a critical position where only
@@ -999,7 +1007,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 if (Within(alt, DrawTrumpMargin)) (best, trumpRule) = (alt, "draw");
             }
         }
-        if (TrumpControl(v, myHand, trump) is { } myTrumps && myHand.Count > 1 && candidates[best].Suit == trump)
+        var oppVoidInTrump = VoidTrumpControl && trump is { } vt && k.Void[(int)vt];
+        if (TrumpControl(v, myHand, trump, oppVoidInTrump) is { } myTrumps && myHand.Count > 1 && candidates[best].Suit == trump)
         {
             var margin = myTrumps == 1 ? KeepLastTrumpMargin : SpareTrumpMargin;
             var alt = -1;
@@ -1022,13 +1031,14 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
     /// <summary>
     /// The number of trumps in my hand when every trump of the deck is mine or already played (my trumps + played
-    /// trumps = 6: the opponent and the stock have none); null otherwise, in "бой" and without trumps in my hand.
+    /// trumps = 6: the opponent and the stock have none) or the opponent is known to be void in trumps; null otherwise, in "бой" and without trumps in my hand.
     /// </summary>
-    public static int? TrumpControl(PlayerView v, IReadOnlyCollection<Card> myHand, Suit? trump)
+    public static int? TrumpControl(PlayerView v, IReadOnlyCollection<Card> myHand, Suit? trump, bool opponentVoid = false)
     {
         if (trump is not { } t) return null;
         var mine = myHand.Count(c => c.Suit == t);
         if (mine == 0) return null;
+        if (opponentVoid) return mine; // the opponent has no trump and the rest is in the dead stock
         var played = v.Tricks.SelectMany(x => x.Cards).Concat(v.CurrentTrick).Count(code => Card.Parse(code).Suit == t);
         return mine + played == Deck.Ranks.Count ? mine : null;
     }

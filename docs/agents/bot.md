@@ -71,6 +71,12 @@
    deal it knows which plain card wins the last trick). Rare: ~4 changed moves in 8 bot matches. Arena (GitHub, hands,
    `play=100,bid=40`, 10000 pairs) vs `keeptrump=0,sparetrump=0`: **+0.06 ± 0.09** (z = +1.3) — leaning positive, not
    significant; kept on (asked for by the owner, no harm). The review explains it (`Explanation.TrumpRule`).
+   Extension `VoidTrumpControl` (arena `voidctl=1`, off until the arena confirms it): the same control also when the
+   opponent is known void in trumps (it did not follow a trump lead; the unseen trumps are in the dead stock). Found in
+   a stored match (JCVKAJ, hand 4): the bot held J-10-Q-K of trumps, the opponent showed no trump, and the bot still
+   cashed all four trumps in a row (all moves valued equal, the match was nearly won) instead of keeping them to take
+   the opponent's aces. Across 121 stored matches: 42 of 319 bot-contract hands had such leads, no loss of the last trick
+   found, so the gain is expected small; the arena decides.
 9. Safe trump leads (`SafeTrumpMargin`, 1.0, arena `safetrump=X`): while the jack of trump may be with the opponent
    (card map: its or unknown), the 9 / ace of trump is not led when another trump could be, unless the risky lead is
    worth more than the margin over the best safe card (a critical position). Drawing trumps (`DrawTrumpMargin`, 0.5,
