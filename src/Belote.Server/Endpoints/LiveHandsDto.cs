@@ -29,7 +29,7 @@ public static class LiveHandsDto
             trump = h.TrumpKnown ? h.Trump is { } t ? Card.SuitCode(t) : "NT" : null,
             trumpHow = h.TrumpHow,
             bids = h.Bids.Select(b => new { side = S(b.Side), kind = b.Kind.ToString().ToLowerInvariant(), text = b.Text }),
-            calls = h.Calls.Select(c => new { side = S(c.Side), text = c.Text }),
+            calls = h.Calls.Select(c => new { side = S(c.Side), text = c.Text, meaning = Belote.Live.LiveIssues.Meaning(c.Text) }),
             bottomCards = h.BottomCards?.Select(c => c.Code),
             topCards = h.TopCards?.Select(c => c.Code),
             tricks = h.Tricks.Select(t => new { number = t.Number, leader = S(t.Leader), lead = t.Lead.Code, answer = t.Answer?.Code, winner = S(t.Winner), orderSure = t.OrderSure }),

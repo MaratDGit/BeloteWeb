@@ -95,12 +95,12 @@ public class LiveRecognizerTests(ITestOutputHelper output)
             // the same hand with a bubble nobody knows and a card whose drawing has no name, both seen in several frames
             var odd = frames.Select((f, i) => i is < 3 or > 6 ? f : f with
             {
-                Texts = [new FrameText("Ես խաղում եմ բաց", "notification-text", 0, 500)],
+                Texts = [new FrameText("Անհայտ արտահայտություն", "notification-text", 0, 500)],
                 Cards = [.. f.Cards, new FrameCard(Zone.Other, null, 0, 0, "abc123")],
             }).ToList();
             var issues = LiveIssues.Find(LiveRecognizer.Recognize(odd), odd);
             var text = Assert.Single(issues, x => x.Kind == IssueKind.UnknownText);
-            Assert.Equal("Ես խաղում եմ բաց", text.Key);
+            Assert.Equal("Անհայտ արտահայտություն", text.Key);
             Assert.Equal(1, text.Hand);
             var card = Assert.Single(issues, x => x.Kind == IssueKind.UnnamedCard);
             Assert.Equal("abc123", card.Key);
@@ -185,6 +185,42 @@ public class LiveRecognizerTests(ITestOutputHelper output)
         return (frames, last);
     }
 
+    /// <summary>
+    /// The offer to double: while one side says «take», the status «Քուանշի ընտրություն...» is over the other side (the page lists
+    /// it first), and the other side's «I don't want» then answers the offer. The take is still the bid, no pass is added.
+    /// </summary>
+    [Fact]
+    public void ReadsTakeUnderTheDoublingStatus()
+    {
+        for (var seed = 1UL; seed <= 20; seed++)
+        {
+            var (frames, _) = Simulate(seed, guest: true);
+            var whole = Assert.Single(LiveRecognizer.Recognize(frames).Hands);
+            var take = frames.FindIndex(f => f.Notification is { } n && n.Text != LiveRecognizer.Pass && !TableFrame.IsStatus(n.Text));
+            var side = frames[take].Notification!.Value.Side;
+            var status = new FrameText("Քուանշի ընտրություն...", "notification-text", 0, side == Live.Side.Top ? 500 : 100);
+            var no = new FrameText(LiveRecognizer.Pass, "notification-text", 0, side == Live.Side.Top ? 500 : 100);
+            var odd = frames.Take(take).Append(frames[take] with { Texts = [status, .. frames[take].Texts] })
+                .Append(frames[take] with { Time = frames[take].Time.AddMilliseconds(1), Texts = [no] }).Concat(frames.Skip(take + 1)).ToList();
+            var h = Assert.Single(LiveRecognizer.Recognize(odd).Hands);
+            Assert.Equal(whole.Bids.Select(b => (b.Side, b.Kind)), h.Bids.Select(b => (b.Side, b.Kind)));
+            Assert.Contains(h.Calls, c => c.Text == LiveRecognizer.Pass);
+            Assert.Empty(h.Problems);
+            Assert.DoesNotContain(LiveIssues.Find(LiveRecognizer.Recognize(odd), odd), x => x.Kind is IssueKind.UnknownText or IssueKind.Problem);
+        }
+    }
+
+    /// <summary>Words of the page seen in the recordings, the comparison of declarations and joined declarations.</summary>
+    [Theory]
+    [InlineData("Վերցնում եմ տակի քարտով", "Беру с картой")]
+    [InlineData("Ես խաղում եմ բաց", "Играю в открытую")]
+    [InlineData("A", "старшая карта комбинации: туз")]
+    [InlineData("K Ղոզով", "старшая карта комбинации: король, в козыре")]
+    [InlineData("Չորս թուղթ և թերզ", "Четыре карты и терц")]
+    [InlineData("Հանձնվել", "Сдался")]
+    [InlineData("Ինչ-որ բան", null)]
+    public void KnowsTheSitesWords(string text, string? meaning) => Assert.Equal(meaning, LiveIssues.Meaning(text));
+
     /// <summary>The recordings of the dev machine (<c>src/Belote.Server/data/live</c>, not in git): every hand must be recognised consistently.</summary>
     [Fact]
     public void LocalRecordings()
@@ -197,10 +233,10 @@ public class LiveRecognizerTests(ITestOutputHelper output)
         var labels = doc.RootElement.GetProperty("labels").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "");
 
         var report = new StringBuilder();
-        int hands = 0, ok = 0;
+        int hands = 0, ok = 0, unknown = 0;
         foreach (var file in Directory.GetFiles(Path.Combine(data, "live"), "*.jsonl").Order())
         {
-            var game = LiveRecording.Recognize(File.ReadLines(file), labels);
+            var (game, issues) = LiveRecording.Analyze(File.ReadLines(file), labels);
             report.AppendLine($"== {Path.GetFileName(file)} guest={game.Guest} frames={game.Frames} hands={game.Hands.Count} consistent={game.Consistent}");
             foreach (var h in game.Hands)
             {
@@ -208,8 +244,13 @@ public class LiveRecognizerTests(ITestOutputHelper output)
                 if (h.Problems.Count == 0) ok++;
                 report.AppendLine(Describe(h));
             }
+            foreach (var i in issues.Where(i => i.Kind != IssueKind.UnnamedCard))
+            {
+                unknown++;
+                report.AppendLine($"  ? {i.Kind} hand {i.Hand} {i.Time:HH:mm:ss}: {i.Text}");
+            }
         }
-        report.Insert(0, $"hands {hands}, consistent {ok}\n");
+        report.Insert(0, $"hands {hands}, consistent {ok}, not recognised {unknown}\n");
         if (Environment.GetEnvironmentVariable("LIVE_REPORT") is { Length: > 0 } path) File.WriteAllText(path, report.ToString());
         output.WriteLine(report.ToString());
     }

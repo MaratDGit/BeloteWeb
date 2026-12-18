@@ -434,13 +434,18 @@ function LiveView({
             disabled={busy}
             title="Партия попадёт в «Партии». Если игра продолжится, запись дополнится в той же партии."
             onClick={async () => {
-              if (await onFinish(true)) setFrame((f) => (f ? { ...f, recordingState: 'saved' } : f))
+              if (await onFinish(true)) setFrame((f) => (f ? { ...f, recordingState: 'saved', savedHow: 'button' } : f))
             }}
           >
             Завершить и сохранить партию
           </button>
         )}
-        {frame?.recordingState === 'saved' && <span className="muted small">✓ партия сохранена в «Партиях»</span>}
+        {frame?.recordingState === 'saved' && (
+          <span className="muted small">
+            ✓ партия {frame.recording} сохранена в «Партиях»
+            {frame.savedHow === 'surrender' ? ' (игрок сдался — сохранено автоматически)' : frame.savedHow === 'left' ? ' (агент ушёл со стола — сохранено автоматически)' : ''}
+          </span>
+        )}
         <button type="button" className={`chip ${showRec ? 'on' : ''}`} onClick={toggleRec}>
           {showRec ? 'Скрыть распознавание' : 'Показать распознавание'}
         </button>
@@ -765,7 +770,7 @@ function HandsView({ game, onJump, rev }: { game: string; onJump?: (t: string) =
 }
 
 function HandCard({ h, who, onJump, live }: { h: LiveHand; who: (s: LiveSide | null) => string; onJump: (t: string) => void; live?: boolean }) {
-  const bidText = (k: string) => (k === 'pass' ? 'пас' : k === 'take' ? 'беру' : 'беру без карты')
+  const bidText = (k: string) => (k === 'pass' ? 'пас' : k === 'take' ? 'беру' : k === 'takewithcard' ? 'беру с картой' : 'беру без карты')
   const flags = [
     h.partial && 'запись началась посреди раздачи',
     h.cut && (live ? 'раздача идёт' : 'запись оборвалась'),
@@ -803,7 +808,7 @@ function HandCard({ h, who, onJump, live }: { h: LiveHand; who: (s: LiveSide | n
       </div>
       {flags.length > 0 && <div className="muted small">{flags.join(' · ')}</div>}
       {h.bids.length > 0 && <div className="small">Торговля: {h.bids.map((b) => `${who(b.side)} — ${bidText(b.kind)}`).join(', ')}</div>}
-      {h.calls.length > 0 && <div className="small">Объявления и реплики: {h.calls.map((c) => `${who(c.side)}: «${c.text}»`).join(', ')}</div>}
+      {h.calls.length > 0 && <div className="small">Объявления и реплики: {h.calls.map((c) => `${who(c.side)}: ${c.meaning ?? `«${c.text}»`}`).join(', ')}</div>}
       {(['top', 'bottom'] as LiveSide[]).map((side) => {
         const { cards, note } = handOf(side)
         if (cards.length === 0) return null

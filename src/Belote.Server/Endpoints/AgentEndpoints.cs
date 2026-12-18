@@ -110,8 +110,8 @@ public static class AgentEndpoints
             if (g is null) return Results.NotFound(new { error = "Нет такого эфира." });
             var (info, snap) = g.Value;
             return since == info.Rev && info.Live
-                ? Results.Ok(new { unchanged = true, info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState })
-                : Results.Ok(new { info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState, snapshot = snap, labels = live.Labels() });
+                ? Results.Ok(new { unchanged = true, info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState, info.SavedHow })
+                : Results.Ok(new { info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState, info.SavedHow, snapshot = snap, labels = live.Labels() });
         });
         // finish the game on the air: save = it goes to «Партии» (once), otherwise its recording is put aside and not listed
         view.MapPost("/{id}/finish", (string id, FinishRequest req, HttpContext http, LiveStore live, TimeProvider time) =>

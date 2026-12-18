@@ -34,9 +34,19 @@ public sealed record TableFrame(DateTimeOffset Time, string? Game, bool Guest, d
 
     public string? TextOf(string cls) => Texts.FirstOrDefault(t => t.Class == cls)?.Text;
 
-    /// <summary>The notification bubble (a bid, a declaration, «Բլոտ» …) and whose it is (by its height on the page).</summary>
+    /// <summary>
+    /// The notification bubble (a bid, a declaration, «Բլոտ» …) and whose it is (by its height on the page). Two bubbles may be shown
+    /// at once (a status «… ընտրություն...» over the other side while this one bids): a player's own words come first.
+    /// </summary>
     public (string Text, Side Side)? Notification =>
-        Texts.FirstOrDefault(t => t.Class == "notification-text") is { } n ? (n.Text, n.Y < Height / 2 ? Side.Top : Side.Bottom) : null;
+        Notifications.OrderBy(n => IsStatus(n.Text) ? 1 : 0).Cast<(string, Side)?>().FirstOrDefault();
+
+    /// <summary>Every notification bubble of the frame, in page order.</summary>
+    public IEnumerable<(string Text, Side Side)> Notifications =>
+        Texts.Where(t => t.Class == "notification-text").Select(n => (n.Text, n.Y < Height / 2 ? Side.Top : Side.Bottom));
+
+    /// <summary>Status bubbles («choosing the trump …», «choosing the suit …»): not an action of anybody.</summary>
+    public static bool IsStatus(string text) => text.EndsWith("...", StringComparison.Ordinal) || text.EndsWith('…');
 
     public int? Number(string cls) => int.TryParse(TextOf(cls), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
 

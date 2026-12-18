@@ -14,6 +14,10 @@ public static class LiveRecognizer
     public const string Pass = "Չեմ ուզում";
     public const string Take = "Վերցնում եմ";
     public const string TakeWithoutCard = "Վերցնում եմ առանց տակի քարտի";
+    /// <summary>«I take with the card under it» (round 2: another suit, the offered card goes to the taker too).</summary>
+    public const string TakeWithCard = "Վերցնում եմ տակի քարտով";
+    /// <summary>«I play open»: the player shows the rest of the hand face-up (a claim).</summary>
+    public const string PlayOpen = "Ես խաղում եմ բաց";
     public const string Belote = "Բլոտ";
     public const string Rebelote = "Ռե բլոտ";
     public const string Concede = "Նետել քարտերը";
@@ -21,8 +25,7 @@ public static class LiveRecognizer
     public const string Surrender = "Հանձնվել";
     public const string TimeOver = "Ժամանակը ավարտվեց";
 
-    /// <summary>Status bubbles («choosing the trump …», «choosing the suit …»): not an action of anybody.</summary>
-    private static bool IsStatus(string text) => text.EndsWith("...", StringComparison.Ordinal) || text.EndsWith('…');
+    private static bool IsStatus(string text) => TableFrame.IsStatus(text);
 
     private static readonly Zone[] Table = [Zone.BoardFirst, Zone.BoardSecond, Zone.BeatBottom, Zone.BeatTop];
 
@@ -42,7 +45,7 @@ public static class LiveRecognizer
 
             // Bidding is on: the offered card is shown (only while bidding; the stock stays on the desk all hand) or the
             // status bubble «choosing the trump …» (the agent may miss the offered card).
-            var dealt = f.Count(Zone.OpenCard) > 0 || f.Notification is { } st && IsStatus(st.Text);
+            var dealt = f.Count(Zone.OpenCard) > 0 || f.Notifications.Any(st => IsStatus(st.Text));
             var openCard = f.Known(Zone.OpenCard).Cast<Card?>().FirstOrDefault();
             var newReplayHand = replayHand is { } r && r > maxReplayHand && h is not null;
             // A new deal: the offered card appears again after cards were played, or another offered card is shown.
@@ -96,6 +99,9 @@ public static class LiveRecognizer
         private readonly List<Card> _bottomHand = [];
         private readonly List<string> _problems = [];
         private Side? _firstLeadSide;
+        private bool _gap;
+        /// <summary>Frames come about every 0.5 s (unchanged ones at least every 4 s): a longer pause means the agent saw nothing.</summary>
+        private static readonly TimeSpan MissedAfter = TimeSpan.FromSeconds(6);
         private bool _ownBeat;
         private DateTimeOffset _end = first.Time;
         public (int Bottom, int Top)? ScoreBefore { get; } = first.Score;
@@ -105,9 +111,12 @@ public static class LiveRecognizer
 
         public void Note(string text, Side side, DateTimeOffset time)
         {
-            if (text == Pass) _bids.Add(new LiveBid(side, BidKind.Pass, text, time));
-            else if (text == TakeWithoutCard) _bids.Add(new LiveBid(side, BidKind.TakeWithoutCard, text, time));
-            else if (text == Take) _bids.Add(new LiveBid(side, BidKind.Take, text, time));
+            // After a take the bidding is over: «I don't want» then answers the offer to double («Քուանշի ընտրություն...»).
+            var taken = _bids.Any(b => b.Kind != BidKind.Pass);
+            if (text == Pass && !taken) _bids.Add(new LiveBid(side, BidKind.Pass, text, time));
+            else if (text == TakeWithoutCard && !taken) _bids.Add(new LiveBid(side, BidKind.TakeWithoutCard, text, time));
+            else if (text == TakeWithCard && !taken) _bids.Add(new LiveBid(side, BidKind.TakeWithCard, text, time));
+            else if (text == Take && !taken) _bids.Add(new LiveBid(side, BidKind.Take, text, time));
             else _calls.Add(new LiveCall(side, text, time));
         }
 
@@ -116,6 +125,8 @@ public static class LiveRecognizer
         public void See(TableFrame f, TableFrame? prev)
         {
             _end = f.Time;
+            // The agent saw nothing for a while before the first card (Chrome busy, the table redrawn): bubbles may be missing.
+            if (_tricks.Count == 0 && prev is not null && f.Time - prev.Time > MissedAfter) _gap = true;
             // Cards of the previous hand still on the table: ignored until they are gone.
             if (stale.Count > 0) stale.IntersectWith(Table.SelectMany(f.Known));
             IReadOnlyList<Card> Fresh(Zone z) => [.. f.Known(z).Where(c => !stale.Contains(c))];
@@ -178,6 +189,9 @@ public static class LiveRecognizer
             var problems = new List<string>(_problems);
             // The elder bids first and leads the first trick; the lead (a hand getting smaller) is surer than a bubble's height.
             var elder = _firstLeadSide ?? (_bids.Count > 0 ? _bids[0].Side : null);
+            // The agent missed the start of the bidding (a pause in the recording): the elder's first word was a pass.
+            if (_gap && !partial && _firstLeadSide is { } el && _bids.Count > 0 && _bids[0].Side != el && _bids[0].Kind != BidKind.Pass)
+                _bids.Insert(0, new LiveBid(el, BidKind.Pass, "(не записано: агент не видел стол)", _bids[0].Time));
             if (!partial && _bids.Count > 0 && _firstLeadSide is { } fl && fl != _bids[0].Side)
                 problems.Add($"первым торговался {Who(_bids[0].Side)}, а первую карту положил {Who(fl)}");
 
@@ -212,6 +226,15 @@ public static class LiveRecognizer
                 {
                     var kq = plays.Where(c => c.Rank is Rank.King or Rank.Queen).Select(c => (Suit?)c.Suit).ToHashSet();
                     pool = [.. pool.Where(t => t is not null && kq.Contains(t))];
+                }
+                // Round 1 is always the offered card's suit (also when the agent missed the card): never no-trump.
+                if (takeAt is >= 0 and < 2 && _bids[takeAt].Kind == BidKind.Take) pool = [.. pool.Where(t => t is not null)];
+                // The page announces «Բլոտ» by itself (every hand of the recordings where a side played the king and queen of trump):
+                // a side that played both of a suit without it did not have them in trump.
+                if (pool.Count > 1)
+                {
+                    var narrowed = pool.Where(t => t is not { } s || !BothWithoutBelote(elder, s)).ToList();
+                    if (narrowed.Count > 0) pool = narrowed;
                 }
                 if (pool.Count == 1 && _tricks.Count(t => t.Winner is not null && t.Answer is not null) >= 2)
                 {
@@ -271,6 +294,24 @@ public static class LiveRecognizer
 
             return new LiveHand(number, partial, OpenCard, elder, _bids, taker, trumpKnown, trump, how, _calls, bottomCards, topCards,
                 [.. _topShown], tricks, conceded, cut, pointsBottom, pointsTop, ScoreBefore, scoreAfter, first.Time, _end, problems);
+        }
+
+        /// <summary>One side played the king and the queen of this suit (tricks of a sure order, leaders from the seen winners) and said no «Բլոտ».</summary>
+        private bool BothWithoutBelote(Side? elder, Suit suit)
+        {
+            if (elder is not { } leader) return false;
+            var bottom = new HashSet<Card>();
+            var top = new HashSet<Card>();
+            foreach (var t in _tricks)
+            {
+                if (t.Lead is not { } lead || t.Answer is not { } ans || t.Winner is not { } w || !t.OrderSure) break;
+                (leader == Side.Bottom ? bottom : top).Add(lead);
+                (leader == Side.Bottom ? top : bottom).Add(ans);
+                leader = w;
+            }
+            bool Both(HashSet<Card> cards) => cards.Contains(new Card(Rank.King, suit)) && cards.Contains(new Card(Rank.Queen, suit));
+            bool Said(Side side) => _calls.Any(c => c.Side == side && (c.Text == Belote || c.Text == Rebelote));
+            return Both(bottom) && !Said(Side.Bottom) || Both(top) && !Said(Side.Top);
         }
 
         private static Side Other(Side s) => s == Side.Bottom ? Side.Top : Side.Bottom;

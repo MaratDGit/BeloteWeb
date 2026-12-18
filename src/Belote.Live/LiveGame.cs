@@ -2,8 +2,8 @@ using Belote.Engine;
 
 namespace Belote.Live;
 
-/// <summary>What a bid bubble said.</summary>
-public enum BidKind { Pass, Take, TakeWithoutCard }
+/// <summary>Take = round 1 «Վերցնում եմ»; TakeWithCard = «… տակի քարտով» (another suit, the offered card taken too); TakeWithoutCard = «… առանց տակի քարտի».</summary>
+public enum BidKind { Pass, Take, TakeWithoutCard, TakeWithCard }
 
 /// <summary>A bid seen in the notification bubble («Չեմ ուզում» pass, «Վերցնում եմ» take, «… առանց տակի քարտի» without the card).</summary>
 public sealed record LiveBid(Side Side, BidKind Kind, string Text, DateTimeOffset Time);

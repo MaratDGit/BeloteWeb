@@ -22,12 +22,14 @@ public sealed class LiveSession(string id, string user)
     public bool Saved { get; set; }
     /// <summary>A game the person chose not to keep: its frames are not recorded until another game appears.</summary>
     public string? Discarded { get; set; }
+    /// <summary>Why the game was saved: "button", "surrender" (a player surrendered / the time ran out), "left" (no frames for a while).</summary>
+    public string? SavedHow { get; set; }
 
     /// <summary>"live" = the game on the air is being recorded, "saved" = it is among the games, null = no game.</summary>
     public string? RecordingState => Recording is null ? null : Saved ? "saved" : "live";
 }
 
-public sealed record LiveInfo(string Id, string User, long Rev, DateTimeOffset Updated, bool Live, int Cards, string? Recording, string? RecordingState);
+public sealed record LiveInfo(string Id, string User, long Rev, DateTimeOffset Updated, bool Live, int Cards, string? Recording, string? RecordingState, string? SavedHow);
 /// <summary>One thing the recognition could not handle (see <see cref="Belote.Live.LiveIssue"/>); Kind = Problem | UnknownText | UnnamedCard | TrumpUnknown.</summary>
 public sealed record IssueEntry(string Kind, int? Hand, string Text, string Key, DateTimeOffset Time);
 
@@ -106,15 +108,50 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
                         finished = s.Saved ? null : s.Recording;
                         s.Recording = name;
                         s.Saved = false;
+                        s.SavedHow = null;
                     }
                     Append(name, userName, now, snapshot);
+                    // a player surrendered (or the time ran out): the match is over, so it is saved at once
+                    if (!s.Saved && MatchOver(snapshot))
+                    {
+                        s.Saved = true;
+                        s.SavedHow = "surrender";
+                        finished ??= name;
+                    }
                 }
             }
             var book = Book();
             var need = Fingerprints(snapshot).Split(',', StringSplitOptions.RemoveEmptyEntries).Where(f => !book.Sprites.ContainsKey(f)).ToList();
             if (finished is not null) _ = Task.Run(() => Analyze(finished));
+            ExpireLocked(now);
             return need;
         }
+    }
+
+    /// <summary>The page shows the bubble of a surrender or of the match time running out: the match is over.</summary>
+    public static bool MatchOver(JsonElement snapshot) =>
+        snapshot.TryGetProperty("texts", out var texts) && texts.ValueKind == JsonValueKind.Array &&
+        texts.EnumerateArray().Any(t => t.TryGetProperty("s", out var s) && s.GetString()?.Trim() is { } x &&
+                                        (x == Belote.Live.LiveRecognizer.Surrender || x == Belote.Live.LiveRecognizer.TimeOver));
+
+    /// <summary>How long a game stays on the air without frames before it is saved by itself (the agent left the table or stopped).</summary>
+    public static readonly TimeSpan FinishAfter = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Under <see cref="_lock"/>: games whose agent sent nothing for <see cref="FinishAfter"/> are saved by themselves. Not at once
+    /// when the agent reports the table closed: it also does so for a moment when the page redraws, and the game then goes on.
+    /// </summary>
+    private void ExpireLocked(DateTimeOffset now)
+    {
+        foreach (var s in _sessions.Values)
+            if (s.Recording is { } name && !s.Saved && now - s.Updated > FinishAfter)
+            {
+                s.Saved = true;
+                s.SavedHow = "left";
+                s.Live = false;
+                s.Rev++;
+                _ = Task.Run(() => Analyze(name));
+            }
     }
 
     /// <summary>
@@ -135,6 +172,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
                 if (!s.Saved)
                 {
                     s.Saved = true;
+                    s.SavedHow = "button";
                     s.Rev++;
                     check = name;
                 }
@@ -177,7 +215,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
     private static LiveInfo Info(LiveSession s, DateTimeOffset now) =>
         new(s.Id, s.User, s.Rev, s.Updated, s.Live && now - s.Updated < LiveFor,
             s.Snapshot.ValueKind == JsonValueKind.Object && s.Snapshot.TryGetProperty("cards", out var c) ? c.GetArrayLength() : 0,
-            s.Recording, s.RecordingState);
+            s.Recording, s.RecordingState, s.Saved ? s.SavedHow : null);
 
     /// <summary>Recordings being written now and not finished: not listed among the games yet.</summary>
     private HashSet<string> OnAir() => _sessions.Values.Where(s => s.Recording is not null && !s.Saved).Select(s => s.Recording!).ToHashSet();
@@ -221,6 +259,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         if (!Directory.Exists(_logDir)) return list;
         lock (_lock)
         {
+            ExpireLocked(DateTimeOffset.UtcNow);
             var onAir = withOnAir ? new HashSet<string>() : OnAir();
             foreach (var f in new DirectoryInfo(_logDir).GetFiles("*.jsonl"))
             {
@@ -384,8 +423,8 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
                 s.Live = false;
                 s.Rev++;
                 recording = s.Recording;
-                // the agent left the table: the game is finished and goes to the games by itself
-                s.Saved = s.Recording is not null;
+                // The agent reports the table closed, also for a moment while the page redraws (the same game then goes on):
+                // the game is saved by itself only when no frame came for FinishAfter (ExpireLocked), the button stays till then.
             }
         // the table was left: check the whole game for the journal, also when nobody had the page open
         if (recording is not null) Analyze(recording);
@@ -428,15 +467,19 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
     public IReadOnlyList<LiveInfo> List(AuthUser who, DateTimeOffset now)
     {
         lock (_lock)
+        {
+            ExpireLocked(now);
             return _sessions.Values.Where(s => who.Role == Roles.Admin || s.Id == who.Id)
                 .Select(s => Info(s, now))
                 .OrderByDescending(i => i.Updated).ToList();
+        }
     }
 
     public (LiveInfo Info, JsonElement Snapshot)? Get(AuthUser who, string id, DateTimeOffset now)
     {
         lock (_lock)
         {
+            ExpireLocked(now);
             if (!_sessions.TryGetValue(id, out var s) || (who.Role != Roles.Admin && s.Id != who.Id)) return null;
             return (Info(s, now) with { Cards = 0 }, s.Snapshot);
         }

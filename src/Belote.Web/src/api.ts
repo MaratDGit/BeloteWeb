@@ -436,7 +436,10 @@ export interface LiveInfo {
   recording: string | null
   /** live = the game on the air is being recorded (not among the games yet), saved = it is in «Партии», null = no game */
   recordingState: 'live' | 'saved' | null
+  /** why a saved game was saved: button, surrender (a player surrendered / the time ran out), left (no frames for a minute) */
+  savedHow?: SavedHow | null
 }
+export type SavedHow = 'button' | 'surrender' | 'left'
 export interface LiveCard {
   fp: string | null
   x: number
@@ -488,8 +491,8 @@ export interface LiveHand {
   /** suit letter, 'NT' for «бой», null when unknown */
   trump: string | null
   trumpHow: string
-  bids: { side: LiveSide; kind: 'pass' | 'take' | 'takewithoutcard'; text: string }[]
-  calls: { side: LiveSide; text: string }[]
+  bids: { side: LiveSide; kind: 'pass' | 'take' | 'takewithoutcard' | 'takewithcard'; text: string }[]
+  calls: { side: LiveSide; text: string; meaning?: string | null }[]
   bottomCards: string[] | null
   topCards: string[] | null
   tricks: { number: number; leader: LiveSide; lead: string; answer: string | null; winner: LiveSide | null; orderSure: boolean }[]
@@ -535,6 +538,7 @@ export interface LiveFrame {
   updated: string
   recording?: string | null
   recordingState?: 'live' | 'saved' | null
+  savedHow?: SavedHow | null
   snapshot?: LiveSnapshot
   labels?: Record<string, string>
 }
