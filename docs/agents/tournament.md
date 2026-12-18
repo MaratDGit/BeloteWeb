@@ -166,7 +166,7 @@ defaults, K001 = `infer=1`, K002–K099 random: `margin`, `humanopp` or `take`/`
 `infoset` 2/3/4 (50%). Fixed: samples 400 / 120 for every bot (more samples are known to win, so equal samples compare the
 rules, not the thinking time), `match`, `decided`, the hard inferences, `pass`. The `id=K…` key is a name only.
 
-**Bracket** (`tools/Belote.Arena/Knockout.cs`, workflow **Actions → Knockout**, `.github/workflows/knockout.yml`): match mode,
+**Bracket** (`tools/Belote.Arena/Knockout.cs`, workflow **Actions → Arena** with input `knockout=start`, `.github/workflows/arena.yml`; started with `gh workflow run arena.yml --ref claude-agent -f knockout=start -f mode=match -f pairs=500 -f seed=20261218`): match mode,
 target 51, all combinations, "бой" on. Seeded draw, 100 → 50 → 25 → 13 → 7 → 4 → 2 → 1 (byes to the most convincing
 winner). A match starts with 500 pairs = 1000 games (duplicate: every seed twice, seats swapped). Winner = match wins
 beyond |z| ≥ 2.36, else units per hand beyond it; otherwise a statistical tie: the match goes on with twice the pairs on
@@ -183,6 +183,6 @@ bot that is not worse than the others, and the gauntlet says by how much it beat
 **Cost** (GitHub's 4-core runners, about 8–10 s per pair in match mode at 400 / 120; public repository: no charge, up to 20
 jobs at once): 99 matches × 500 pairs ≈ 125 runner-hours if every match were decided at once; realistically 500–750
 runner-hours (most matches extended), at most ≈ 1000; plus the gauntlet ≈ 25. Wall time ≈ 1–2 days (≈ 50 h at most);
-the workflow starts every next stage itself, a stopped stage resumes with `state_run` = the last finished run.
+the workflow starts every next stage itself, a stopped stage resumes with `knockout` = the id of the last run whose `decide` job finished.
 
 Results: (to be added after the run)

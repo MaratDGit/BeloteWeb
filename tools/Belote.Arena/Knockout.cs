@@ -6,7 +6,7 @@ namespace Belote.Arena;
 
 /// <summary>
 /// Knockout tournament of candidate settings (docs/agents/tournament.md, "Knockout"): the whole bracket is one state file
-/// (<c>knockout.json</c>), advanced in stages by the workflow <c>.github/workflows/knockout.yml</c>:
+/// (<c>knockout.json</c>), advanced in stages by the workflow <c>.github/workflows/arena.yml</c> (input <c>knockout</c>):
 /// <c>--knockout-plan</c> lists the games still to play (shards of seed ranges), the runners play them with
 /// <c>--save</c>, <c>--knockout-step</c> reads the progress files and decides.
 ///

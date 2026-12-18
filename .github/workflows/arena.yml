@@ -3,6 +3,14 @@
 # split over `shards` jobs each (matchups x shards <= 256; up to 20 jobs run at once). The report job prints one line
 # per matchup and a rating per bot fitted to all matchups together (Belote.Arena --league). Each shard keeps its
 # progress in the Actions cache: started again with the same inputs on the same commit, it goes on where it stopped.
+#
+# Knockout tournament (input `knockout`; tools/Belote.Arena/Knockout.cs, docs/agents/tournament.md "Knockout"):
+#   knockout=start      a new bracket of 100 candidates: `seed` = candidate seed, `pairs` = pairs per match at first
+#                       (500 = 1000 games), `mode` / `target` / `combos` / `notrump` as usual; `matchups` / `shards` unused
+#   knockout=<run id>   the next stage, from the state artifact "knockout-state" of that run (its config wins)
+# One run = one stage: plan the games still to play, play them in shards, decide (winner by the 95% bound, ties get twice
+# the pairs), then the run starts the next stage itself. A stopped stage: run again with knockout = the id of the last run
+# whose "decide" job succeeded.
 name: Arena
 
 on:
@@ -50,20 +58,30 @@ on:
         description: 'Name of this round in the report (free text)'
         required: false
         default: ''
+      knockout:
+        description: 'Knockout tournament: empty = plain arena, start = new bracket, a run id = its next stage'
+        required: false
+        default: ''
 
 permissions:
   contents: read
+  actions: write # knockout: download the previous stage's state, start the next stage
 
-run-name: "Arena ${{ inputs.label }} (${{ inputs.mode }}, ${{ inputs.target }}, ${{ inputs.combos }}, notrump=${{ inputs.notrump }}, ${{ inputs.pairs }} pairs)"
+run-name: "${{ inputs.knockout == '' && format('Arena {0} ({1}, {2}, {3}, notrump={4}, {5} pairs)', inputs.label, inputs.mode, inputs.target, inputs.combos, inputs.notrump, inputs.pairs) || format('Knockout stage after {0}', inputs.knockout) }}"
 
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      per: ${{ steps.plan.outputs.per }}
+      matrix: ${{ steps.plan.outputs.matrix || steps.knockout.outputs.matrix }}
+      jobs: ${{ steps.plan.outputs.jobs || steps.knockout.outputs.jobs }}
+      mode: ${{ steps.plan.outputs.mode || steps.knockout.outputs.mode }}
+      target: ${{ steps.plan.outputs.target || steps.knockout.outputs.target }}
+      combos: ${{ steps.plan.outputs.combos || steps.knockout.outputs.combos }}
+      notrump: ${{ steps.plan.outputs.notrump || steps.knockout.outputs.notrump }}
     steps:
       - id: plan
+        if: inputs.knockout == ''
         env:
           MATCHUPS: ${{ inputs.matchups }}
           PAIRS: ${{ inputs.pairs }}
@@ -73,25 +91,82 @@ jobs:
           set -e
           [ "$SHARDS" -ge 1 ] && [ "$SHARDS" -le 20 ] || { echo "shards must be 1..20"; exit 1; }
           per=$(( (PAIRS + SHARDS - 1) / SHARDS ))
-          echo "per=$per" >> "$GITHUB_OUTPUT"
           matrix=$(jq -cn --arg m "$MATCHUPS" --argjson shards "$SHARDS" --argjson per "$per" --argjson seed "$SEED" '
             [ $m | split(";") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0)) | to_entries[]
               | .key as $i | (.value | split("|") | map(gsub("^\\s+|\\s+$"; ""))) as $ab
               | if ($ab | length) != 2 then error("bad matchup: \(.value)") else . end
               | range(0; $shards) as $s
-              | { m: $i, a: $ab[0], b: $ab[1], shard: $s, seed: ($seed + $s * $per) } ]
+              | { m: $i, a: $ab[0], b: $ab[1], shard: $s, seed: ($seed + $s * $per), pairs: $per,
+                  name: "m\($i).\($s): \($ab[0]) vs \($ab[1])", artifact: "league-m\($i)-s\($s)" } ]
             | { include: . }')
           jobs=$(echo "$matrix" | jq '.include | length')
           [ "$jobs" -ge 1 ] && [ "$jobs" -le 256 ] || { echo "matchups x shards = $jobs, must be 1..256"; exit 1; }
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          {
+            echo "matrix=$matrix"
+            echo "jobs=$jobs"
+            echo "mode=${{ inputs.mode }}"
+            echo "target=${{ inputs.target }}"
+            echo "combos=${{ inputs.combos }}"
+            echo "notrump=${{ inputs.notrump }}"
+          } >> "$GITHUB_OUTPUT"
           echo "$jobs jobs, $per pairs each"
           echo "$matrix" | jq -r '.include[] | select(.shard == 0) | "\(.m): \(.a)  vs  \(.b)"'
 
+      - uses: actions/checkout@v4
+        if: inputs.knockout != ''
+      - uses: actions/setup-dotnet@v4
+        if: inputs.knockout != ''
+        with:
+          dotnet-version: '10.0.4xx'
+      - name: Knockout state
+        if: inputs.knockout != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KNOCKOUT: ${{ inputs.knockout }}
+          SEED: ${{ inputs.seed }}
+          PAIRS: ${{ inputs.pairs }}
+          MODE: ${{ inputs.mode }}
+          TARGET: ${{ inputs.target }}
+          COMBOS: ${{ inputs.combos }}
+          NOTRUMP: ${{ inputs.notrump }}
+        run: |
+          set -e
+          dotnet build -c Release tools/Belote.Arena
+          mkdir -p state/progress
+          if [ "$KNOCKOUT" = start ]; then
+            dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll --knockout-init state/knockout.json \
+              --candidates 100 --seed "$SEED" --pairs "$PAIRS" --mode "$MODE" --target "$TARGET" --combos "$COMBOS" --notrump "$NOTRUMP"
+          else
+            gh run download "$KNOCKOUT" --repo "$GITHUB_REPOSITORY" -n knockout-state -D state
+          fi
+          mkdir -p state/progress
+      - id: knockout
+        if: inputs.knockout != ''
+        run: |
+          set -e
+          matrix=$(dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll --knockout-plan state/knockout.json state/progress \
+            | jq -c '.include |= (to_entries | map(.value + { artifact: "kp-\(.key)" }))')
+          {
+            echo "matrix=$matrix"
+            echo "jobs=$(echo "$matrix" | jq '.include | length')"
+            echo "mode=$(jq -r '.Config.Mode' state/knockout.json)"
+            echo "target=$(jq -r '.Config.Target' state/knockout.json)"
+            echo "combos=$(jq -r '.Config.Combos' state/knockout.json)"
+            echo "notrump=$(jq -r '.Config.NoTrump' state/knockout.json)"
+          } >> "$GITHUB_OUTPUT"
+          echo "$matrix" | jq -r '.include[] | .name + " (" + (.pairs|tostring) + " pairs)"'
+      - uses: actions/upload-artifact@v4
+        if: inputs.knockout != ''
+        with:
+          name: knockout-input
+          path: state
+
   arena:
     needs: plan
+    if: needs.plan.outputs.jobs != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 340 # under GitHub's 6 h job limit, so the progress is still saved
-    name: "m${{ matrix.m }}.${{ matrix.shard }}: ${{ matrix.a }} vs ${{ matrix.b }}"
+    name: "${{ matrix.name }}"
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
@@ -107,11 +182,13 @@ jobs:
 
       - name: Shard
         id: shard
+        if: inputs.knockout == ''
         env:
-          RUN: ${{ matrix.a }}|${{ matrix.b }}|${{ inputs.mode }}|${{ github.sha }}|${{ inputs.target }}|${{ inputs.combos }}|${{ inputs.notrump }}|${{ matrix.seed }}|${{ needs.plan.outputs.per }}
+          RUN: ${{ matrix.a }}|${{ matrix.b }}|${{ inputs.mode }}|${{ github.sha }}|${{ inputs.target }}|${{ inputs.combos }}|${{ inputs.notrump }}|${{ matrix.seed }}|${{ matrix.pairs }}
         run: echo "key=league-$(printf '%s' "$RUN" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore progress
+        if: inputs.knockout == ''
         uses: actions/cache/restore@v4
         with:
           path: progress.arena.jsonl
@@ -122,19 +199,19 @@ jobs:
         env:
           BOT_A: ${{ matrix.a }}
           BOT_B: ${{ matrix.b }}
-          MODE: ${{ inputs.mode }}
-          PAIRS: ${{ needs.plan.outputs.per }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          PAIRS: ${{ matrix.pairs }}
           SEED: ${{ matrix.seed }}
-          TARGET: ${{ inputs.target }}
-          COMBOS: ${{ inputs.combos }}
-          NOTRUMP: ${{ inputs.notrump }}
+          TARGET: ${{ needs.plan.outputs.target }}
+          COMBOS: ${{ needs.plan.outputs.combos }}
+          NOTRUMP: ${{ needs.plan.outputs.notrump }}
         run: |
           dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll "$BOT_A" "$BOT_B" \
             --mode "$MODE" --pairs "$PAIRS" --seed "$SEED" --target "$TARGET" --combos "$COMBOS" --notrump "$NOTRUMP" \
             --save progress.arena.jsonl | tee report.txt
 
       - name: Save progress
-        if: always()
+        if: always() && inputs.knockout == ''
         uses: actions/cache/save@v4
         with:
           path: progress.arena.jsonl
@@ -144,13 +221,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: league-m${{ matrix.m }}-s${{ matrix.shard }}
+          name: ${{ matrix.artifact }}
           path: progress.arena.jsonl
           if-no-files-found: ignore
 
   report:
     needs: [plan, arena]
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.knockout == '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -195,3 +272,45 @@ jobs:
             report-m*.txt
             shards/*/progress.arena.jsonl
           if-no-files-found: ignore
+
+  decide:
+    needs: [plan, arena]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.knockout != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.4xx'
+      - name: Build
+        run: dotnet build -c Release tools/Belote.Arena
+      - uses: actions/download-artifact@v4
+        with:
+          name: knockout-input
+          path: state
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kp-*
+          path: new
+      - name: Decide
+        id: decide
+        run: |
+          set -e
+          mkdir -p state/progress new
+          for d in new/kp-*; do
+            [ -f "$d/progress.arena.jsonl" ] && mv "$d/progress.arena.jsonl" "state/progress/${GITHUB_RUN_ID}-$(basename "$d").arena.jsonl"
+          done
+          status=$(dotnet tools/Belote.Arena/bin/Release/net10.0/Belote.Arena.dll --knockout-step state/knockout.json state/progress --summary summary.md)
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          { echo "## Knockout (stage of run $GITHUB_RUN_ID: $status)"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          cp summary.md state/summary.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: knockout-state
+          path: state
+          retention-days: 90
+      - name: Next stage
+        if: steps.decide.outputs.status == 'continue'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run arena.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f knockout="$GITHUB_RUN_ID"

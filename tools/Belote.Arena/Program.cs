@@ -30,7 +30,7 @@ const string usage = """
 
     dotnet run -c Release --project tools/Belote.Arena -- --league shards/*/progress.arena.jsonl
 
-    Knockout tournament of candidate settings (run by .github/workflows/knockout.yml, see docs/agents/tournament.md):
+    Knockout tournament of candidate settings (run by .github/workflows/arena.yml, input knockout, see docs/agents/tournament.md):
 
       --candidates N [--seed S]               print N candidate settings
       --knockout-init STATE [--candidates N --seed S --pairs 500 --max-pairs 4000 --z 2.36 --mode match --target 51

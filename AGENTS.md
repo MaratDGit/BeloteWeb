@@ -81,8 +81,7 @@ tools/
   Belote.Arena/                  console: duplicate games between two bots (seats swapped per seed), stats, CSV
   Belote.Agent/                  Windows tray agent (Chrome launcher, self-update); the site hands it out, see docs/agents/server-features.md
   Belote.Learn/                  self-play data for a learned bidding evaluator (`gen`; run on GitHub: Actions → Bidding data)
-.github/workflows/arena.yml      the arena on GitHub's servers (manual run, resumable)
-.github/workflows/knockout.yml   knockout tournament of 100 candidate settings (Belote.Arena --knockout-*; starts its own next stages)
+.github/workflows/arena.yml      the arena on GitHub's servers (manual run, resumable); input knockout=start: knockout of 100 candidates
 scripts/random-agent.mjs         example external agent: plays a full match over HTTP
 docs/                            rules-ru.md, architecture.md, agent-protocol.md
 ```
