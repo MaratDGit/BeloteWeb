@@ -95,6 +95,7 @@ export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; m
   const [game, setGame] = useState<string>()
   const [at, setAt] = useState<string>() // a moment of the recording to open (from the journal)
   const [issues, setIssues] = useState<LiveGameIssues[]>([])
+  const [onlyComplete, setOnlyComplete] = useState(() => localStorage.getItem('belote.live.onlyComplete') === '1')
   const [labels, setLabels] = useState<Record<string, string>>({})
   const [pick, setPick] = useState<string>() // fingerprint being named
   const [error, setError] = useState<string>()
@@ -124,6 +125,23 @@ export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; m
       window.removeEventListener('beforeunload', onUnload)
     }
   }, [onAir, setLeaveGuard])
+
+  /** Delete a game from «Партии» with the unrecognised items filed for it. */
+  async function removeGame(r: LiveRecording) {
+    if (!window.confirm(`Удалить партию ${r.game}? Вместе с ней уйдут её нераспознанные пункты. Запись переносится в папку discarded на сервере.`)) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      await api.liveDeleteRecording(r.game)
+      setRecordings((l) => l.filter((x) => x.game !== r.game))
+      setIssues((l) => l.filter((g) => g.game !== r.game))
+      setGame((g) => (g === r.game ? undefined : g))
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   /** Finish a game on the air (save = to «Партии»); the list shows the new state at once. */
   async function finish(id: string, save: boolean) {
@@ -237,22 +255,45 @@ export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; m
         <div className="live-layout">
           <section className="panel live-list">
             <h3>Партии</h3>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {([false, true] as const).map((only) => (
+                <button
+                  key={String(only)}
+                  type="button"
+                  className={`chip ${onlyComplete === only ? 'on' : ''}`}
+                  title={only ? 'Только партии с первой раздачи до конца' : 'Все записи'}
+                  onClick={() => {
+                    setOnlyComplete(only)
+                    localStorage.setItem('belote.live.onlyComplete', only ? '1' : '0')
+                  }}
+                >
+                  {only ? `Полные (${recordings.filter((r) => r.complete).length})` : `Все (${recordings.length})`}
+                </button>
+              ))}
+            </div>
             {recordings.length === 0 && <div className="muted small">Записей пока нет: партия сохраняется, пока агент видит стол.</div>}
-            {recordings.map((r) => (
-              <button
-                key={r.game}
-                type="button"
-                className={`live-item ${game === r.game ? 'on' : ''}`}
-                onClick={() => {
-                  setGame(r.game)
-                  setAt(undefined)
-                }}
-              >
-                <b>{r.game}</b>
-                <span className="muted small">
-                  {r.user} · {new Date(r.first).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {r.frames} кадров
-                </span>
-              </button>
+            {recordings.filter((r) => !onlyComplete || r.complete).map((r) => (
+              <div key={r.game} className="live-row">
+                <button
+                  type="button"
+                  className={`live-item ${game === r.game ? 'on' : ''}`}
+                  onClick={() => {
+                    setGame(r.game)
+                    setAt(undefined)
+                  }}
+                >
+                  <b>
+                    {r.game}
+                    {r.complete && <span className="live-complete" title="С первой раздачи до конца матча"> полная</span>}
+                  </b>
+                  <span className="muted small">
+                    {r.user} · {r.hands} разд. · {new Date(r.first).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {r.frames} кадров
+                  </span>
+                </button>
+                <button type="button" className="live-del" title="Удалить партию и её нераспознанные пункты" disabled={busy} onClick={() => removeGame(r)}>
+                  ✕
+                </button>
+              </div>
             ))}
           </section>
           {game ? (

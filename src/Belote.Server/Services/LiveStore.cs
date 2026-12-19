@@ -38,6 +38,9 @@ public sealed record GameIssues(string Game, string User, DateTimeOffset Checked
 
 public sealed record RecordingInfo(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames);
 
+/// <summary>A row of the «Партии» list: the recording and what the recognition says about it (<see cref="Belote.Live.LiveGame.Complete"/>).</summary>
+public sealed record RecordingRow(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames, bool Complete, int Hands);
+
 /// <summary>
 /// The real-time mirror of a game played on another site. The agent reads the game frame in ITS Chrome and posts snapshots
 /// (cards with a fingerprint of their drawing and position, visible texts). Here: the latest snapshot per user, a log of
@@ -180,27 +183,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
             else
             {
                 if (s.Saved) return (null, "Эта партия уже сохранена в «Партиях».");
-                try
-                {
-                    var from = Path.Combine(_logDir, name + ".jsonl");
-                    if (File.Exists(from))
-                    {
-                        var dir = Path.Combine(_logDir, "discarded");
-                        Directory.CreateDirectory(dir);
-                        var to = Path.Combine(dir, name + ".jsonl");
-                        for (var k = 2; File.Exists(to); k++) to = Path.Combine(dir, $"{name}-{k}.jsonl");
-                        File.Move(from, to);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.LogError(ex, "Cannot move the recording {Name} away", name);
-                    return (null, "Не удалось убрать запись.");
-                }
-                _frames.Remove(name);
-                _recognized.Remove(name);
-                _recCache.Remove(name + ".jsonl");
-                if (IssueBook().Remove(name)) SaveIssues();
+                if (!TryDropRecording(name)) return (null, "Не удалось убрать запись.");
                 s.Discarded = name;
                 s.Recording = null;
                 s.Saved = false;
@@ -210,6 +193,52 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         }
         if (check is not null) Analyze(check);
         return (info, null);
+    }
+
+    /// <summary>
+    /// Takes a recording out of the games: the file is moved to <c>discarded/</c> (not erased), the caches forget it and its
+    /// entry in the journal of what was not recognised goes with it. Under <see cref="_lock"/>.
+    /// </summary>
+    private bool TryDropRecording(string name)
+    {
+        try
+        {
+            var from = Path.Combine(_logDir, name + ".jsonl");
+            if (File.Exists(from))
+            {
+                var dir = Path.Combine(_logDir, "discarded");
+                Directory.CreateDirectory(dir);
+                var to = Path.Combine(dir, name + ".jsonl");
+                for (var k = 2; File.Exists(to); k++) to = Path.Combine(dir, $"{name}-{k}.jsonl");
+                File.Move(from, to);
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Cannot move the recording {Name} away", name);
+            return false;
+        }
+        _frames.Remove(name);
+        _recognized.Remove(name);
+        _recCache.Remove(name + ".jsonl");
+        if (IssueBook().Remove(name)) SaveIssues();
+        return true;
+    }
+
+    /// <summary>
+    /// Deletes a recording from «Партии» together with the unrecognised items filed for it. The person's own recordings only
+    /// (admin: any); a game still on the air is not deleted here (it is finished with <see cref="Finish"/>).
+    /// Returns an error text (Russian) or null.
+    /// </summary>
+    public string? DeleteRecording(AuthUser who, string game)
+    {
+        if (!ValidName(game)) return "Записи нет.";
+        lock (_lock)
+        {
+            if (OnAir().Contains(game)) return "Эта партия сейчас в эфире: сначала завершите её.";
+            if (Recordings(who).All(r => r.Game != game)) return "Записи нет.";
+            return TryDropRecording(game) ? null : "Не удалось удалить запись.";
+        }
     }
 
     private static LiveInfo Info(LiveSession s, DateTimeOffset now) =>
@@ -292,6 +321,14 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         }
         return list.OrderByDescending(r => r.Last).ToList();
     }
+
+    /// <summary>The list of games with the complete-game mark (the recognition is cached, so only a new or grown recording costs time).</summary>
+    public IReadOnlyList<RecordingRow> RecordingRows(AuthUser who) =>
+        Recordings(who).Select(r =>
+        {
+            var g = Analyze(r.Game);
+            return new RecordingRow(r.Game, r.User, r.First, r.Last, r.Frames, g?.Complete ?? false, g?.Hands.Count ?? 0);
+        }).ToList();
 
     /// <summary>The recording as <c>{"labels":{...},"frames":[{t,user,snapshot},...]}</c> (raw JSON), or null.</summary>
     public string? RecordingJson(AuthUser who, string game)

@@ -307,6 +307,8 @@ export interface ExpertOptions {
   discardTemperature: number
   keepLastTrumpMargin: number
   spareTrumpMargin: number
+  voidTrumpControl: boolean
+  noTrumpFollowerMargin: number
   safeTrumpMargin: number
   drawTrumpMargin: number
   hideMargin: number
@@ -406,6 +408,8 @@ export const api = {
   liveGet: (id: string, since?: number) => request<LiveFrame>('GET', `/api/live/${encodeURIComponent(id)}${since === undefined ? '' : `?since=${since}`}`),
   liveRecordings: () => request<LiveRecording[]>('GET', '/api/live/recordings'),
   liveRecording: (game: string) => request<LiveRecordingData>('GET', `/api/live/recordings/${encodeURIComponent(game)}`),
+  /** delete a game from «Партии» with the unrecognised items filed for it */
+  liveDeleteRecording: (game: string) => request<unknown>('DELETE', `/api/live/recordings/${encodeURIComponent(game)}`),
   liveHands: (game: string) => request<LiveHands>('GET', `/api/live/recordings/${encodeURIComponent(game)}/hands`),
   /** finish the game on the air: save = put it in «Партии» (once), otherwise its recording is put aside */
   liveFinish: (id: string, save: boolean) => request<LiveInfo>('POST', `/api/live/${encodeURIComponent(id)}/finish`, { save }),
@@ -476,6 +480,9 @@ export interface LiveRecording {
   first: string
   last: string
   frames: number
+  /** from the first deal of the match to the end (a game joined in the middle is not) */
+  complete: boolean
+  hands: number
 }
 /** A recording turned into hands by the server (deal, bids, tricks), checked against the rules: problems = where it does not fit. */
 export type LiveSide = 'bottom' | 'top'

@@ -8,6 +8,22 @@ namespace Belote.Engine.Tests;
 
 public class LiveRecognizerTests(ITestOutputHelper output)
 {
+    private static LiveHand HandOf(bool partial, bool cut, (int, int)? before, (int, int)? after) =>
+        new(1, partial, null, null, [], null, false, null, "", [], null, null, [], [], false, cut, null, null, before, after,
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, []);
+
+    [Fact]
+    public void CompleteGameStartsWithTheMatchAndIsNotCut()
+    {
+        LiveGame Of(params LiveHand[] hands) => new("1", false, 0, hands);
+        Assert.True(Of(HandOf(false, false, (0, 0), (5, 3)), HandOf(false, false, (5, 3), (9, 9))).Complete);
+        Assert.False(Of(HandOf(true, false, (0, 0), (5, 3))).Complete);          // joined in the middle of the hand
+        Assert.False(Of(HandOf(false, false, (35, 29), (40, 31))).Complete);     // joined in the middle of the match
+        Assert.False(Of(HandOf(false, false, (0, 0), (5, 3)), HandOf(false, true, (5, 3), (5, 3))).Complete); // last hand cut off
+        Assert.True(Of(HandOf(false, false, (60, 44), (60, 44)), HandOf(false, false, (60, 44), (60, 44))).Complete); // history replay: the bar never changes
+        Assert.False(Of().Complete);
+    }
+
     /// <summary>
     /// Hands played by the engine are drawn as the other site draws them (bubbles at the bidder's side, the board, the last trick
     /// moved to its winner, sometimes a frame missed), then recognised: the tricks, winners, trump and taker must come back exactly.

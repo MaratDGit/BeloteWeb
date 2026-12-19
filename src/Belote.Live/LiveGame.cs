@@ -53,4 +53,13 @@ public sealed record LiveHand(
 public sealed record LiveGame(string? Game, bool Guest, int Frames, IReadOnlyList<LiveHand> Hands)
 {
     public int Consistent => Hands.Count(h => h.Problems.Count == 0);
+
+    /// <summary>
+    /// A complete game: the recording has the first hand from its deal (not <see cref="LiveHand.Partial"/>), starts with the match
+    /// (score 0 : 0 on the air; in a history replay the bar shows the final score all the time, so the replay starts at hand 1 by
+    /// itself) and its last hand was not cut off. A game joined in the middle (the usual case on the air) is not complete: its
+    /// first hand lacks the deal and bidding and the hands before it are missing.
+    /// </summary>
+    public bool Complete => Hands.Count > 0 && !Hands[0].Partial && !Hands[^1].Cut
+        && (Hands[0].ScoreBefore is (0, 0) || Hands.All(h => h.ScoreBefore is { } b && h.ScoreAfter is { } a && b == a));
 }

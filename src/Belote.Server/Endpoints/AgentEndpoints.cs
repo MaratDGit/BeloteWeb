@@ -86,11 +86,16 @@ public static class AgentEndpoints
         // ---- for a signed-in person: the real-time mirror («Прямой эфир»)
         var view = app.MapGroup("/api/live").AddEndpointFilter(AuthEndpoints.RequireUser);
         view.MapGet("", (HttpContext http, LiveStore live, TimeProvider time) => live.List(AuthEndpoints.Current(http)!, time.GetUtcNow()));
-        view.MapGet("/recordings", (HttpContext http, LiveStore live) => live.Recordings(AuthEndpoints.Current(http)!));
+        view.MapGet("/recordings", (HttpContext http, LiveStore live) => live.RecordingRows(AuthEndpoints.Current(http)!));
         view.MapGet("/recordings/{game}", (string game, HttpContext http, LiveStore live) =>
             live.RecordingJson(AuthEndpoints.Current(http)!, game) is { } json
                 ? Results.Text(json, "application/json")
                 : Results.NotFound(new { error = "Записи нет." }));
+        // delete a game from «Партии»: its recording and the unrecognised items filed for it
+        view.MapDelete("/recordings/{game}", (string game, HttpContext http, LiveStore live) =>
+            live.DeleteRecording(AuthEndpoints.Current(http)!, game) is { } error
+                ? Results.NotFound(new { error })
+                : Results.Ok(new { ok = true }));
         view.MapGet("/recordings/{game}/hands", (string game, HttpContext http, LiveStore live) =>
             live.Recognize(AuthEndpoints.Current(http)!, game) is { } g
                 ? Results.Ok(LiveHandsDto.From(g))

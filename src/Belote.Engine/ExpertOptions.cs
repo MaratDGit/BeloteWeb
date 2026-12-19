@@ -63,6 +63,7 @@ public sealed record ExpertOptions
         SpareTrumpMargin = Num(SpareTrumpMargin, 0, 10),
         SafeTrumpMargin = Num(SafeTrumpMargin, 0, 10),
         DrawTrumpMargin = Num(DrawTrumpMargin, 0, 10),
+        NoTrumpFollowerMargin = Num(NoTrumpFollowerMargin, 0, 10),
         HideMargin = Num(HideMargin, 0, 5),
         InfoSetTricks = Math.Clamp(InfoSetTricks, 0, 9),
         InfoSetMaxWorlds = Math.Clamp(InfoSetMaxWorlds, 10, 2000),
