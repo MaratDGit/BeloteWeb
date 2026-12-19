@@ -24,6 +24,15 @@ public enum OddsProfile
 
 public static class MatchOdds
 {
+    /// <summary>Largest target a table is built for: the table has target x target x 2 cells.</summary>
+    public const int MaxTarget = 301;
+
+    /// <summary>
+    /// The odds fit these rules: the measured hand outcomes are in tens, and the table size grows with the square of the
+    /// target. Otherwise a match-aware bot plays for the units of the hand.
+    /// </summary>
+    public static bool Supports(RuleSet rules) => rules.ScoreUnit == 10 && rules.TargetScore is > 0 and <= MaxTarget;
+
     /// <summary>The distribution that matches the game settings (<see cref="OddsProfile.AllCombinations"/> when not measured).</summary>
     public static OddsProfile ProfileOf(RuleSet rules) =>
         rules.CombinationsEnabled && !rules.FourOfAKindEnabled && !rules.HundredEnabled && HandOutcomesNoHundredNoFours.Count > 0
@@ -131,6 +140,7 @@ public static class MatchOdds
 
     private static Table Build(OddsProfile profile, int target)
     {
+        if (target is < 1 or > MaxTarget) throw new ArgumentOutOfRangeException(nameof(target), $"Match odds are built for targets 1..{MaxTarget}.");
         var source = profile == OddsProfile.NoHundredNoFours && HandOutcomesNoHundredNoFours.Count > 0 ? HandOutcomesNoHundredNoFours : HandOutcomes;
         var total = source.Sum(o => (double)o.Count);
         var outcomes = source.Select(o => (o.Elder, o.Dealer, P: o.Count / total)).ToArray();

@@ -58,7 +58,8 @@ public static class Bots
         var concede = view.LegalActions.FirstOrDefault(a => a.Type == ActionTypes.Concede);
         if (concede is null || view.Contractor != view.Seat || view.TricksWon[view.Seat] == 0) return null;
         var trump = GreedyBot.ParseTrump(view.Trump);
-        if (trump is { } t && view.BeloteSeat is null)
+        // Without a mandatory Belote an unannounced K+Q would be lost by conceding; a mandatory one is said automatically.
+        if (!view.Rules.BeloteMandatory && trump is { } t && view.BeloteSeat is null)
         {
             var hand = view.Hand.Select(Card.Parse).ToHashSet();
             if (hand.Contains(new Card(Rank.King, t)) && hand.Contains(new Card(Rank.Queen, t))) return null;
@@ -91,18 +92,21 @@ public static class Bots
         if (view.DeclarationWinner is { } w) combos[w] = view.Declarations[w].Sum(c => c.Value);
         var belote = new int[2];
         if (view.BeloteSeat is { } b) belote[b] = rules.BeloteValue;
+        else if (trump is { } tr && mine.Contains(new Card(Rank.King, tr)) && mine.Contains(new Card(Rank.Queen, tr)))
+            belote[me] = rules.BeloteValue; // still to be announced (or said automatically on conceding)
 
         var myMax = view.CardPointsTaken[me] + mine.Sum(Pts) + bestOpp + view.CurrentTrick.Select(Card.Parse).Sum(Pts)
             + rules.LastTrickBonus + combos[me] + belote[me];
         var oppMin = view.CardPointsTaken[opp] + combos[opp] + belote[opp];
-        return myMax <= oppMin;
+        // A tie wins for the contractor (RuleSet.TieGoesToContractor): lost only when it cannot even reach the opponent.
+        return rules.TieGoesToContractor ? myMax < oppMin : myMax <= oppMin;
     }
 
     public static IBot Create(string name, ulong seed, ExpertOptions? expert = null, int workers = 1) => name.ToLowerInvariant() switch
     {
         "random" => new RandomBot(seed),
         "greedy" => new GreedyBot(),
-        "human" => new HumanBot(seed),
+        "human" => (expert ?? ExpertOptions.Default).ToHumanBot(seed, workers),
         "expert" => (expert ?? ExpertOptions.Default).ToBot(seed, workers),
         _ => throw new ArgumentException($"Unknown bot '{name}'. Known: expert, greedy, random, human."),
     };

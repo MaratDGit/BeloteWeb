@@ -118,8 +118,11 @@ public static class BeloteGame
 
         foreach (var card in LegalCards(h.Hands[seat], h.CurrentTrick, trump))
         {
-            list.Add(LegalAction.PlayAction(card, belote: false));
-            if (CanAnnounceBelote(h, seat, card, trump))
+            var belote = CanAnnounceBelote(h, seat, card, trump);
+            // A mandatory Belote: the first of K+Q of trump is only played with the announcement.
+            if (!(belote && state.Rules.BeloteMandatory))
+                list.Add(LegalAction.PlayAction(card, belote: false));
+            if (belote)
                 list.Add(LegalAction.PlayAction(card, belote: true));
         }
         // "Сброс карт": only once nobody may show any more, so the declarations are already settled.
@@ -395,12 +398,14 @@ public static class BeloteGame
     /// <summary>
     /// Scores a finished hand in result units (<see cref="RuleSet.ScoreUnit"/>; tens by default):
     /// contractor's cards + combinations + Belote > the opponent's → contractor gets total − opponent's cards + own
-    /// combinations, the opponent keeps own cards + combinations. Otherwise (tie included) the contractor gets 0 and
+    /// combinations, the opponent keeps own cards + combinations; equal totals win for the contractor too
+    /// (<see cref="RuleSet.TieGoesToContractor"/>). Otherwise the contractor gets 0 and
     /// the opponent gets the whole total + all counted combinations (only one side's combinations count anyway).
-    /// Belote always stays with its announcer. Capot (the other side took no tricks): <see cref="RuleSet.CapotBonus"/>
+    /// Belote stays with its announcer (a losing contractor's goes to the opponent, <see cref="RuleSet.ContractorLosesBelote"/>). Capot (the other side took no tricks): <see cref="RuleSet.CapotBonus"/>
     /// instead of the hand total (or added, <see cref="RuleSet.CapotAddsToTotal"/>).
     /// A conceded hand (<see cref="HandState.ConcededBy"/>): every card still in play, the tricks left and the
-    /// last-trick bonus count for the other seat, and so does Belote if that seat still holds K+Q of trump.
+    /// last-trick bonus count for the other seat; K+Q of trump still held count as Belote for that seat, and for the conceder
+    /// too when Belote is mandatory (<see cref="RuleSet.BeloteMandatory"/>).
     /// </summary>
     public static HandResult ScoreHand(HandState h, RuleSet rules, ImmutableArray<int> scoresBefore)
     {
@@ -434,10 +439,14 @@ public static class BeloteGame
         }
         var belote = new int[2];
         if (h.BeloteSeat is { } bs) belote[bs] = rules.BeloteValue;
-        // A conceded hand: the opponent still holding K+Q of trump would have announced Belote — it keeps it.
-        else if (h.ConcededBy is { } q && trump is { } tr
-            && h.Hands[1 - q].Contains(new Card(Rank.King, tr)) && h.Hands[1 - q].Contains(new Card(Rank.Queen, tr)))
-            belote[1 - q] = rules.BeloteValue;
+        // A conceded hand: K+Q of trump still in a hand would have been announced. The opponent keeps it always; the
+        // conceder too when Belote is mandatory (it is said automatically), else the conceder's unannounced Belote is lost.
+        else if (h.ConcededBy is { } q && trump is { } tr)
+        {
+            bool HoldsBoth(int s) => h.Hands[s].Contains(new Card(Rank.King, tr)) && h.Hands[s].Contains(new Card(Rank.Queen, tr));
+            if (HoldsBoth(1 - q)) belote[1 - q] = rules.BeloteValue;
+            else if (rules.BeloteMandatory && HoldsBoth(q)) belote[q] = rules.BeloteValue;
+        }
 
         var (score, contractorWon) = ComputeScore(cards, tricks, combos, belote, c, rules);
 
@@ -458,7 +467,9 @@ public static class BeloteGame
         var o = 1 - c;
         // Comparison in full points; Belote counts here. It stays with its announcer, except that a losing contractor
         // loses it to the opponent (RuleSet.ContractorLosesBelote).
-        var contractorWon = cards[c] + combos[c] + belote[c] > cards[o] + combos[o] + belote[o];
+        var mine = cards[c] + combos[c] + belote[c];
+        var theirs = cards[o] + combos[o] + belote[o];
+        var contractorWon = mine > theirs || (rules.TieGoesToContractor && mine == theirs);
         var total = rules.ToUnits(rules.HandTotal ?? cards[0] + cards[1]);
         var unitCombos = combos.Select(rules.ToUnits).ToArray();
         // Card part of each side's score, then combinations and Belote on top.

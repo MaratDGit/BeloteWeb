@@ -36,8 +36,8 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    strength (only speed); what is left to the hindsight is hidden information. Not worth plugging into `Bid` for strength.
 
 Settled (no longer open): Belote stays with its announcer, but a losing contractor's Belote goes to the opponent (owner, 2026-12-16; the old answer was "stays", flag `ContractorLosesBelote = false`); "бой" only in the second round;
-a sequence tie goes to the one declared earlier (the player on move); Belote only with the first of K+Q; Belote and a
+a sequence tie goes to the one declared earlier (the player on move); equal hand totals win for the contractor (owner 2026-12-19, `TieGoesToContractor`; before: a tie lost); Belote only with the first of K+Q; Belote and a
 run with the same K / Q both count; both over the target → the higher score wins, exactly 51 is enough; the dealer
-forced to choose may name "бой"; concede only on your own move, by either player, the conceder's unannounced Belote
-is lost (the opponent's K+Q gets it), a conceder without tricks gives a capot; "Сдаться" loses the whole match.
+forced to choose may name "бой"; concede only on your own move, by either player, an unannounced K+Q of trump is announced
+automatically for its holder, the conceder too (owner 2026-12-19; before: the conceder's was lost), a conceder without tricks gives a capot; Belote must be announced (2026-12-19); "Сдаться" loses the whole match.
 

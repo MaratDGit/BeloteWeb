@@ -94,11 +94,34 @@
    the margins). Strict: every rule compares with the arithmetic best. `CheapDiscard` is arena only (`Clamped()` turns it
    off for the server, it is not in the settings tab). With `HumanOpponent` the two opponent thresholds are unused (hidden
    in the tab), `PointsWhenDecided` needs `MatchAware`, `DiscardTemperature` needs `PlayInference`, `InfoSetMaxWorlds`
-   needs `InfoSetTricks`; the InfoSet endgame returns before the play rules (it has no strategy fusion to correct).
+   needs `InfoSetTricks`. The InfoSet endgame's values go through the same play rules (since 2026-12-19; before, it returned
+   first and every play rule was off in the last N tricks — the site runs `InfoSetTricks` 3). `VoidTrumpControl` needs
+   `KeepLastTrumpMargin` or `SpareTrumpMargin` (noted in the tab).
+11. Audit of setting interactions (2026-12-19, branch `bot-settings-audit`; arena to be run, arena keys in brackets):
+   - `ForcedBidInference` (on, `forcedinf`): forced words are not read as strength — the dealer's take of an offered jack after
+     the elder passed tells nothing; its forced round-2 choice only that the named option was its best.
+   - `NoTrumpPassInference` (on, `ntpass`): a round-2 pass is read against the best of the suits AND "бой" (when allowed).
+     With `HumanOpponent` the opponent's round-2 trump in the pass model is now `HumanBid.BestChoice` (was the soft model's).
+   - `ThresholdsInInference` (off, `thrinf=1`): past bids are read with `OpponentTake/ChooseThreshold` instead of the fixed
+     5.5 / 5 (round 1 pass / take) and 5.5 / 4.5 (round 2 pass / choose).
+   - `QuietDeclarations` (on, `quietinf`): the declaration weight (`DeclarationTrust`) no longer counts a combination the
+     dealer was allowed to keep quiet (mine outrank it, the rule of `NotHeldBySilence`).
+   - `ScaledMargins` (off, `scaled=1`): with `MatchAware` every margin (bid, "бой" follower, tie, hide, safe / draw, keep /
+     spare) is multiplied by `MarginScale` = the local value of one hand unit in `Worth` (win-chance slope between "I win a
+     16-unit hand" and "the opponent does", times `UnitsPerChance`, plus `PointsWeight`): ~1 at the start, more near the
+     target, less when decided, so a margin means the same number of hand units at any score.
+   - `NoTrumpFollowerMargin` is also taken off my own later "бой" in the value of a round-1 pass of the dealer.
+   - `VoidTrumpControl` uses the card map: no trump of the opponent's or unknown (also "did not trump a suit it lacked").
+   - The play explanation names `TieMargin` only when the tie rule made the final choice.
+   - `HumanBot` plays with the user's `ExpertOptions` (`ExpertOptions.ToHumanBot`, `Bots.Create("human", …)`) and the server
+     shows its live notes; the arena builds `expert` / `human` from `ExpertOptions.Default` (`BotSpec.Expert()`), so the
+     arena and the site cannot drift apart; `human` takes every expert key.
+   - `MatchAware` falls back to hand units when `MatchOdds.Supports(rules)` is false (not tens, target over 301).
+   Not done yet: `MatchOdds` outcome tables for "no combinations" / "no бой" (measure on GitHub).
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
-always announces Belote. Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took
+always announces Belote (mandatory by the rules since 2026-12-19). Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took
 the trump, the hand is lost for certain (`Bots.ContractCertainlyLost`: even all cards left in play could not beat the
-opponent), it has a trick (no capot given away) and cannot announce Belote any more. Inference over overlapping combinations takes the closest of all ways to declare
+opponent), it has a trick (no capot given away) and — only with `BeloteMandatory` off — cannot announce Belote any more (a mandatory one is said automatically on conceding and counts in `ContractCertainlyLost`). Inference over overlapping combinations takes the closest of all ways to declare
 (`Combinations.Choices`).
 Strength (tests): with full settings it beat GreedyBot 26 of 30 matches at ~0.1 s per move. Arena baseline (500 pairs,
 hands mode, 16 threads): expert − greedy **+4.2 ± 0.6** units per hand; expert − `expert:play=50,bid=20` **+0.5 ± 0.5**

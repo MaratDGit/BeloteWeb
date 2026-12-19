@@ -18,6 +18,9 @@ public sealed record ExpertOptions
     public double OpponentTakeThreshold { get; init; } = 5.25;
     public double OpponentChooseThreshold { get; init; } = 5.0;
     public bool HumanOpponent { get; init; }
+    public bool ForcedBidInference { get; init; } = true;
+    public bool ThresholdsInInference { get; init; }
+    public bool NoTrumpPassInference { get; init; } = true;
 
     // Match
     public bool MatchAware { get; init; } = true;
@@ -31,6 +34,7 @@ public sealed record ExpertOptions
     public bool KindInference { get; init; } = true;
     public bool PlayInference { get; init; }
     public double DiscardTemperature { get; init; } = 4.0;
+    public bool QuietDeclarations { get; init; } = true;
 
     // Play
     public double KeepLastTrumpMargin { get; init; } = 1.0;
@@ -41,6 +45,7 @@ public sealed record ExpertOptions
     public double DrawTrumpMargin { get; init; } = 0.5;
     public double HideMargin { get; init; }
     public bool StrictMargins { get; init; }
+    public bool ScaledMargins { get; init; }
     public bool SmartDeclare { get; init; }
     /// <summary>Arena only (a deliberately weaker, human-like discard): <see cref="Clamped"/> turns it off for the server.</summary>
     public bool CheapDiscard { get; init; }
@@ -81,5 +86,10 @@ public sealed record ExpertOptions
         DrawTrumpMargin = DrawTrumpMargin, BeloteInference = BeloteInference, RunInference = RunInference, DeclarationInference = DeclarationInference, KindInference = KindInference,
         DiscardTemperature = DiscardTemperature, InfoSetTricks = InfoSetTricks, InfoSetMaxWorlds = InfoSetMaxWorlds,
         OpponentTakeThreshold = OpponentTakeThreshold, OpponentChooseThreshold = OpponentChooseThreshold, HumanOpponent = HumanOpponent,
+        ForcedBidInference = ForcedBidInference, ThresholdsInInference = ThresholdsInInference, NoTrumpPassInference = NoTrumpPassInference,
+        QuietDeclarations = QuietDeclarations, ScaledMargins = ScaledMargins,
     };
+
+    /// <summary>The "human style" bot (<see cref="HumanBot"/>): bids like people, plays, declares and infers with these settings.</summary>
+    public HumanBot ToHumanBot(ulong seed, int workers = 1) => new(ToBot(seed, workers));
 }

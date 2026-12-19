@@ -29,7 +29,23 @@ public class ScoringTests
         Assert.Equal(new[] { 10, 182 }, r.TotalAfter.ToArray());
 
         var tie = FinishedHand(0, Suit.Hearts, (0, 40), (1, 30)); // 40 vs 40
-        Assert.False(BeloteGame.ScoreHand(tie, Rules, Zero).ContractorWon);
+        Assert.False(BeloteGame.ScoreHand(tie, Rules with { TieGoesToContractor = false }, Zero).ContractorWon);
+    }
+
+    [Fact]
+    public void A_tie_wins_for_the_contractor()
+    {
+        // 72 : 72 in tens (owner's example): the opponent gets 7, the contractor 16 − 7 = 9.
+        var h = FinishedHand(0, Suit.Hearts, (1, 72), (0, 62)); // + last trick 10 → 72 : 72, the rest stays in the stock
+        var r = BeloteGame.ScoreHand(h, RuleSet.Default, Zero);
+        Assert.True(r.ContractorWon);
+        Assert.Equal(new[] { 9, 7 }, r.HandScore.ToArray());
+        // With combinations: 52 + tierce 20 = 72 : 72.
+        var tierce = Combinations.Find(Cs("JH QH KH"), RuleSet.Default).Single();
+        var withCombo = FinishedHand(0, Suit.Hearts, (1, 72), (0, 42)) with { Declared = [[tierce], []], DeclarationWinner = 0 };
+        var rc = BeloteGame.ScoreHand(withCombo, RuleSet.Default, Zero);
+        Assert.True(rc.ContractorWon);
+        Assert.Equal(new[] { 16 - 7 + 2, 7 }, rc.HandScore.ToArray());
     }
 
     [Fact]
@@ -41,8 +57,8 @@ public class ScoringTests
             Declared = [[tierce], []],
             DeclarationWinner = 0,
         };
-        // 40 + 20 = 60 vs 60 → contractor loses, the combination goes to the opponent with the full total.
-        var r = BeloteGame.ScoreHand(h, Rules, Zero);
+        // 40 + 20 = 60 vs 60 → with the older tie rule the contractor loses, the combination goes to the opponent with the full total.
+        var r = BeloteGame.ScoreHand(h, Rules with { TieGoesToContractor = false }, Zero);
         Assert.False(r.ContractorWon);
         Assert.Equal(new[] { 0, 162 + 20 }, r.HandScore.ToArray());
     }

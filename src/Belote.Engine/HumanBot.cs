@@ -62,9 +62,14 @@ public static class HumanBid
 /// and plays, declares and shows like the expert. Meant as a stand-in for a human opponent in the arena and as the
 /// "human style" of the lobby; its bidding is the measured human one, its card play stays strong.
 /// </summary>
-public sealed class HumanBot(ulong seed, int playSamples = 400, int bidSamples = 120) : IBot
+public sealed class HumanBot(ExpertBot expert) : IBot
 {
-    private readonly ExpertBot _expert = new(seed, playSamples, bidSamples);
+    public HumanBot(ulong seed, int playSamples = 400, int bidSamples = 120) : this(new ExpertBot(seed, playSamples, bidSamples)) { }
+
+    private readonly ExpertBot _expert = expert;
+
+    /// <summary>The expert that plays the cards (its settings; the server reads its inference switches for live notes).</summary>
+    public ExpertBot Expert => _expert;
 
     public string Name => "human";
 

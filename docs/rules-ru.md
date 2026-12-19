@@ -74,3 +74,17 @@ ya zametil v igre vot chto esli u dvux igrokov est kombinaciya, naprimer 1 igrok
 Реализовано: округление `RuleSet.ToUnits` — вверх только с 6 (64 и 65 → 6, 66 → 7); остальное уже так работало.
 
 Изменено 2026-12-16: если взявший козырь проиграл (или сыграл вничью), ему ничего не начисляется, в том числе Блот-Реблот: он переходит сопернику вместе с комбинациями. Блот соперника остаётся у него. Включается `RuleSet.ContractorLosesBelote` (по умолчанию да).
+
+## Ответ пользователя о Блоте (2026-12-19, дословно)
+
+pri sbrosivaniya kart avtomaticheski govoritca i zachislyaetca blot-reblot, pri xode K ili D pervom karte govoritca blot a vtarom reblot, nezavisimo sperva igral K ili D. (раньше: «блот-реблот всегда обязаны сказать по правилам блота, даже если сбрасывают карты, блот-реблот говорится автоматически»)
+
+Реализовано: `RuleSet.BeloteMandatory` (по умолчанию да). Первая из К+Д козыря играется только с объявлением (`play:KH+belote`, хода без Блота нет), вторая — «Ребелот». При сбросе необъявленные К+Д козыря засчитываются тому, у кого они на руке, в том числе сбросившему (раньше Блот сбросившего пропадал).
+
+## Ответ пользователя о ничьей (2026-12-19, дословно)
+
+v igre ne mojet byt nichya, esli naprimer - igrok vzavshiy kozyr 72 (s ili bez kombinacii) i sopernik toje 72 (s ili bez kombinacii) achkov eto znachit chto vuigral vzavshiy, toist 72 = 7 achkov idyot soperniku, a 16 - 7 = 9 achkov + 7 achkov idyot vzavshevo.
+
+Также: Блот не может быть у обоих — в раздаче один козырь и один Блот-Реблот.
+
+Реализовано: `RuleSet.TieGoesToContractor` (по умолчанию да) — при равенстве (карты + комбинации + Блот) раздачу выигрывает взявший козырь: сопернику его десятки (72 → 7), взявшему 16 − 7 = 9 плюс его комбинации. Раньше ничья была проигрышем взявшего.

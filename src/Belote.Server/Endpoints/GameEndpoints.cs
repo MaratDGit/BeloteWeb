@@ -274,7 +274,10 @@ public static class GameEndpoints
     /// <summary>Game settings chosen at creation (lobby form): limits for the values a player may pick. Russian: shown to the user.</summary>
     public static string? CheckSettings(RuleSet r)
     {
-        if (r.ScoreUnit == 10 && r.TargetScore is not (51 or 101 or 201)) return "Счёт: игра до 51, 101 или 201.";
+        // Only the table in tens to 51 / 101 / 201: the bots' match-odds table is "target x target" and measured in tens,
+        // so another unit or a huge target would be wrong for them or exhaust the server's memory.
+        if (r.ScoreUnit != 10) return "Счёт ведётся только в десятках.";
+        if (r.TargetScore is not (51 or 101 or 201)) return "Счёт: игра до 51, 101 или 201.";
         if (r.MoveSeconds is < MinMoveSeconds or > MaxMoveSeconds)
             return $"Время на ход: от {MinMoveSeconds} до {MaxMoveSeconds} секунд.";
         if (r.ReserveSeconds is < 0 or > MaxReserveSeconds) return $"Запас времени: от 0 до {MaxReserveSeconds} секунд.";

@@ -231,6 +231,42 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public bool HumanOpponent { get; init; }
 
     /// <summary>
+    /// Bidding words the opponent was forced to say are not read as strength: the dealer must take an offered jack after
+    /// the elder passed (no evidence) and must name a trump after three passes (evidence only that the named option was
+    /// its best). False = every take / choose counts as a free one (arena: <c>forcedinf=0|1</c>).
+    /// </summary>
+    public bool ForcedBidInference { get; init; } = true;
+
+    /// <summary>
+    /// The opponent's past bids are read with the same thresholds that predict its next bid
+    /// (<see cref="OpponentTakeThreshold"/>, <see cref="OpponentChooseThreshold"/>) instead of the fixed 5.5 / 5 / 5.5 / 4.5.
+    /// Off until the arena shows it (arena: <c>thrinf=1</c>).
+    /// </summary>
+    public bool ThresholdsInInference { get; init; }
+
+    /// <summary>
+    /// A pass in round 2 is a refusal of "бой" too (when it is allowed): the strength the pass is read against is the best
+    /// of the three suits AND "бой". False = the suits only (arena: <c>ntpass=0|1</c>).
+    /// </summary>
+    public bool NoTrumpPassInference { get; init; } = true;
+
+    /// <summary>
+    /// A dealer that did not declare a combination which mine outrank was allowed to keep quiet (it heard my kind first):
+    /// the declaration weight of a deal does not count such a combination as "should have declared", the same rule as
+    /// <see cref="DeclarationInference"/>. False = every undeclared combination costs <see cref="DeclarationTrust"/>
+    /// (arena: <c>quietinf=0|1</c>).
+    /// </summary>
+    public bool QuietDeclarations { get; init; } = true;
+
+    /// <summary>
+    /// Margins are in units of the hand (points of the score table). When the bot plays for the match the values it
+    /// compares are win chances, where one unit of the hand is worth more or less depending on the score; this turns every
+    /// margin (bid, "бой", tie, hide, trump rules) into the same number of hand units at the current score. Off until the
+    /// arena shows it (arena: <c>scaled=1</c>).
+    /// </summary>
+    public bool ScaledMargins { get; init; }
+
+    /// <summary>
     /// Weight of a deal per combination the opponent "should have" declared (or declared differently). Not zero: a
     /// player may keep a combination quiet on purpose.
     /// </summary>
@@ -318,43 +354,73 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
     private static double Sigmoid(double x) => 1 / (1 + Math.Exp(-x));
 
-    /// <summary>How plausible the opponent's bidding words are for a hand (soft evidence; floor keeps it robust).</summary>
+    /// <summary>
+    /// How plausible the opponent's bidding words are for a hand (soft evidence; floor keeps it robust). A word it was
+    /// forced to say tells less (<see cref="ForcedBidInference"/>): the dealer must take an offered jack (nothing to learn)
+    /// and must name a trump in round 2 (only that the named option was its best, not that it is strong).
+    /// </summary>
     private double BiddingLikelihood(PlayerView v, IReadOnlyList<Card> oppCards, Card? upcardOrNull, double scale)
     {
         if (upcardOrNull is not { } upcard) return 1.0;
         var opp = 1 - v.Seat;
         var w = 1.0;
         var passes = 0;
+        var allowNoTrump = v.Rules.AllowNoTrump;
+        // Round-2 options (suits other than the offered one, "бой" when allowed), as people and the soft model value them.
+        IEnumerable<Suit?> Round2() =>
+            Deck.Suits.Where(s => s != upcard.Suit).Select(s => (Suit?)s).Concat(allowNoTrump && NoTrumpPassInference ? [null] : []);
+        double BestRound2(Func<Suit?, double> strength) => Round2().Max(strength);
+        double HumanStr(Suit? s) => HumanBid.Strength(oppCards, s) * scale;
+        double SoftStr(Suit? s) => Strength(oppCards, s) * scale;
+        // Thresholds of the soft model: the settings (ThresholdsInInference) or the old fixed ones.
+        var passTake = ThresholdsInInference ? OpponentTakeThreshold : 5.5;
+        var take = ThresholdsInInference ? OpponentTakeThreshold : 5.0;
+        var passChoose = ThresholdsInInference ? OpponentChooseThreshold : 5.5;
+        var choose = ThresholdsInInference ? OpponentChooseThreshold : 4.5;
         foreach (var e in v.Events)
         {
             var passIndex = passes;
             if (e.Type == GameEventTypes.Pass) passes++;
             if (e.Seat != opp) continue;
+            // Forced words: the dealer after the elder passed an offered jack, or after three passes (round 2).
+            var forced = ForcedBidInference && e.Seat == v.Dealer
+                && ((e.Type == GameEventTypes.Take && upcard.Rank == Rank.Jack && passIndex == 1)
+                    || (e.Type == GameEventTypes.Choose && passIndex == 3));
+            if (forced)
+            {
+                if (e.Type == GameEventTypes.Choose)
+                {
+                    // It named its best option: likely when no other option looks clearly stronger.
+                    var named = GreedyBot.ParseTrump(e.Suit);
+                    var str = HumanOpponent ? HumanStr(named) : SoftStr(named);
+                    var other = Round2().Where(s => s != named).Select(s => HumanOpponent ? HumanStr(s) : SoftStr(s)).DefaultIfEmpty(0).Max();
+                    w *= 0.25 + 0.75 * Sigmoid(str - other + 1);
+                }
+                continue;
+            }
             switch (e.Type)
             {
                 case GameEventTypes.Pass when HumanOpponent:
                     if (passIndex < 2) w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.TakeThreshold - 0.5 - HumanBid.Strength([.. oppCards, upcard], upcard.Suit) * scale));
-                    else w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.ChooseThreshold - 0.5 - Deck.Suits.Where(s => s != upcard.Suit).Max(s => (double)HumanBid.Strength(oppCards, s)) * scale));
+                    else w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.ChooseThreshold - 0.5 - BestRound2(HumanStr)));
                     break;
                 case GameEventTypes.Take when HumanOpponent:
                     w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.Strength([.. oppCards, upcard], upcard.Suit) * scale - (HumanBid.TakeThreshold - 0.5)));
                     break;
                 case GameEventTypes.Choose when HumanOpponent:
-                    w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.Strength(oppCards, GreedyBot.ParseTrump(e.Suit)) * scale - (HumanBid.ChooseThreshold - 0.5 - 1)));
+                    w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanStr(GreedyBot.ParseTrump(e.Suit)) - (HumanBid.ChooseThreshold - 0.5 - 1)));
                     break;
                 case GameEventTypes.Pass:
                     var round1 = passIndex < 2; // round 1: elder, then dealer; the third pass is the elder in round 2
-                    var str = round1
-                        ? Strength([.. oppCards, upcard], upcard.Suit) * scale
-                        : Deck.Suits.Where(s => s != upcard.Suit).Max(s => (double)Strength(oppCards, s)) * scale;
-                    w *= 0.25 + 0.75 * Sigmoid(5.5 - str);
+                    w *= round1
+                        ? 0.25 + 0.75 * Sigmoid(passTake - Strength([.. oppCards, upcard], upcard.Suit) * scale)
+                        : 0.25 + 0.75 * Sigmoid(passChoose - BestRound2(SoftStr));
                     break;
                 case GameEventTypes.Take:
-                    w *= 0.25 + 0.75 * Sigmoid(Strength([.. oppCards, upcard], upcard.Suit) * scale - 5);
+                    w *= 0.25 + 0.75 * Sigmoid(Strength([.. oppCards, upcard], upcard.Suit) * scale - take);
                     break;
                 case GameEventTypes.Choose:
-                    var suit = GreedyBot.ParseTrump(e.Suit);
-                    w *= 0.25 + 0.75 * Sigmoid(Strength(oppCards, suit) * scale - 4.5);
+                    w *= 0.25 + 0.75 * Sigmoid(SoftStr(GreedyBot.ParseTrump(e.Suit)) - choose);
                     break;
             }
         }
@@ -737,10 +803,26 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// no declaration + 10 and J of a suit played → Q and 9 of that suit were not both there (no tierce 9-10-J / 10-J-Q);
     /// a tierce 10-J-Q declared → neither 9 nor K of that suit (that would be a fifty); the same for fours.
     /// </summary>
-    private static int DeclarationMismatch(PlayerView v, int opp, IReadOnlyList<Card> startingHand) =>
-        DeclarationMismatch(startingHand, v.Declarations[opp], v.Rules, v.Trump == LegalAction.NoTrumpCode);
+    private int DeclarationMismatch(PlayerView v, int opp, IReadOnlyList<Card> startingHand) =>
+        DeclarationMismatch(startingHand, v.Declarations[opp], v.Rules, v.Trump == LegalAction.NoTrumpCode,
+            QuietDeclarations ? QuietAllowed(v, opp) : null);
 
-    public static int DeclarationMismatch(IReadOnlyList<Card> startingHand, IEnumerable<CombinationInfo> declaredCombos, RuleSet rules, bool noTrump)
+    /// <summary>
+    /// Which undeclared combinations the opponent may have kept quiet on purpose: none for the elder (it declares blind);
+    /// for the dealer, one that does not beat every combination I declared (it heard my kind and knew it could not count).
+    /// </summary>
+    private static Func<Combination, bool>? QuietAllowed(PlayerView v, int opp)
+    {
+        if (v.Elder == opp || v.Declarations[v.Seat].Count == 0) return null;
+        var trump = Trump(v);
+        var mine = v.Declarations[v.Seat].Where(c => c.Value > 0).Select(FromInfo).ToList();
+        if (mine.Count == 0) return null;
+        return c => !mine.All(m => Combinations.Compare(c, m, trump) > 0);
+    }
+
+    /// <param name="quietAllowed">An undeclared combination for which this is true is not counted as missing (kept quiet on purpose).</param>
+    public static int DeclarationMismatch(IReadOnlyList<Card> startingHand, IEnumerable<CombinationInfo> declaredCombos, RuleSet rules, bool noTrump,
+        Func<Combination, bool>? quietAllowed = null)
     {
         // Overlapping combinations: the player picks one way to declare — the closest way counts.
         var declaredList = declaredCombos.Where(c => c.Value > 0).ToList();
@@ -749,11 +831,17 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             // Only the kinds were announced: compare how many of each kind (the id carries no suit / high card).
             var want = declaredList.GroupBy(c => c.Kind).ToDictionary(g => g.Key, g => g.Count());
             var bestKinds = int.MaxValue;
+            int KindDiff(IEnumerable<Combination> combos)
+            {
+                var have = combos.GroupBy(c => c.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
+                return want.Keys.Concat(have.Keys).Distinct().Sum(k => Math.Abs(want.GetValueOrDefault(k) - have.GetValueOrDefault(k)));
+            }
             foreach (var choice in Combinations.Choices(startingHand, rules, noTrump))
             {
-                var have = choice.Where(c => c.Value > 0).GroupBy(c => c.Kind.ToString()).ToDictionary(g => g.Key, g => g.Count());
-                var diff = want.Keys.Concat(have.Keys).Distinct().Sum(k => Math.Abs(want.GetValueOrDefault(k) - have.GetValueOrDefault(k)));
-                bestKinds = Math.Min(bestKinds, diff);
+                var counted = choice.Where(c => c.Value > 0).ToList();
+                bestKinds = Math.Min(bestKinds, KindDiff(counted));
+                // Kept quiet: the same set without the combinations it was allowed to leave out.
+                if (quietAllowed is not null) bestKinds = Math.Min(bestKinds, KindDiff(counted.Where(c => !quietAllowed(c))));
             }
             return bestKinds;
         }
@@ -761,8 +849,10 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var best = int.MaxValue;
         foreach (var choice in Combinations.Choices(startingHand, rules, noTrump))
         {
-            var found = choice.Where(c => c.Value > 0).Select(c => c.Id).ToHashSet();
-            best = Math.Min(best, found.Count(id => !declared.Contains(id)) + declared.Count(id => !found.Contains(id)));
+            var counted = choice.Where(c => c.Value > 0).ToList();
+            var found = counted.Select(c => c.Id).ToHashSet();
+            var missing = counted.Count(c => !declared.Contains(c.Id) && !(quietAllowed?.Invoke(c) ?? false));
+            best = Math.Min(best, missing + declared.Count(id => !found.Contains(id)));
         }
         return best;
     }
@@ -790,7 +880,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     private double Worth(PlayerView v, int me, IReadOnlyList<int> handScore)
     {
         var units = handScore[me] - handScore[1 - me];
-        if (!MatchAware) return units;
+        if (!MatchAware || !MatchOdds.Supports(v.Rules)) return units;
         var target = v.Rules.TargetScore;
         var iDealNext = v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me;
         var profile = MatchOdds.ProfileOf(v.Rules);
@@ -810,6 +900,24 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var open = 4 * c * (1 - c); // 1 = coin flip, 0 = decided
         var decided = 1 - open;
         return 0.01 + 0.99 * decided * decided * decided * decided;
+    }
+
+    /// <summary>
+    /// How much one unit of the hand is worth in <see cref="Worth"/> at the current score: 1 in hand mode or without
+    /// <see cref="ScaledMargins"/>; else the slope of the win chance between "I win a typical hand (16)" and "the opponent
+    /// does" in units, plus the points weight. About 1 at the start of a match, more near the target, less when decided.
+    /// </summary>
+    private double MarginScale(PlayerView v)
+    {
+        if (!ScaledMargins || !MatchAware || !MatchOdds.Supports(v.Rules)) return 1;
+        const int hand = 16;
+        var me = v.Seat;
+        var target = v.Rules.TargetScore;
+        var iDealNext = v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me;
+        var profile = MatchOdds.ProfileOf(v.Rules);
+        var up = MatchOdds.WinChance(v.Scores[me] + hand, v.Scores[1 - me], iDealNext, target, profile);
+        var down = MatchOdds.WinChance(v.Scores[me], v.Scores[1 - me] + hand, iDealNext, target, profile);
+        return (up - down) / (2 * hand) * MatchOdds.UnitsPerChance(target, profile) + PointsWeight(v, me, iDealNext, target);
     }
 
     private static int[] CombosNow(PlayerView v, IReadOnlyList<Card> oppHand, IReadOnlyList<Card> myHand)
@@ -888,9 +996,11 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         // The declaration window of the opponent is over: its 9 cards at the start of play gave exactly what it declared.
         var oppHadChance = v.Tricks.Count > 0 || (v.Leader == opp && v.CurrentTrick.Count > 0);
 
-        if (InfoSetTricks > 0 && myHand.Count <= InfoSetTricks
-            && EndgameByInfoSets(v, k, myHand, led, candidates, upcard, oppHadChance) is { } chosen)
-            return new(Id(chosen), explain ? new Explanation(ExplanationKinds.Play, Facts: FactsOf(k, trump), Cards: k.Map.ForReview()) : null);
+        // Endgame: every possible opponent hand searched together. Its values then go through the same play rules below
+        // (tie, hide, safe / draw, keep / spare trump), so a rule that is switched on works in the last tricks too.
+        var infoValues = InfoSetTricks > 0 && myHand.Count <= InfoSetTricks
+            ? EndgameByInfoSets(v, k, myHand, led, candidates, upcard, oppHadChance)
+            : null;
 
         // Validation layer: every imagined deal must agree with the card map; chance of each unknown card being the opponent's.
         var oppChance = new Dictionary<Card, double>();
@@ -945,13 +1055,21 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             }
             return (sum, weight, chance, bad);
         }
-        foreach (var part in Fan(playSamples, SamplePlay))
+        if (infoValues is { } iv)
         {
-            for (var i = 0; i < total.Length; i++) total[i] += part.Total[i];
-            weightSum += part.Weight;
-            rejected += part.Rejected;
-            foreach (var (c, x) in part.Chance) oppChance[c] = oppChance.GetValueOrDefault(c) + x;
+            Array.Copy(iv, total, total.Length);
+            weightSum = 1;
         }
+        else
+            foreach (var part in Fan(playSamples, SamplePlay))
+            {
+                for (var i = 0; i < total.Length; i++) total[i] += part.Total[i];
+                weightSum += part.Weight;
+                rejected += part.Rejected;
+                foreach (var (c, x) in part.Chance) oppChance[c] = oppChance.GetValueOrDefault(c) + x;
+            }
+        // Margins in hand units, turned into the scale of the values at this score (ScaledMargins).
+        var ms = MarginScale(v);
 
         var best = 0;
         for (var i = 1; i < candidates.Count; i++)
@@ -961,10 +1079,11 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         // What a rule may lose against: the arithmetic best (strict) or the move chosen so far (old chain).
         double Top() => (StrictMargins ? total[arithmeticBest] : total[best]) / div;
         var tied = 0;
+        var tieChoice = -1; // the move the tie rule picked (the explanation names it only if no later rule changed it)
         if (TieMargin > 0)
         {
             // Practically equal moves: keep the expensive card (trump, points) for later, play the cheapest.
-            var floor = total[best] / div - TieMargin;
+            var floor = total[best] / div - TieMargin * ms;
             (int Trump, int Points, int Strength) Key(Card c) =>
                 (trump is { } t && c.Suit == t ? 1 : 0, CardValues.Points(c, trump, v.Rules), CardValues.Strength(c, trump));
             for (var i = 0; i < candidates.Count; i++)
@@ -973,13 +1092,14 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 tied++;
                 if (Key(candidates[i]).CompareTo(Key(candidates[best])) < 0 && total[i] / div >= floor) best = i;
             }
+            tieChoice = best;
         }
         if (HideMargin > 0)
         {
             var known = v.Declarations[me].SelectMany(c => FromInfo(c).Cards).ToHashSet();
             if (!known.Contains(candidates[best]))
             {
-                var floor = Top() - HideMargin;
+                var floor = Top() - HideMargin * ms;
                 var alt = -1;
                 for (var i = 0; i < candidates.Count; i++)
                     if (known.Contains(candidates[i]) && total[i] / div >= floor && (alt < 0 || total[i] > total[alt])) alt = i;
@@ -994,7 +1114,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 if (ok(candidates[i]) && (alt < 0 || total[i] > total[alt])) alt = i;
             return alt;
         }
-        bool Within(int alt, double margin) => margin > 0 && alt >= 0 && total[alt] / div >= Top() - margin;
+        bool Within(int alt, double margin) => margin > 0 && alt >= 0 && total[alt] / div >= Top() - margin * ms;
         var leading = v.CurrentTrick.Count == 0;
         if (trump is { } tr && leading && myHand.Count > 1)
         {
@@ -1015,7 +1135,10 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 if (Within(alt, DrawTrumpMargin)) (best, trumpRule) = (alt, "draw");
             }
         }
-        var oppVoidInTrump = VoidTrumpControl && trump is { } vt && k.Void[(int)vt];
+        // The opponent has no trump at all: the card map places none of them in its hand (it did not follow a trump lead,
+        // did not trump a suit it lacked, or every unseen trump is certainly in the stock).
+        var oppVoidInTrump = VoidTrumpControl && trump is { } vt
+            && !Deck.Ranks.Any(r => k.Map.PlaceOf(new Card(r, vt)) is CardPlaces.Opponent or CardPlaces.Unknown);
         if (TrumpControl(v, myHand, trump, oppVoidInTrump) is { } myTrumps && myHand.Count > 1 && candidates[best].Suit == trump)
         {
             var margin = myTrumps == 1 ? KeepLastTrumpMargin : SpareTrumpMargin;
@@ -1031,9 +1154,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         if (!explain) return new(Id(candidates[best]));
         var options = candidates.Select((c, i) => new ExplainOption(Id(c), total[i] / div, i == best))
             .OrderByDescending(o => o.Value).ToList();
-        var weighted = MatchAware ? PointsWeight(v, me, v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me, v.Rules.TargetScore) : 1.0;
-        return new(Id(candidates[best]), new Explanation(ExplanationKinds.Play, playSamples, options, Facts: FactsOf(k, trump),
-            PointsWeight: weighted, TieMargin: tied > 1 && best != arithmeticBest ? TieMargin : null,
+        var weighted = MatchAware && MatchOdds.Supports(v.Rules) ? PointsWeight(v, me, v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me, v.Rules.TargetScore) : 1.0;
+        return new(Id(candidates[best]), new Explanation(ExplanationKinds.Play, infoValues is null ? playSamples : 0, options, Facts: FactsOf(k, trump),
+            PointsWeight: weighted, TieMargin: tied > 1 && best != arithmeticBest && best == tieChoice ? TieMargin : null,
             Cards: k.Map.ForReview(oppChance.ToDictionary(x => x.Key, x => x.Value / div)), Rejected: rejected, TrumpRule: trumpRule));
     }
 
@@ -1079,7 +1202,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// Every opponent hand consistent with the hard evidence, weighted like the samples (bidding, declarations, play),
     /// searched together by <see cref="InfoSetSearch"/>. Null when there are too many hands (or none): sample instead.
     /// </summary>
-    private Card? EndgameByInfoSets(PlayerView v, Knowledge k, List<Card> myHand, Card? led, List<Card> candidates, Card? upcard,
+    private double[]? EndgameByInfoSets(PlayerView v, Knowledge k, List<Card> myHand, Card? led, List<Card> candidates, Card? upcard,
         bool oppHadChance)
     {
         var me = v.Seat;
@@ -1133,10 +1256,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             return Utility(v, me, cards, tricks, combos[world], belotes[world], contractor);
         }
         var values = _infoSet.Evaluate(myHand, worlds, weights, led, candidates, trump, v.Rules, Leaf);
-        var best = 0;
-        for (var i = 1; i < candidates.Count; i++)
-            if (values[i] > values[best] + 1e-9) best = i;
-        return candidates[best];
+        return [.. values];
     }
 
     private static double Binomial(int n, int k)
@@ -1182,7 +1302,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var myCombos = new double[now.Count];
         var oppCombos = new double[now.Count];
         var laterTotal = new double[later.Count];
-        double passNow = 0, laterPass = 0, weightSum = 0;
+        double passNow = 0, laterPass = 0, laterWeight = 0, weightSum = 0;
         BidSums SampleBid(Worker wk, int count)
         {
             var r = new BidSums(now.Count, later.Count);
@@ -1215,6 +1335,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                         : HumanOpponent ? Sigmoid(2.0 * (HumanBid.Strength([.. opp6, upcard], upcard.Suit) - (HumanBid.TakeThreshold - 0.5)))
                         : Sigmoid(Strength([.. opp6, upcard], upcard.Suit) - OpponentTakeThreshold);
                     r.PassNow += w * p * Value(new Contract(opp, upcard.Suit, true));
+                    r.LaterWeight += w * (1 - p);
                     for (var j = 0; j < later.Count; j++) r.Later[j] += w * (1 - p) * Value(later[j]);
                     r.LaterPass += w * (1 - p) * OpponentChoiceValue(wk, v, my6, opp6, upcard, stock); // I pass again, it must choose
                 }
@@ -1225,6 +1346,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                         ? Sigmoid(2.0 * ((HumanBid.BestChoice(opp6, upcard, rules.AllowNoTrump)?.Strength ?? 0) - (HumanBid.ChooseThreshold - 0.5)))
                         : Sigmoid(BestChoice(opp6, upcard.Suit, rules).Strength - OpponentChooseThreshold);
                     r.PassNow += w * p * OpponentChoiceValue(wk, v, my6, opp6, upcard, stock);
+                    r.LaterWeight += w * (1 - p);
                     for (var j = 0; j < later.Count; j++) r.Later[j] += w * (1 - p) * Value(later[j]);
                 }
                 else
@@ -1246,24 +1368,30 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             for (var j = 0; j < later.Count; j++) laterTotal[j] += part.Later[j];
             passNow += part.PassNow;
             laterPass += part.LaterPass;
+            laterWeight += part.LaterWeight;
             weightSum += part.Weight;
         }
         if (weightSum <= 0) weightSum = 1;
 
+        var ms = MarginScale(v);
+        var ntMargin = NoTrumpFollowerMargin * ms;
         var passValue = Worth(v, me, [0, 0]); // old model: passing changes nothing (0 units)
         if (modelPass)
         {
+            // My own round-2 "бой" after this pass gets the same follower margin as one named now (the dealer never leads).
+            for (var j = 0; j < later.Count; j++)
+                if (later[j].Trump is null && !iAmElder) laterTotal[j] -= ntMargin * laterWeight;
             var laterBest = later.Count == 0 ? 0 : laterTotal.Max();
             if (round1 && iAmElder) laterBest = Math.Max(laterBest, laterPass);
             passValue = (passNow + laterBest) / weightSum;
         }
 
         var bestId = pass?.Id;
-        var bestValue = pass is null ? double.NegativeInfinity : passValue + BidMargin;
+        var bestValue = pass is null ? double.NegativeInfinity : passValue + BidMargin * ms;
         for (var i = 0; i < now.Count; i++)
         {
             var value = total[i] / weightSum;
-            if (now[i].Trump is null && !iAmElder) value -= NoTrumpFollowerMargin;
+            if (now[i].Trump is null && !iAmElder) value -= ntMargin;
             if (value > bestValue)
             {
                 bestValue = value;
@@ -1276,7 +1404,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             myCombos[i] / weightSum, oppCombos[i] / weightSum)).ToList();
         if (pass is not null) shown.Add(new ExplainOption(pass.Id, passValue, pass.Id == chosen));
         return new(chosen, new Explanation(ExplanationKinds.Bid, bidSamples, shown.OrderByDescending(o => o.Value).ToList(),
-            passValue, pass is null ? null : BidMargin));
+            passValue, pass is null ? null : BidMargin * ms));
     }
 
     private static List<Contract> SecondRoundContracts(int contractor, Suit upcardSuit, RuleSet rules)
@@ -1318,7 +1446,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     private double OpponentChoiceValue(Worker wk, PlayerView v, List<Card> my6, List<Card> opp6, Card upcard, List<Card> stock)
     {
         var opp = 1 - v.Seat;
-        var trump = BestChoice(opp6, upcard.Suit, v.Rules).Trump;
+        var trump = HumanOpponent
+            ? HumanBid.BestChoice(opp6, upcard, v.Rules.AllowNoTrump)?.Trump
+            : BestChoice(opp6, upcard.Suit, v.Rules).Trump;
         return Math.Min(
             ContractValue(wk, v, my6, opp6, upcard, stock, new Contract(opp, trump, true)),
             ContractValue(wk, v, my6, opp6, upcard, stock, new Contract(opp, trump, false)));
@@ -1328,7 +1458,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     private sealed class BidSums(int now, int later)
     {
         public readonly double[] Total = new double[now], MyCombos = new double[now], OppCombos = new double[now], Later = new double[later];
-        public double PassNow, LaterPass, Weight;
+        public double PassNow, LaterPass, LaterWeight, Weight;
     }
 
     /// <summary>My result-unit advantage (me − opponent) for a contract in one fully known deal, solved exactly.</summary>

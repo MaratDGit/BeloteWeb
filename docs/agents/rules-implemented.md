@@ -44,13 +44,16 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
 - **Сброс карт** (`concede`, `RuleSet.ConcedeAllowed`, on): once the declarations are settled (nobody may show any more),
   the player on move may give up the rest of the hand. Its tricks stay its own; all cards still in play (both hands and
   the trick on the table) plus the last-trick bonus go to the opponent, then the hand is scored as usual (capot included;
-  unannounced Belote is lost, the opponent holding K+Q of trump gets it). `HandResult.ConcededBy` marks it.
+  K+Q of trump still in a hand count as Belote for their holder — with `BeloteMandatory` off the conceder's is lost). `HandResult.ConcededBy` marks it.
 - Belote (K+Q of trump): announced with the first of the two cards (`play:KH+belote`), +20, counts in the comparison and
-  stays with the announcer — except that a contractor who loses the hand loses its Belote to the opponent (`ContractorLosesBelote`, default on, changed 2026-12-16).
+  **must be announced** (`BeloteMandatory`, default on, owner 2026-12-19: the first of K+Q is offered only as `+belote`, the
+  second is "Ребелот" automatically; in a conceded hand an unannounced K+Q counts as Belote for whoever holds it, the conceder
+  included). It stays with the announcer — except that a contractor who loses the hand loses its Belote to the opponent (`ContractorLosesBelote`, default on, changed 2026-12-16).
 - **Scores in tens** (`ScoreUnit = 10`, target 51; 101 is a setting). Comparison in full points: contractor's cards +
-  combinations + Belote > the opponent's →
+  combinations + Belote ≥ the opponent's (a tie wins for the contractor, `TieGoesToContractor`, owner 2026-12-19: 72 : 72 →
+  opponent 7, contractor 9) →
   contractor gets `16 − opponent's card tens + own combinations`, the opponent keeps own card tens + combinations;
-  otherwise (tie included) the contractor gets **0** and the opponent gets **16 + the counted combinations** (also the
+  otherwise the contractor gets **0** and the opponent gets **16 + the counted combinations** (also the
   contractor's, if those were the ones that counted). Belote stays with its announcer (2 in tens), but a losing contractor's Belote goes to the opponent with the combinations. Tens round up only from 6: 64 / 65 → 6, 66 → 7.
   Capot (the other side took no tricks): the winner gets **21 instead of 16** (+ combinations, Belote stays);
   `CapotAddsToTotal = true` gives 16 + 21. Sequence tie (equal length and high card, no trump run decides — always in
@@ -58,7 +61,8 @@ The user's answers to the first open questions are in `docs/rules-ru.md` (bottom
 - Match: first to 51 after a hand (or 101 — a game setting); equal scores over the target → another hand.
 - Clocks: 30 s per move (10–60 allowed), then a 240 s reserve per match; reserve gone → loss. No contact for 240 s → loss.
 - **Game settings** (lobby form → partial `RuleSet` in `POST /api/games`, checked by `GameEndpoints.CheckSettings`,
-  remembered in localStorage): `TargetScore` 51 / 101; combinations: all / without four of a kind
+  remembered in localStorage; the server accepts only `ScoreUnit` 10 and `TargetScore` 51 / 101 / 201 — the bots' match-odds
+  table is measured in tens and has target × target cells, `MatchOdds.Supports`): `TargetScore` 51 / 101; combinations: all / without four of a kind
   (`FourOfAKindEnabled = false`) / without "100" and four of a kind (`HundredEnabled = false` too: a run counts at most
   four cards, the top four are a "50"; no hundred is found, declared, compared or scored) / none (`CombinationsEnabled = false`, Belote still counts); "бой" allowed / not (`AllowNoTrump = false`: round 2 offers only the three suits; engine, bots and the lobby follow it); move seconds 10–60 and
   reserve 0–900 s (defaults 30 / 240). Combinations are switched off inside `Combinations.Find`, so legal actions,

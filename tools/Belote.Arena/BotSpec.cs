@@ -10,10 +10,12 @@ namespace Belote.Arena;
 /// </summary>
 public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<string, string> Options)
 {
+    private static readonly string[] ExpertKeys = ["id", "play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "voidctl", "ntmargin", "humanopp", "strict", "forcedinf", "thrinf", "ntpass", "quietinf", "scaled"];
+
     private static readonly Dictionary<string, string[]> Known = new()
     {
-        ["expert"] = ["id", "play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "voidctl", "ntmargin", "humanopp", "strict"],
-        ["human"] = ["play", "bid"],
+        ["expert"] = ExpertKeys,
+        ["human"] = ExpertKeys, // bids like people, plays with these expert settings
         ["greedy"] = [],
         ["random"] = [],
     };
@@ -39,18 +41,36 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
 
     public IBot Create(ulong seed) => Name switch
     {
-        "expert" => new ExpertBot(seed, Int("play", 400), Int("bid", 120)) { BidMargin = Double("margin", 0.5), ModelPass = Int("pass", 1) != 0, MatchAware = Int("match", 1) != 0,
-            PlayInference = Int("infer", 0) != 0, DiscardTemperature = Double("temp", 4.0),
-            OpponentTakeThreshold = Double("take", 5.25), OpponentChooseThreshold = Double("choose", 5.0), HumanOpponent = Int("humanopp", 0) != 0,
-            InfoSetTricks = Int("infoset", 0), InfoSetMaxWorlds = Int("worlds", 400),
-            PointsWhenDecided = Int("decided", 1) != 0, TieMargin = Double("tie", 0),
-            SmartDeclare = Int("smartdecl", 0) != 0, CheapDiscard = Int("cheap", 0) != 0, HideMargin = Double("hide", 0), StrictMargins = Int("strict", 0) != 0,
-            KeepLastTrumpMargin = Double("keeptrump", 1.0), SpareTrumpMargin = Double("sparetrump", 0.3), VoidTrumpControl = Int("voidctl", 0) != 0, NoTrumpFollowerMargin = Double("ntmargin", 0),
-            SafeTrumpMargin = Double("safetrump", 1.0), DrawTrumpMargin = Double("drawtrump", 0.5),
-            BeloteInference = Int("belinf", 1) != 0, RunInference = Int("runinf", 1) != 0, DeclarationInference = Int("declinf", 1) != 0, KindInference = Int("kindinf", 1) != 0 },
-        "human" => new HumanBot(seed, Int("play", 400), Int("bid", 120)),
+        "expert" => Expert().ToBot(seed),
+        "human" => Expert().ToHumanBot(seed),
         _ => Bots.Create(Name, seed),
     };
+
+    /// <summary>The expert settings: every key not given keeps the site's default (<see cref="ExpertOptions.Default"/>), so the arena and the site never drift apart.</summary>
+    public ExpertOptions Expert()
+    {
+        var d = ExpertOptions.Default;
+        return new ExpertOptions
+        {
+            PlaySamples = Int("play", d.PlaySamples), BidSamples = Int("bid", d.BidSamples), BidMargin = Double("margin", d.BidMargin),
+            ModelPass = Bool("pass", d.ModelPass), MatchAware = Bool("match", d.MatchAware), PlayInference = Bool("infer", d.PlayInference),
+            DiscardTemperature = Double("temp", d.DiscardTemperature), OpponentTakeThreshold = Double("take", d.OpponentTakeThreshold),
+            OpponentChooseThreshold = Double("choose", d.OpponentChooseThreshold), HumanOpponent = Bool("humanopp", d.HumanOpponent),
+            InfoSetTricks = Int("infoset", d.InfoSetTricks), InfoSetMaxWorlds = Int("worlds", d.InfoSetMaxWorlds),
+            PointsWhenDecided = Bool("decided", d.PointsWhenDecided), TieMargin = Double("tie", d.TieMargin),
+            SmartDeclare = Bool("smartdecl", d.SmartDeclare), CheapDiscard = Bool("cheap", d.CheapDiscard), HideMargin = Double("hide", d.HideMargin),
+            StrictMargins = Bool("strict", d.StrictMargins), KeepLastTrumpMargin = Double("keeptrump", d.KeepLastTrumpMargin),
+            SpareTrumpMargin = Double("sparetrump", d.SpareTrumpMargin), VoidTrumpControl = Bool("voidctl", d.VoidTrumpControl),
+            NoTrumpFollowerMargin = Double("ntmargin", d.NoTrumpFollowerMargin), SafeTrumpMargin = Double("safetrump", d.SafeTrumpMargin),
+            DrawTrumpMargin = Double("drawtrump", d.DrawTrumpMargin), BeloteInference = Bool("belinf", d.BeloteInference),
+            RunInference = Bool("runinf", d.RunInference), DeclarationInference = Bool("declinf", d.DeclarationInference),
+            KindInference = Bool("kindinf", d.KindInference), ForcedBidInference = Bool("forcedinf", d.ForcedBidInference),
+            ThresholdsInInference = Bool("thrinf", d.ThresholdsInInference), NoTrumpPassInference = Bool("ntpass", d.NoTrumpPassInference),
+            QuietDeclarations = Bool("quietinf", d.QuietDeclarations), ScaledMargins = Bool("scaled", d.ScaledMargins),
+        };
+    }
+
+    private bool Bool(string key, bool fallback) => Options.ContainsKey(key) ? Int(key, 0) != 0 : fallback;
 
     private int Int(string key, int fallback) =>
         Options.TryGetValue(key, out var v) ? int.Parse(v, CultureInfo.InvariantCulture) : fallback;

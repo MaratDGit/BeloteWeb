@@ -149,8 +149,10 @@ public sealed class GameSession
     /// </summary>
     private void RefreshNotes()
     {
-        var bot = Seats.FirstOrDefault(s => s.Bot is ExpertBot);
-        if (bot?.Bot is not ExpertBot expert || State.Phase != MatchPhase.Playing) return;
+        // The expert, or the expert that plays the cards of the "human style" bot.
+        var bot = Seats.FirstOrDefault(s => s.Bot is ExpertBot or HumanBot);
+        var expert = bot?.Bot switch { ExpertBot e => e, HumanBot h => h.Expert, _ => null };
+        if (bot is null || expert is null || State.Phase != MatchPhase.Playing) return;
         if (ExpertBot.LiveCardMap(PlayerView.For(State, bot.Index), expert.BeloteInference, expert.RunInference, expert.DeclarationInference, expert.KindInference) is not { } cards) return;
         var hand = State.Hand.Number;
         var trick = State.Hand.Tricks.Length + 1;

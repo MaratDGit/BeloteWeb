@@ -296,6 +296,9 @@ export interface ExpertOptions {
   opponentTakeThreshold: number
   opponentChooseThreshold: number
   humanOpponent: boolean
+  forcedBidInference: boolean
+  thresholdsInInference: boolean
+  noTrumpPassInference: boolean
   matchAware: boolean
   pointsWhenDecided: boolean
   tieMargin: number
@@ -305,6 +308,7 @@ export interface ExpertOptions {
   kindInference: boolean
   playInference: boolean
   discardTemperature: number
+  quietDeclarations: boolean
   keepLastTrumpMargin: number
   spareTrumpMargin: number
   voidTrumpControl: boolean
@@ -313,6 +317,7 @@ export interface ExpertOptions {
   drawTrumpMargin: number
   hideMargin: number
   strictMargins: boolean
+  scaledMargins: boolean
   smartDeclare: boolean
   cheapDiscard: boolean
   infoSetTricks: number

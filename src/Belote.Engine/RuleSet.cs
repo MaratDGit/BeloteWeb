@@ -110,11 +110,26 @@ public sealed record RuleSet
     public int BeloteValue { get; init; } = 20;
 
     /// <summary>
-    /// A contractor who loses the hand (or ties) gets nothing, Belote included: its Belote goes to the opponent together
+    /// A contractor who loses the hand gets nothing, Belote included: its Belote goes to the opponent together
     /// with the combinations. False = the Belote stays with the announcer even in a lost hand (the older rule).
     /// Belote still counts in the comparison of the sides either way.
     /// </summary>
     public bool ContractorLosesBelote { get; init; } = true;
+
+    /// <summary>
+    /// Equal totals (cards + combinations + Belote) win for the contractor (owner, 2026-12-19: "в игре не может быть ничья…
+    /// выиграл взявший"): 72 : 72 → the opponent gets 7, the contractor 16 − 7 = 9. False = the older rule, the contractor
+    /// must have MORE than the opponent, a tie loses.
+    /// </summary>
+    public bool TieGoesToContractor { get; init; } = true;
+
+    /// <summary>
+    /// Belote must be announced (owner, 2026-12-19: "блот-реблот всегда обязаны сказать"): holding K+Q of trump, the first
+    /// of them is played only as <c>play:KH+belote</c> (no plain variant is offered), and in a conceded hand an unannounced
+    /// K+Q of trump is announced automatically for whoever holds it, the conceder included. False = the older rule: Belote
+    /// may be kept quiet, and the conceder's unannounced Belote is lost.
+    /// </summary>
+    public bool BeloteMandatory { get; init; } = true;
 
     /// <summary>The dealer changes every hand (the first dealer is chosen at random from the match seed).</summary>
     public bool RotateDealer { get; init; } = true;
