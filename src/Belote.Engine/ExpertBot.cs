@@ -996,8 +996,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         // The declaration window of the opponent is over: its 9 cards at the start of play gave exactly what it declared.
         var oppHadChance = v.Tricks.Count > 0 || (v.Leader == opp && v.CurrentTrick.Count > 0);
 
-        // Endgame: every possible opponent hand searched together. Its values then go through the same play rules below
-        // (tie, hide, safe / draw, keep / spare trump), so a rule that is switched on works in the last tricks too.
+        // Endgame: every possible opponent hand searched together (exact). Of the play rules below only "hide" applies to
+        // it: the tie and trump rules correct defects of the sampled search that the exact one does not have.
         var infoValues = InfoSetTricks > 0 && myHand.Count <= InfoSetTricks
             ? EndgameByInfoSets(v, k, myHand, led, candidates, upcard, oppHadChance)
             : null;
@@ -1080,7 +1080,11 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         double Top() => (StrictMargins ? total[arithmeticBest] : total[best]) / div;
         var tied = 0;
         var tieChoice = -1; // the move the tie rule picked (the explanation names it only if no later rule changed it)
-        if (TieMargin > 0)
+        // The tie and trump rules correct the sampled search (its noise, its "strategy fusion"); the endgame search is exact
+        // and has neither, so they stay out of it: a tiny difference there is real (game R2L4HQ, hand 2, trick 8: 9 of trump
+        // better than the ace by 0.0014, the tie rule played the "cheaper" ace and the opponent's jack took the 9, −3 points).
+        var exact = infoValues is not null;
+        if (TieMargin > 0 && !exact)
         {
             // Practically equal moves: keep the expensive card (trump, points) for later, play the cheapest.
             var floor = total[best] / div - TieMargin * ms;
@@ -1094,7 +1098,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             }
             tieChoice = best;
         }
-        if (HideMargin > 0)
+        // Hiding is worth something only while the opponent still has a choice to make (2+ cards after it answers / now).
+        if (HideMargin > 0 && v.OpponentCardCount >= 2)
         {
             var known = v.Declarations[me].SelectMany(c => FromInfo(c).Cards).ToHashSet();
             if (!known.Contains(candidates[best]))
@@ -1116,7 +1121,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         }
         bool Within(int alt, double margin) => margin > 0 && alt >= 0 && total[alt] / div >= Top() - margin * ms;
         var leading = v.CurrentTrick.Count == 0;
-        if (trump is { } tr && leading && myHand.Count > 1)
+        if (!exact && trump is { } tr && leading && myHand.Count > 1)
         {
             var jack = new Card(Rank.Jack, tr);
             var jackOut = k.Map.PlaceOf(jack) is CardPlaces.Opponent or CardPlaces.Unknown;
@@ -1139,7 +1144,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         // did not trump a suit it lacked, or every unseen trump is certainly in the stock).
         var oppVoidInTrump = VoidTrumpControl && trump is { } vt
             && !Deck.Ranks.Any(r => k.Map.PlaceOf(new Card(r, vt)) is CardPlaces.Opponent or CardPlaces.Unknown);
-        if (TrumpControl(v, myHand, trump, oppVoidInTrump) is { } myTrumps && myHand.Count > 1 && candidates[best].Suit == trump)
+        if (!exact && TrumpControl(v, myHand, trump, oppVoidInTrump) is { } myTrumps && myHand.Count > 1 && candidates[best].Suit == trump)
         {
             var margin = myTrumps == 1 ? KeepLastTrumpMargin : SpareTrumpMargin;
             var alt = -1;

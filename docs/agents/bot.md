@@ -94,8 +94,11 @@
    the margins). Strict: every rule compares with the arithmetic best. `CheapDiscard` is arena only (`Clamped()` turns it
    off for the server, it is not in the settings tab). With `HumanOpponent` the two opponent thresholds are unused (hidden
    in the tab), `PointsWhenDecided` needs `MatchAware`, `DiscardTemperature` needs `PlayInference`, `InfoSetMaxWorlds`
-   needs `InfoSetTricks`. The InfoSet endgame's values go through the same play rules (since 2026-12-19; before, it returned
-   first and every play rule was off in the last N tricks — the site runs `InfoSetTricks` 3). `VoidTrumpControl` needs
+   needs `InfoSetTricks`. The InfoSet endgame (exact) goes through `HideMargin` only: the tie and trump rules correct the
+   sampled search (noise, strategy fusion) and the exact search has neither. Tried 2026-12-19 to send its values through all
+   the rules: game R2L4HQ, hand 2, trick 8 — 9♦ better than A♦ by 0.0014, the tie rule played the "cheaper" ace, then the
+   hide rule did the same (A♦ was in a declared tierce), and the opponent's J♦ took the 9 (−3 points). `HideMargin` applies
+   only while the opponent still has a choice (2+ cards). `VoidTrumpControl` needs
    `KeepLastTrumpMargin` or `SpareTrumpMargin` (noted in the tab).
 11. Audit of setting interactions (2026-12-19, branch `bot-settings-audit`; arena to be run, arena keys in brackets):
    - `ForcedBidInference` (on, `forcedinf`): forced words are not read as strength — the dealer's take of an offered jack after

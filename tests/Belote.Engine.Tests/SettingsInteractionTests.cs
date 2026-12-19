@@ -123,4 +123,18 @@ public class SettingsInteractionTests
         // The "human style" bot plays with the same expert.
         Assert.Equal(o.TieMargin, o.ToHumanBot(1).Expert.TieMargin);
     }
+
+    [Fact]
+    public void Exact_endgame_is_not_overridden_by_the_tie_or_hide_rule()
+    {
+        // Game R2L4HQ (2026-12-19), hand 2, trick 8: trump diamonds, the bot holds 9D AD, the person leads JC and holds JD.
+        // 9D first keeps 3 points (the jack then takes the ace, not the nine); the exact endgame sees it, the tie rule
+        // ("cheapest card") and the hide rule (AD was in the declared tierce) used to turn it into AD.
+        const string actions = "take play:AD play:9D play:QD play:10D play:AH play:KH play:10H play:AC play:JD play:QC play:9H play:9C play:10S play:9S play:QS play:JS play:10C play:JC pass pass choose:D declare:tierce-D-A play:QS play:AS play:10S show play:KD+belote play:9C play:KC play:10H play:AH play:QC play:AC play:JH play:KH play:QD play:10D play:JC";
+        var m = BeloteGame.NewMatch(unchecked((ulong)-2412595381123038117L), RuleSet.Default);
+        foreach (var id in actions.Split(' ')) m = BeloteGame.Apply(m, m.ToAct!.Value, id);
+        Assert.Equal(1, m.ToAct);
+        var bot = new ExpertOptions { PlaySamples = 50, BidSamples = 20, TieMargin = 0.02, HideMargin = 0.3, InfoSetTricks = 3, InfoSetMaxWorlds = 1500 }.ToBot(7);
+        Assert.Equal("play:9D", bot.ChooseAction(PlayerView.For(m, 1)));
+    }
 }
