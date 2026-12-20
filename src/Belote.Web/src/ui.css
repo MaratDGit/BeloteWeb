@@ -1562,6 +1562,18 @@ input[type='date']::-webkit-datetime-edit-fields-wrapper {
     min-height: 60px;
   }
 }
+/* cards with a list of win-rate rows (bots, targets, combinations): denser, so the rows fit the card without a scroll */
+.panel.rates {
+  gap: 8px;
+  padding: 14px 18px;
+}
+.panel.rates .rate-row {
+  gap: 3px;
+  font-size: 0.9rem;
+}
+.panel.rates .bar {
+  height: 7px;
+}
 
 /* mobile: the round button on the drawer's edge closes the drawer; the page behind a popup does not scroll */
 @media (max-width: 760px) {

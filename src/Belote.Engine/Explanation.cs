@@ -47,6 +47,8 @@ public sealed record ExplainFact(string Code, string? Arg = null);
 /// <see cref="TrumpRule"/>: a trump rule changed the card the search preferred — "last" (the opponent has no trumps:
 /// my last trump kept for the last trick), "spare" (no trumps there: a trump not spent for nothing), "safe" (no 9 / ace
 /// of trump led while the jack may be with the opponent), "draw" (my contract: a trump led to pull the opponent's).
+/// <see cref="Worlds"/>: the endgame was searched exactly over this many possible opponent hands (no sampled deals,
+/// <see cref="Samples"/> is 0).
 /// </summary>
 public sealed record Explanation(
     string Kind,
@@ -59,4 +61,5 @@ public sealed record Explanation(
     double? TieMargin = null,
     IReadOnlyList<ExplainCard>? Cards = null,
     int? Rejected = null,
-    string? TrumpRule = null);
+    string? TrumpRule = null,
+    int? Worlds = null);

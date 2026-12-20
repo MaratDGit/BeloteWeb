@@ -128,8 +128,8 @@ export interface BotNote {
   hand: number
   trick: number
   card: string
-  /** opponent = a card in the viewer's hand, stock = a card in the stock. */
-  place: 'opponent' | 'stock'
+  /** opponent = a card in the viewer's hand, stock = a card in the stock, out = the offered card nobody took. */
+  place: 'opponent' | 'stock' | 'out'
   why: string
 }
 
@@ -167,6 +167,8 @@ export interface Explanation {
   /** A trump rule changed the card: last / spare (the opponent has no trumps), safe (no 9 / A of trump led while the
    *  jack may be with the opponent), draw (own contract: a trump led to pull the opponent's trumps). */
   trumpRule?: 'last' | 'spare' | 'safe' | 'draw'
+  /** The endgame was searched exactly over this many possible opponent hands (samples is then 0). */
+  worlds?: number
 }
 
 /** One card of the bot's card map. */

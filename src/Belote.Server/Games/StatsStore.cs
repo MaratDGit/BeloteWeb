@@ -143,12 +143,16 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
             current++;
         }
 
-        var byBot = games
-            .Where(g => g.Seats[1 - Me(g)].Kind == SeatKinds.Bot)
-            .GroupBy(g => g.Seats[1 - Me(g)].Bot ?? "bot")
-            .Select(grp => new BotStat(grp.Key, grp.Count(), grp.Count(g => Won(g) == true),
-                Math.Round(grp.Average(g => g.Scores[Me(g)] - g.Scores[1 - Me(g)]), 1)))
-            .OrderByDescending(b => b.Games).ToList();
+        // Every bot of the site is listed (empty when not played), the most played first.
+        var botGames = games.Where(g => g.Seats[1 - Me(g)].Kind == SeatKinds.Bot).ToLookup(g => g.Seats[1 - Me(g)].Bot ?? "bot");
+        var byBot = Belote.Engine.Bots.Names.Union(botGames.Select(grp => grp.Key))
+            .Select(bot =>
+            {
+                var list = botGames[bot].ToList();
+                return new BotStat(bot, list.Count, list.Count(g => Won(g) == true),
+                    list.Count == 0 ? 0 : Math.Round(list.Average(g => g.Scores[Me(g)] - g.Scores[1 - Me(g)]), 1));
+            })
+            .OrderByDescending(b => b.Games).ToList(); // stable: unplayed bots keep the site's order
 
         NamedTally[] Group(Func<GameRecord, string> key) => [.. games.GroupBy(key)
             .Select(grp => new NamedTally(grp.Key, grp.Count(), grp.Count(g => Won(g) == true))).OrderByDescending(t => t.Games)];
@@ -157,9 +161,11 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
             .GroupBy(g => g.Seats[1 - Me(g)].Name ?? "игрок")
             .Select(grp => new NamedTally(grp.Key, grp.Count(), grp.Count(g => Won(g) == true))).OrderByDescending(t => t.Games).Take(8).ToList();
 
-        // Chart days: the chosen period (at most the last 31 days of it), else the last 14 days.
+        // Chart days: the chosen period, without a start from the first game (at least the last 14 days); at most the last
+        // 31 days of it (the client says so when games fall outside the chart).
         var last = (to ?? DateTime.Now).Date;
         var first = from is { } f ? f.Date : last.AddDays(-13);
+        if (from is null && games.Count > 0 && games[^1].FinishedAt.ToLocalTime().Date < first) first = games[^1].FinishedAt.ToLocalTime().Date;
         if (first > last) first = last;
         if ((last - first).TotalDays > 30) first = last.AddDays(-30);
         var days = Enumerable.Range(0, (int)(last - first).TotalDays + 1).Select(i => first.AddDays(i)).Select(d =>
@@ -176,6 +182,10 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
         }).ToList();
 
         return new Dashboard(total, games.Count == 0 ? 0 : Math.Round(games.Average(g => (double)g.Hands), 1), current, best, byBot,
-            Group(g => $"до {g.TargetScore}"), Group(g => ComboLabel(g.Combos)), humans, days, recent);
+            ByTarget(), Group(g => ComboLabel(g.Combos)), humans, days, recent);
+
+        // The targets the site offers are always listed (empty when not played), smallest first; any other after them.
+        NamedTally[] ByTarget() => [.. new[] { 51, 101, 201 }.Union(games.Select(g => g.TargetScore)).Order()
+            .Select(t => new NamedTally($"до {t}", games.Count(g => g.TargetScore == t), games.Count(g => g.TargetScore == t && Won(g) == true)))];
     }
 }

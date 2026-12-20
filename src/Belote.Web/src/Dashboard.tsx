@@ -80,6 +80,17 @@ export function DashboardPage({ userId }: { userId?: string }) {
 
   const rate = pct(d.total.wins, d.total.games)
   const maxDay = Math.max(1, ...d.days.map((x) => x.games))
+  // The chart's title follows the filter; the server shows at most 31 days, so say so when games are left out.
+  const ddmm = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}`
+  const period = !filtered
+    ? 'всё время'
+    : preset === 'custom'
+      ? from && to
+        ? from === to ? ddmm(from) : `${ddmm(from)} – ${ddmm(to)}`
+        : from ? `с ${ddmm(from)}` : `по ${ddmm(to)}`
+      : (PRESETS.find((p) => p.id === preset)?.label ?? '').toLowerCase()
+  const shown = d.days.reduce((n, x) => n + x.games, 0)
+  const cut = shown < d.total.games && d.days.length > 0 ? ` (на графике последние ${d.days.length} дн.)` : ''
 
   return (
     <div className="dash">
@@ -174,7 +185,7 @@ export function DashboardPage({ userId }: { userId?: string }) {
           </div>
         </section>
 
-        <section className="panel">
+        <section className="panel rates">
           <h3>По ботам</h3>
           {d.byBot.length === 0 ? (
             <div className="muted">Партий с ботами ещё не было.</div>
@@ -185,20 +196,20 @@ export function DashboardPage({ userId }: { userId?: string }) {
                 name={BOT_LABEL[b.bot] ?? b.bot}
                 games={b.games}
                 wins={b.wins}
-                extra={`разница очков ${b.avgScoreDiff > 0 ? '+' : ''}${b.avgScoreDiff}`}
+                extra={b.games > 0 ? `разница очков ${b.avgScoreDiff > 0 ? '+' : ''}${b.avgScoreDiff}` : undefined}
               />
             ))
           )}
         </section>
 
-        <section className="panel">
+        <section className="panel rates">
           <h3>По играм: счёт</h3>
           {d.byTarget.map((t) => (
             <RateRow key={t.name} name={t.name} games={t.games} wins={t.wins} />
           ))}
         </section>
 
-        <section className="panel">
+        <section className="panel rates">
           <h3>По играм: комбинации</h3>
           {d.byCombos.map((t) => (
             <RateRow key={t.name} name={t.name} games={t.games} wins={t.wins} />
@@ -206,7 +217,10 @@ export function DashboardPage({ userId }: { userId?: string }) {
         </section>
 
         <section className="panel wide-panel">
-          <h3>{filtered ? 'По дням' : 'Последние 14 дней'}</h3>
+          <h3>
+            По дням: {period}
+            {cut && <span className="muted small">{cut}</span>}
+          </h3>
           <div className="columns">
             {d.days.map((x) => (
               <div key={x.day} className="col" title={`${x.day}: партий ${x.games}, побед ${x.wins}`}>

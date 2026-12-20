@@ -69,15 +69,28 @@ public class MatchOddsTests
     }
 
     [Fact]
-    public void No_hundred_no_fours_profile_is_a_valid_distribution()
+    public void Profile_without_the_no_trump_game()
     {
-        Assert.True(MatchOdds.HandOutcomesNoHundredNoFours.Sum(o => o.Count) >= 4000);
-        Assert.All(MatchOdds.HandOutcomesNoHundredNoFours, o =>
+        Assert.Equal(OddsProfile.WithoutNoTrumpGame, MatchOdds.ProfileOf(RuleSet.Default with { AllowNoTrump = false }));
+        // Not measured together: the combinations decide, else the default table.
+        Assert.Equal(OddsProfile.NoHundredNoFours,
+            MatchOdds.ProfileOf(RuleSet.Default with { AllowNoTrump = false, FourOfAKindEnabled = false, HundredEnabled = false }));
+        Assert.Equal(OddsProfile.AllCombinations,
+            MatchOdds.ProfileOf(RuleSet.Default with { AllowNoTrump = false, CombinationsEnabled = false }));
+    }
+
+    [Theory]
+    [InlineData(OddsProfile.NoHundredNoFours)]
+    [InlineData(OddsProfile.WithoutNoTrumpGame)]
+    public void Measured_profile_is_a_valid_distribution(OddsProfile p)
+    {
+        var source = p == OddsProfile.NoHundredNoFours ? MatchOdds.HandOutcomesNoHundredNoFours : MatchOdds.HandOutcomesWithoutNoTrumpGame;
+        Assert.True(source.Sum(o => o.Count) >= 4000);
+        Assert.All(source, o =>
         {
             Assert.True(o.Elder + o.Dealer >= 1);
             Assert.True(o.Count > 0);
         });
-        const OddsProfile p = OddsProfile.NoHundredNoFours;
         foreach (var target in new[] { 51, 101 })
         {
             Assert.InRange(MatchOdds.UnitsPerChance(target, p), 30, 1000);

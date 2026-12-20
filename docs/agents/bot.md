@@ -100,7 +100,7 @@
    hide rule did the same (A♦ was in a declared tierce), and the opponent's J♦ took the 9 (−3 points). `HideMargin` applies
    only while the opponent still has a choice (2+ cards). `VoidTrumpControl` needs
    `KeepLastTrumpMargin` or `SpareTrumpMargin` (noted in the tab).
-11. Audit of setting interactions (2026-12-19, branch `bot-settings-audit`; arena to be run, arena keys in brackets):
+11. Audit of setting interactions (2026-12-19, branch `bot-settings-audit`; arena keys in brackets):
    - `ForcedBidInference` (on, `forcedinf`): forced words are not read as strength — the dealer's take of an offered jack after
      the elder passed tells nothing; its forced round-2 choice only that the named option was its best.
    - `NoTrumpPassInference` (on, `ntpass`): a round-2 pass is read against the best of the suits AND "бой" (when allowed).
@@ -120,7 +120,15 @@
      shows its live notes; the arena builds `expert` / `human` from `ExpertOptions.Default` (`BotSpec.Expert()`), so the
      arena and the site cannot drift apart; `human` takes every expert key.
    - `MatchAware` falls back to hand units when `MatchOdds.Supports(rules)` is false (not tens, target over 301).
-   Not done yet: `MatchOdds` outcome tables for "no combinations" / "no бой" (measure on GitHub).
+   - Arena (GitHub, commit b191ef1, base `expert:play=100,bid=40`, target 51, all combinations, "бой" on): hands mode,
+     4002 pairs each (runs 50480335716) — on vs off: `forcedinf` +0.003 ± 0.148, `ntpass` +0.011 ± 0.148, `quietinf`
+     −0.010 ± 0.147; `thrinf=1` vs off −0.005 ± 0.148; match mode, 2000 pairs (run 50480338488) — `scaled=1` vs off
+     −0.044 ± 0.118 units/hand, match wins 50.1% ± 0.9%. All neutral: bot against bot the inference fixes rarely change a
+     decision (they model how the OPPONENT bids, which matters against people), the defaults stay (inference fixes on,
+     `thrinf` and `scaled` off).
+   `MatchOdds` outcome tables (`MatchOdds.ProfileOf`): all combinations; without 100 and fours; all combinations without
+   "бой" (2026-12-20, GitHub run 50606557567, 12000 first hands, elder +0.89 units on average). Not done yet: "no
+   combinations" (uses the default table).
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
 always announces Belote (mandatory by the rules since 2026-12-19). Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took
 the trump, the hand is lost for certain (`Bots.ContractCertainlyLost`: even all cards left in play could not beat the

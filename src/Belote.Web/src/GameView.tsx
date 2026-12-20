@@ -492,8 +492,8 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
 
           {obs.botNotes && (
             <>
-              <NotesSection title="Бот знает про ваши карты" place="opponent" notes={obs.botNotes} />
-              <NotesSection title="Бот знает про колоду" place="stock" notes={obs.botNotes} />
+              <NotesSection title="Бот знает про ваши карты" places={['opponent']} notes={obs.botNotes} />
+              <NotesSection title="Бот знает про колоду" places={['stock', 'out']} notes={obs.botNotes} />
             </>
           )}
 
@@ -634,8 +634,8 @@ function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: Leg
 
 
 /** Live list of what the bot worked out (newest first): the card and how it found out. */
-function NotesSection({ title, place, notes }: { title: string; place: 'opponent' | 'stock'; notes: BotNote[] }) {
-  const list = notes.filter((n) => n.place === place).reverse()
+function NotesSection({ title, places, notes }: { title: string; places: BotNote['place'][]; notes: BotNote[] }) {
+  const list = notes.filter((n) => places.includes(n.place)).reverse()
   return (
     <div className="decl bot-notes">
       <div className="decl-title">{title}</div>

@@ -998,9 +998,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
         // Endgame: every possible opponent hand searched together (exact). Of the play rules below only "hide" applies to
         // it: the tie and trump rules correct defects of the sampled search that the exact one does not have.
-        var infoValues = InfoSetTricks > 0 && myHand.Count <= InfoSetTricks
+        var (infoValues, worlds) = InfoSetTricks > 0 && myHand.Count <= InfoSetTricks
             ? EndgameByInfoSets(v, k, myHand, led, candidates, upcard, oppHadChance)
-            : null;
+            : (null, 0);
 
         // Validation layer: every imagined deal must agree with the card map; chance of each unknown card being the opponent's.
         var oppChance = new Dictionary<Card, double>();
@@ -1162,7 +1162,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var weighted = MatchAware && MatchOdds.Supports(v.Rules) ? PointsWeight(v, me, v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me, v.Rules.TargetScore) : 1.0;
         return new(Id(candidates[best]), new Explanation(ExplanationKinds.Play, infoValues is null ? playSamples : 0, options, Facts: FactsOf(k, trump),
             PointsWeight: weighted, TieMargin: tied > 1 && best != arithmeticBest && best == tieChoice ? TieMargin : null,
-            Cards: k.Map.ForReview(oppChance.ToDictionary(x => x.Key, x => x.Value / div)), Rejected: rejected, TrumpRule: trumpRule));
+            Cards: k.Map.ForReview(oppChance.ToDictionary(x => x.Key, x => x.Value / div)), Rejected: rejected, TrumpRule: trumpRule,
+            Worlds: infoValues is null ? null : worlds));
     }
 
     /// <summary>
@@ -1207,7 +1208,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// Every opponent hand consistent with the hard evidence, weighted like the samples (bidding, declarations, play),
     /// searched together by <see cref="InfoSetSearch"/>. Null when there are too many hands (or none): sample instead.
     /// </summary>
-    private double[]? EndgameByInfoSets(PlayerView v, Knowledge k, List<Card> myHand, Card? led, List<Card> candidates, Card? upcard,
+    private (double[]? Values, int Worlds) EndgameByInfoSets(PlayerView v, Knowledge k, List<Card> myHand, Card? led, List<Card> candidates, Card? upcard,
         bool oppHadChance)
     {
         var me = v.Seat;
@@ -1216,7 +1217,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var known = k.Map.Cards(CardPlaces.Opponent).ToList();
         var need = v.OpponentCardCount - known.Count;
         var pool = k.Map.Cards(CardPlaces.Unknown).ToList();
-        if (need < 0 || pool.Count < need || Binomial(pool.Count, need) > InfoSetMaxWorlds) return null;
+        if (need < 0 || pool.Count < need || Binomial(pool.Count, need) > InfoSetMaxWorlds) return (null, 0);
 
         var worlds = new List<IReadOnlyList<Card>>();
         var weights = new List<double>();
@@ -1247,7 +1248,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             }
         }
         Enumerate(0);
-        if (worlds.Count == 0) return null;
+        if (worlds.Count == 0) return (null, 0);
 
         var contractor = v.Contractor!.Value;
         double Leaf(int world, int myPoints, int oppPoints, int myTricks, int oppTricks)
@@ -1261,7 +1262,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             return Utility(v, me, cards, tricks, combos[world], belotes[world], contractor);
         }
         var values = _infoSet.Evaluate(myHand, worlds, weights, led, candidates, trump, v.Rules, Leaf);
-        return [.. values];
+        return ([.. values], worlds.Count);
     }
 
     private static double Binomial(int n, int k)

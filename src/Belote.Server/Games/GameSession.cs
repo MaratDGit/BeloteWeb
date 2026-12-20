@@ -158,9 +158,11 @@ public sealed class GameSession
         var trick = State.Hand.Tricks.Length + 1;
         foreach (var c in cards)
         {
-            if (c.Place is not (CardPlaces.Opponent or CardPlaces.Stock) || c.Why is null) continue;
+            // The offered card nobody took (another trump was named without it) is out of play: shown with the stock.
+            var why = c.Place == CardPlaces.Out ? "upcard-out" : c.Why;
+            if (c.Place is not (CardPlaces.Opponent or CardPlaces.Stock or CardPlaces.Out) || why is null) continue;
             if (_notes.Any(n => n.Hand == hand && n.Card == c.Card && n.Place == c.Place)) continue;
-            _notes.Add(new BotNote(hand, trick, c.Card, c.Place, c.Why));
+            _notes.Add(new BotNote(hand, trick, c.Card, c.Place, why));
         }
     }
 

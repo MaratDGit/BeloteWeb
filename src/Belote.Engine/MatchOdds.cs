@@ -20,6 +20,8 @@ public enum OddsProfile
     AllCombinations,
     /// <summary>Without four of a kind and without "100" (runs of three and four only).</summary>
     NoHundredNoFours,
+    /// <summary>All combinations, "бой" not allowed (<see cref="RuleSet.AllowNoTrump"/> off).</summary>
+    WithoutNoTrumpGame,
 }
 
 public static class MatchOdds
@@ -33,11 +35,17 @@ public static class MatchOdds
     /// </summary>
     public static bool Supports(RuleSet rules) => rules.ScoreUnit == 10 && rules.TargetScore is > 0 and <= MaxTarget;
 
-    /// <summary>The distribution that matches the game settings (<see cref="OddsProfile.AllCombinations"/> when not measured).</summary>
+    /// <summary>
+    /// The distribution that matches the game settings (<see cref="OddsProfile.AllCombinations"/> when not measured).
+    /// Without 100 and fours the combinations decide the profile whether "бой" is allowed or not (that pair is not measured).
+    /// </summary>
     public static OddsProfile ProfileOf(RuleSet rules) =>
         rules.CombinationsEnabled && !rules.FourOfAKindEnabled && !rules.HundredEnabled && HandOutcomesNoHundredNoFours.Count > 0
             ? OddsProfile.NoHundredNoFours
-            : OddsProfile.AllCombinations;
+            : !rules.AllowNoTrump && rules.CombinationsEnabled && rules.FourOfAKindEnabled && rules.HundredEnabled
+              && HandOutcomesWithoutNoTrumpGame.Count > 0
+                ? OddsProfile.WithoutNoTrumpGame
+                : OddsProfile.AllCombinations;
 
     /// <summary>
     /// (elder units, dealer units, how often) of one hand between two expert bots, default rules (scores in tens, tens
@@ -112,6 +120,55 @@ public static class MatchOdds
         (26, 0, 15), (26, 2, 2), (28, 0, 36), (30, 0, 2), (31, 0, 1),
     ];
 
+    /// <summary>
+    /// The same as <see cref="HandOutcomes"/> for the game with all combinations where "бой" is not allowed (GitHub arena,
+    /// hands mode, first hands of 12000 games: <c>Belote.Arena "expert:play=100,bid=40" "expert:play=100,bid=40" --notrump 0
+    /// --pairs 6000 --seed 100000</c>, run 50606557567, counted like <see cref="HandOutcomes"/>).
+    /// </summary>
+    public static readonly IReadOnlyList<(int Elder, int Dealer, int Count)> HandOutcomesWithoutNoTrumpGame =
+    [
+        // 12000 hands
+        (0, 16, 301), (0, 18, 414), (0, 20, 227), (0, 21, 162), (0, 22, 31), (0, 23, 80), (0, 25, 14), (0, 26, 183),
+        (0, 27, 43), (0, 28, 88), (0, 29, 34), (0, 30, 87), (0, 31, 4), (0, 32, 37), (0, 33, 2), (0, 34, 5),
+        (0, 36, 38), (0, 38, 26), (0, 40, 3), (0, 48, 3), (1, 15, 40), (1, 17, 42), (1, 19, 35), (1, 20, 31),
+        (1, 21, 1), (1, 22, 35), (1, 24, 1), (1, 25, 3), (1, 26, 14), (1, 27, 30), (1, 29, 1), (1, 30, 2), (2, 14, 68),
+        (2, 16, 51), (2, 18, 42), (2, 19, 24), (2, 20, 4), (2, 21, 52), (2, 23, 8), (2, 24, 10), (2, 25, 11),
+        (2, 26, 25), (2, 27, 2), (2, 28, 1), (2, 29, 2), (2, 30, 1), (2, 34, 5), (3, 13, 122), (3, 15, 148),
+        (3, 17, 72), (3, 18, 33), (3, 19, 2), (3, 20, 48), (3, 22, 4), (3, 23, 13), (3, 24, 9), (3, 25, 27), (3, 26, 6),
+        (3, 27, 8), (3, 28, 1), (3, 29, 1), (3, 33, 7), (4, 12, 187), (4, 14, 179), (4, 16, 98), (4, 17, 28),
+        (4, 18, 5), (4, 19, 49), (4, 21, 6), (4, 22, 12), (4, 23, 3), (4, 24, 20), (4, 25, 4), (4, 26, 7), (4, 28, 1),
+        (4, 30, 2), (4, 32, 9), (4, 34, 3), (5, 11, 173), (5, 13, 225), (5, 15, 124), (5, 16, 22), (5, 17, 8),
+        (5, 18, 30), (5, 21, 30), (5, 22, 4), (5, 23, 13), (5, 24, 3), (5, 25, 9), (5, 27, 3), (5, 31, 3), (5, 35, 1),
+        (6, 10, 78), (6, 12, 221), (6, 14, 120), (6, 15, 35), (6, 16, 6), (6, 17, 27), (6, 19, 2), (6, 20, 12),
+        (6, 21, 1), (6, 22, 17), (6, 23, 2), (6, 24, 4), (6, 26, 2), (6, 30, 7), (6, 32, 4), (6, 34, 2), (7, 9, 15),
+        (7, 11, 143), (7, 13, 76), (7, 14, 49), (7, 15, 14), (7, 16, 30), (7, 19, 14), (7, 21, 10), (7, 22, 1),
+        (7, 23, 6), (7, 25, 1), (7, 31, 1), (8, 10, 16), (8, 12, 62), (8, 13, 58), (8, 14, 7), (8, 15, 20), (8, 17, 2),
+        (8, 18, 15), (8, 19, 1), (8, 20, 7), (8, 24, 3), (8, 28, 6), (8, 30, 3), (9, 7, 19), (9, 11, 6), (9, 12, 27),
+        (9, 13, 6), (9, 14, 19), (9, 16, 2), (9, 17, 11), (9, 18, 1), (9, 19, 3), (9, 20, 1), (9, 27, 1), (10, 6, 131),
+        (10, 8, 29), (10, 12, 2), (10, 13, 13), (10, 15, 4), (10, 16, 8), (10, 18, 5), (10, 21, 10), (10, 23, 2),
+        (10, 26, 1), (11, 5, 267), (11, 7, 198), (11, 9, 9), (11, 10, 2), (11, 15, 35), (11, 17, 14), (11, 27, 2),
+        (12, 4, 228), (12, 6, 354), (12, 8, 80), (12, 9, 37), (12, 14, 2), (12, 16, 11), (12, 21, 2), (12, 26, 1),
+        (13, 3, 181), (13, 5, 346), (13, 7, 119), (13, 8, 64), (13, 9, 12), (13, 10, 10), (13, 15, 2), (14, 2, 113),
+        (14, 4, 339), (14, 6, 116), (14, 7, 93), (14, 8, 9), (14, 9, 30), (14, 11, 1), (14, 12, 3), (15, 1, 64),
+        (15, 3, 232), (15, 5, 117), (15, 6, 88), (15, 7, 9), (15, 8, 25), (15, 10, 4), (15, 11, 30), (16, 0, 161),
+        (16, 2, 115), (16, 4, 130), (16, 5, 39), (16, 6, 5), (16, 7, 30), (16, 9, 1), (16, 10, 9), (16, 12, 13),
+        (17, 1, 66), (17, 3, 117), (17, 4, 53), (17, 5, 5), (17, 6, 32), (17, 8, 5), (17, 9, 10), (17, 11, 12),
+        (18, 0, 272), (18, 2, 62), (18, 3, 48), (18, 4, 11), (18, 5, 40), (18, 8, 14), (18, 10, 3), (18, 12, 3),
+        (19, 1, 39), (19, 2, 36), (19, 3, 8), (19, 4, 56), (19, 5, 1), (19, 6, 1), (19, 7, 20), (19, 9, 7), (19, 10, 2),
+        (19, 11, 1), (20, 0, 139), (20, 1, 51), (20, 2, 8), (20, 3, 75), (20, 5, 2), (20, 6, 15), (20, 8, 10),
+        (20, 9, 2), (20, 10, 4), (21, 0, 130), (21, 1, 8), (21, 2, 67), (21, 4, 14), (21, 5, 42), (21, 6, 4),
+        (21, 7, 10), (21, 8, 3), (21, 9, 2), (21, 10, 17), (21, 12, 3), (22, 0, 20), (22, 1, 37), (22, 3, 10),
+        (22, 4, 21), (22, 5, 6), (22, 6, 13), (22, 7, 1), (22, 8, 5), (23, 0, 90), (23, 2, 12), (23, 3, 18), (23, 4, 9),
+        (23, 5, 18), (23, 6, 2), (23, 7, 9), (23, 9, 2), (23, 10, 11), (24, 1, 1), (24, 2, 7), (24, 3, 7), (24, 4, 41),
+        (24, 5, 1), (24, 6, 11), (24, 8, 6), (25, 0, 11), (25, 1, 5), (25, 2, 8), (25, 3, 50), (25, 4, 7), (25, 5, 11),
+        (26, 0, 184), (26, 1, 4), (26, 2, 35), (26, 3, 3), (26, 4, 6), (27, 0, 35), (27, 1, 36), (27, 2, 5),
+        (27, 3, 18), (27, 5, 6), (27, 9, 2), (28, 0, 100), (28, 1, 2), (28, 2, 3), (28, 3, 1), (28, 4, 2), (28, 8, 5),
+        (28, 10, 3), (28, 21, 1), (29, 0, 32), (29, 1, 4), (29, 2, 3), (29, 3, 1), (29, 7, 16), (29, 9, 4), (29, 11, 1),
+        (30, 0, 60), (30, 2, 1), (30, 3, 3), (30, 6, 19), (30, 8, 5), (31, 0, 4), (31, 1, 2), (31, 5, 17), (31, 7, 5),
+        (32, 0, 24), (32, 4, 11), (33, 0, 16), (33, 3, 9), (33, 5, 3), (34, 0, 2), (34, 2, 5), (34, 4, 1), (35, 0, 2),
+        (35, 3, 1), (36, 0, 49), (36, 4, 3), (37, 0, 1), (38, 0, 25), (42, 0, 2),
+    ];
+
     private sealed record Table(double[,,] Win, double[] Tie, double UnitsPerChance);
 
     private static readonly ConcurrentDictionary<(OddsProfile, int), Table> Tables = new();
@@ -141,7 +198,12 @@ public static class MatchOdds
     private static Table Build(OddsProfile profile, int target)
     {
         if (target is < 1 or > MaxTarget) throw new ArgumentOutOfRangeException(nameof(target), $"Match odds are built for targets 1..{MaxTarget}.");
-        var source = profile == OddsProfile.NoHundredNoFours && HandOutcomesNoHundredNoFours.Count > 0 ? HandOutcomesNoHundredNoFours : HandOutcomes;
+        var source = profile switch
+        {
+            OddsProfile.NoHundredNoFours when HandOutcomesNoHundredNoFours.Count > 0 => HandOutcomesNoHundredNoFours,
+            OddsProfile.WithoutNoTrumpGame when HandOutcomesWithoutNoTrumpGame.Count > 0 => HandOutcomesWithoutNoTrumpGame,
+            _ => HandOutcomes,
+        };
         var total = source.Sum(o => (double)o.Count);
         var outcomes = source.Select(o => (o.Elder, o.Dealer, P: o.Count / total)).ToArray();
 
