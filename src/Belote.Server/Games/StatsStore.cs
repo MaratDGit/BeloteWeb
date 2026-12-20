@@ -118,10 +118,11 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
     };
 
     /// <summary>The dashboard of one user, optionally only for matches finished in [from, to] (local dates, inclusive).</summary>
-    public Dashboard Build(string userId, DateTime? from = null, DateTime? to = null)
+    public Dashboard Build(string userId, DateTime? from = null, DateTime? to = null, bool botsOnly = false)
     {
         IReadOnlyList<GameRecord> games = [.. OfUser(userId).Where(g =>
         {
+            if (botsOnly && !g.Seats.Any(s => s.Kind == SeatKinds.Bot)) return false;
             var d = g.FinishedAt.ToLocalTime().Date;
             return (from is null || d >= from.Value.Date) && (to is null || d <= to.Value.Date);
         })]; // newest first

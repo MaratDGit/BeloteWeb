@@ -396,9 +396,9 @@ export const api = {
   login: (username: string, password: string) => request<Me>('POST', '/api/auth/login', { username, password }),
   logout: () => request<unknown>('POST', '/api/auth/logout'),
   saveSettings: (s: UserGameSettings) => request<UserGameSettings>('PUT', '/api/me/settings', s),
-  dashboard: (userId?: string, from?: string, to?: string) => {
+  dashboard: (from?: string, to?: string, botsOnly?: boolean) => {
     const q = new URLSearchParams()
-    if (userId) q.set('userId', userId)
+    if (botsOnly) q.set('botsOnly', 'true')
     if (from) q.set('from', from)
     if (to) q.set('to', to)
     const qs = q.toString()

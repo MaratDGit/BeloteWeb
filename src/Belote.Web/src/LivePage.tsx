@@ -478,7 +478,7 @@ function LiveView({
               if (await onFinish(true)) setFrame((f) => (f ? { ...f, recordingState: 'saved', savedHow: 'button' } : f))
             }}
           >
-            Завершить и сохранить партию
+            Сохранить партию
           </button>
         )}
         {frame?.recordingState === 'saved' && (

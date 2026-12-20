@@ -10,6 +10,7 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
   const [settings, setSettings] = useState<GameSettings>(me.settings)
   const [bot, setBot] = useState(me.settings.bot)
   const [error, setError] = useState<string>()
+  const [dialog, setDialog] = useState<'open' | 'bot'>()
 
   // Defaults changed in the settings popup → the form follows.
   useEffect(() => {
@@ -24,6 +25,14 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
     const t = setInterval(load, 3000)
     return () => clearInterval(t)
   }, [])
+
+  // A dialog always starts from the defaults of the user's settings.
+  const show = (d: 'open' | 'bot') => {
+    setSettings(me.settings)
+    setBot(me.settings.bot)
+    setError(undefined)
+    setDialog(d)
+  }
 
   async function run(f: () => Promise<SeatTicket>) {
     setError(undefined)
@@ -45,8 +54,17 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
   }
 
   return (
-    <div className="two-cols">
-      <section className="panel">
+    <div className="lobby-col">
+      <div className="lobby-actions">
+        <button className="secondary" onClick={() => show('open')}>
+          Создать игру
+        </button>
+        <button className="primary" onClick={() => show('bot')}>
+          Играть с ботом
+        </button>
+      </div>
+
+      <section className="panel lobby-games">
         <h3>Созданные игры</h3>
         {open.length === 0 ? (
           <div className="muted empty-games">Пока никто не ждёт соперника. Создайте игру — она появится здесь.</div>
@@ -74,9 +92,13 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
                     <td>{comboLabel(g)}{g.allowNoTrump === false ? " · без боя" : ""}</td>
                     <td className="hide-sm">{timerText(g)}</td>
                     <td>
-                      <button className="secondary" onClick={() => run(() => api.join(g.gameId, me.username))}>
-                        Играть
-                      </button>
+                      {g.host === me.username ? (
+                        <span className="muted small">ваша игра</span>
+                      ) : (
+                        <button className="secondary" onClick={() => run(() => api.join(g.gameId, me.username))}>
+                          Играть
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -87,20 +109,36 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
         <p className="muted small">ИИ-агенты подключаются через тот же API — docs/agent-protocol.md</p>
       </section>
 
-      <section className="panel">
-        <h3>Новая игра</h3>
-        <GameSettingsForm settings={settings} bot={bot} bots={bots} onChange={(p) => setSettings({ ...settings, ...p })} onBot={setBot} />
-        <div className="muted small">{settingsText(rules)}</div>
-        <div className="create-buttons">
-          <button className="secondary wide" onClick={() => run(() => api.create(me.username, 'open', rules))}>
-            Создать игру
-          </button>
-          <button className="primary wide" onClick={() => run(() => api.create(me.username, 'bot', rules, bot))}>
-            Играть с ботом
-          </button>
+      {dialog && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setDialog(undefined)}>
+          <div className="modal small-modal" role="dialog" aria-modal="true" aria-label={dialog === 'bot' ? 'Игра с ботом' : 'Новая игра'}>
+            <div className="modal-head">
+              <h2>{dialog === 'bot' ? 'Игра с ботом' : 'Новая игра'}</h2>
+              <button className="ghost" onClick={() => setDialog(undefined)} aria-label="Закрыть">
+                ✕
+              </button>
+            </div>
+            <div className="modal-body stack">
+              <GameSettingsForm
+                part={dialog === 'bot' ? undefined : 'rules'}
+                settings={settings}
+                bot={bot}
+                bots={bots}
+                onChange={(p) => setSettings({ ...settings, ...p })}
+                onBot={setBot}
+              />
+              <div className="muted small">{settingsText(rules)}</div>
+              {error && <div className="form-error">{error}</div>}
+              <button
+                className="primary wide"
+                onClick={() => run(() => (dialog === 'bot' ? api.create(me.username, 'bot', rules, bot) : api.create(me.username, 'open', rules)))}
+              >
+                {dialog === 'bot' ? 'Играть' : 'Создать'}
+              </button>
+            </div>
+          </div>
         </div>
-        {error && <div className="form-error">{error}</div>}
-      </section>
+      )}
     </div>
   )
 }

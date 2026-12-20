@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, type AdminUser } from './api'
 
 /** Admin: add, stop / resume, change password, delete. */
-export function UsersPage({ onOpenDashboard }: { onOpenDashboard?: (id: string) => void }) {
+export function UsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([])
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
@@ -81,11 +81,6 @@ export function UsersPage({ onOpenDashboard }: { onOpenDashboard?: (id: string) 
                   >
                     Пароль
                   </button>
-                  {onOpenDashboard && (
-                    <button className="secondary small" onClick={() => onOpenDashboard(u.id)}>
-                      Дашборд
-                    </button>
-                  )}
                   <button
                     className="danger small"
                     disabled={busy}

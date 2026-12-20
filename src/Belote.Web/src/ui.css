@@ -284,6 +284,12 @@ a.primary {
   gap: 18px;
   align-items: start;
 }
+.three-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
 .users-cols {
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
 }
@@ -620,6 +626,7 @@ a.primary {
 /* ---------------------------------------------------------------- tablet / mobile */
 @media (max-width: 900px) {
   .two-cols,
+  .three-cols,
   .users-cols,
   .dash-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -633,6 +640,8 @@ a.primary {
 @media (max-width: 760px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
+    /* the top bar keeps its own height; the content takes the rest (short pages like «Игры» used to stretch the bar) */
+    grid-template-rows: auto minmax(0, 1fr);
   }
   .topbar-m {
     position: sticky;
@@ -1593,4 +1602,28 @@ body:has(.modal-backdrop) {
 .modal-backdrop,
 .modal-body {
   overscroll-behavior: contain;
+}
+
+/* lobby: the games table fills the page, the two buttons sit in the top right corner */
+.content:has(.lobby-col) {
+  max-width: none;
+}
+.lobby-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.lobby-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.lobby-col .small-modal {
+  max-width: 460px;
+}
+
+.lobby-games {
+  width: 100%;
+  max-width: 760px;
+  align-self: center;
 }

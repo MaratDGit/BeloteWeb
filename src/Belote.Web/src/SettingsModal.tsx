@@ -249,6 +249,9 @@ function TunnelTab() {
           </button>
         )}
       </div>
+      {(running || tunnel?.state === 'starting') && location.hostname.endsWith('.trycloudflare.com') && (
+        <div className="muted small">Эта страница открыта через туннель: после остановки она перестанет открываться.</div>
+      )}
       {error && <div className="form-error">{error}</div>}
     </div>
   )

@@ -173,7 +173,11 @@ public sealed partial class TunnelService(IConfiguration config, IServer server,
         }
     }
 
-    public void Stop(bool keepStarting = false)
+    /// <summary>
+    /// Stops the tunnel. <paramref name="killAfter"/>: the status says "stopped" at once, but cloudflared is killed only
+    /// after this delay — for a request that came through the tunnel itself, so its answer still reaches the browser.
+    /// </summary>
+    public void Stop(bool keepStarting = false, TimeSpan? killAfter = null)
     {
         Process? p;
         lock (_lock)
@@ -189,7 +193,20 @@ public sealed partial class TunnelService(IConfiguration config, IServer server,
             _timer?.Cancel();
             _ready?.TrySetResult(null);
         }
-        try { if (p is { HasExited: false }) p.Kill(entireProcessTree: true); } catch { /* already gone */ }
+        if (killAfter is { } delay && p is not null) _ = Task.Delay(delay).ContinueWith(_ => Kill(p), TaskScheduler.Default);
+        else Kill(p);
+    }
+
+    private void Kill(Process? p)
+    {
+        try
+        {
+            if (p is { HasExited: false }) p.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "cloudflared did not stop");
+        }
     }
 
     Task IHostedService.StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;

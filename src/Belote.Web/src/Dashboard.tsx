@@ -46,16 +46,17 @@ const PRESETS: Preset[] = [
   },
 ]
 
-export function DashboardPage({ userId }: { userId?: string }) {
+export function DashboardPage() {
   const [d, setD] = useState<Data>()
   const [error, setError] = useState<string>()
   const [preset, setPreset] = useState('all')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+  const [botsOnly, setBotsOnly] = useState(false)
 
   useEffect(() => {
-    api.dashboard(userId, from || undefined, to || undefined).then(setD).catch((e) => setError(String(e.message ?? e)))
-  }, [userId, from, to])
+    api.dashboard(from || undefined, to || undefined, botsOnly).then(setD).catch((e) => setError(String(e.message ?? e)))
+  }, [from, to, botsOnly])
 
   const pick = (p: Preset) => {
     const [f, t] = p.range()
@@ -63,7 +64,7 @@ export function DashboardPage({ userId }: { userId?: string }) {
     setFrom(f)
     setTo(t)
   }
-  const filtered = from !== '' || to !== ''
+  const filtered = from !== '' || to !== '' || botsOnly
 
   if (error) return <div className="form-error">{error}</div>
   if (!d) return <div className="muted">Загрузка…</div>
@@ -101,6 +102,9 @@ export function DashboardPage({ userId }: { userId?: string }) {
               {p.label}
             </button>
           ))}
+          <button type="button" className={`chip${botsOnly ? ' on' : ''}`} onClick={() => setBotsOnly(!botsOnly)}>
+            Только с ботами
+          </button>
         </div>
         <div className="range">
           <label>

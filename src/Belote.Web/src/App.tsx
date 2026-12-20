@@ -243,11 +243,11 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
             {error}
           </div>
         )}
-        {page === 'dashboard' && <DashboardPage key={route.arg ?? 'me'} userId={route.arg} />}
+        {page === 'dashboard' && <DashboardPage />}
         {page === 'games' && <LobbyPage me={me} onEnter={enter} />}
         {page === 'history' && <HistoryPage isAdmin={isAdmin} />}
         {page === 'live' && <LivePage isAdmin={isAdmin} meId={me.id} setLeaveGuard={setLeaveGuard} />}
-        {page === 'users' && <UsersPage onOpenDashboard={(id) => go(`dashboard/${id}`)} />}
+        {page === 'users' && <UsersPage />}
       </main>
 
       {settings && <SettingsModal me={me} onClose={() => setSettings(false)} onSaved={setMe} />}

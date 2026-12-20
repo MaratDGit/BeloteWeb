@@ -23,15 +23,21 @@ export function GameSettingsForm({
   bots,
   onChange,
   onBot,
+  part,
 }: {
   settings: GameSettings
   bot: string
   bots: string[]
   onChange: (patch: Partial<GameSettings>) => void
   onBot: (bot: string) => void
+  /** Only the game rules or only the bot choice (the lobby shows them in separate sections); all when omitted. */
+  part?: 'rules' | 'bot'
 }) {
+  const rules = part !== 'bot'
+  const botPart = part !== 'rules'
   return (
     <div className="settings-form">
+      {rules && (<>
       <div className="setting">
         <span className="muted">Счёт</span>
         <div className="bot-choice">
@@ -112,6 +118,8 @@ export function GameSettingsForm({
           </button>
         </div>
       </div>
+      </>)}
+      {botPart && (
       <div className="setting">
         <span className="muted">Бот (для игры с ботом)</span>
         <div className="bot-choice">
@@ -122,6 +130,7 @@ export function GameSettingsForm({
           ))}
         </div>
       </div>
+      )}
     </div>
   )
 }

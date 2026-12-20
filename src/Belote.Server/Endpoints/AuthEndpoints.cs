@@ -69,13 +69,12 @@ public static class AuthEndpoints
         me.MapGet("/settings", (HttpContext http, UserStore users) => users.GetSettings(Current(http)!.Id));
         me.MapPut("/settings", (UserGameSettings s, HttpContext http, UserStore users) =>
             users.SetSettings(Current(http)!.Id, s) is { } e ? Results.BadRequest(new { error = e }) : Results.Ok(users.GetSettings(Current(http)!.Id)));
-        me.MapGet("/dashboard", (string? userId, string? from, string? to, HttpContext http, StatsStore stats) =>
+        me.MapGet("/dashboard", (string? from, string? to, bool? botsOnly, HttpContext http, StatsStore stats) =>
         {
             var u = Current(http)!;
             DateTime? Day(string? v) => DateTime.TryParseExact(v, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
-            // The admin may look at any user's dashboard.
-            var target = u.Role == Roles.Admin && !string.IsNullOrEmpty(userId) ? userId : u.Id;
-            return Results.Ok(stats.Build(target, Day(from), Day(to)));
+            // Everybody (the admin too) sees only their own games.
+            return Results.Ok(stats.Build(u.Id, Day(from), Day(to), botsOnly == true));
         });
 
         // ---- admin: users
@@ -136,9 +135,11 @@ public static class AuthEndpoints
             await tunnel.StartAsync(minutes);
             return Results.Ok(Integrations(s, tunnel));
         });
-        admin.MapPost("/tunnel/stop", (IntegrationSettings s, TunnelService tunnel) =>
+        admin.MapPost("/tunnel/stop", (HttpContext http, IntegrationSettings s, TunnelService tunnel) =>
         {
-            tunnel.Stop();
+            // Pressed on a page opened through the tunnel: answer first, close the tunnel a moment later.
+            var viaTunnel = http.Request.Host.Host.EndsWith(".trycloudflare.com", StringComparison.OrdinalIgnoreCase);
+            tunnel.Stop(killAfter: viaTunnel ? TimeSpan.FromSeconds(2) : null);
             return Results.Ok(Integrations(s, tunnel));
         });
     }
