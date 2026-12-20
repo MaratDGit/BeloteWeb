@@ -65,6 +65,7 @@ src/
     src/GameSettingsForm.tsx     the game settings form (target, combinations, clock, bot) used by the lobby and settings
     src/HistoryPage.tsx          finished matches, opens their review
     src/LivePage.tsx             «Прямой эфир»: live mirror of another site's table, recordings with recognised hands
+    src/LiveBot.tsx              «Боты-комментаторы» on the air: two animated smileys (one per player) talk the recognised game (liveCommentary.ts)
     src/UsersPage.tsx            users (admin)
     src/SettingsModal.tsx        settings popup: game defaults, bot, desktop agent, integrations (admin)
     src/BotSettings.tsx          the bot tab of the settings popup (ExpertOptions)

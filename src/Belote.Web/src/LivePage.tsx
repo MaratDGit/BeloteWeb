@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { PlayingCard } from './PlayingCard'
+import { LiveBots } from './LiveBot'
 import { api, type LiveFrame, type LiveGameIssues, type LiveHand, type LiveHands, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSide, type LiveSnapshot } from './api'
 
 const RANKS = ['9', '10', 'J', 'Q', 'K', 'A']
@@ -436,6 +437,13 @@ function LiveView({
       return !v
     })
 
+  const [showBot, setShowBot] = useState(() => localStorage.getItem('belote.live.bot') !== '0')
+  const toggleBot = () =>
+    setShowBot((v) => {
+      localStorage.setItem('belote.live.bot', v ? '0' : '1')
+      return !v
+    })
+
   useEffect(() => {
     let stop = false
     const tick = async () => {
@@ -460,6 +468,8 @@ function LiveView({
     }
   }, [id, setLabels])
 
+  const hands = useLiveHands(frame?.recording ?? undefined, frame?.rev ?? 0)
+  const table = snap ? <Mirror snap={snap} labels={labels} onPick={onPick} dim={!frame?.live} /> : <div className="muted">Ждём кадр…</div>
   const unnamed = new Set(snap?.cards.filter((c) => c.fp && !labels[c.fp]).map((c) => c.fp))
   return (
     <div className="stack">
@@ -487,6 +497,9 @@ function LiveView({
             {frame.savedHow === 'surrender' ? ' (игрок сдался — сохранено автоматически)' : frame.savedHow === 'left' ? ' (агент ушёл со стола — сохранено автоматически)' : ''}
           </span>
         )}
+        <button type="button" className={`chip ${showBot ? 'on' : ''}`} title="Два смайлика-бота, по одному на игрока, рассказывают, что происходит за столом" onClick={toggleBot}>
+          {showBot ? 'Скрыть ботов' : 'Боты-комментаторы'}
+        </button>
         <button type="button" className={`chip ${showRec ? 'on' : ''}`} onClick={toggleRec}>
           {showRec ? 'Скрыть распознавание' : 'Показать распознавание'}
         </button>
@@ -503,12 +516,18 @@ function LiveView({
       )}
       <div className={`live-air${showRec ? ' with-rec' : ''}`}>
         <div className="live-air-table">
-          {snap ? <Mirror snap={snap} labels={labels} onPick={onPick} dim={!frame?.live} /> : <div className="muted">Ждём кадр…</div>}
+          {showBot ? (
+            <LiveBots data={hands.data} live={!!frame?.live}>
+              {table}
+            </LiveBots>
+          ) : (
+            table
+          )}
         </div>
         {showRec && (
           <div className="live-recognized live-air-rec">
             {frame?.recording ? (
-              <HandsView key={frame.recording} game={frame.recording} rev={frame.rev} />
+              <HandsView key={frame.recording} game={frame.recording} rev={frame.rev} hands={hands} />
             ) : (
               <div className="muted small">Распознавание появится, когда агент пришлёт первый кадр партии.</div>
             )}
@@ -737,14 +756,19 @@ const SUIT_NAMES: Record<string, string> = { C: 'трефы', D: 'бубны', H
  * What the server recognised in the recording: hand by hand, the bids, the trump and every trick (click a hand to see it).
  * With `rev` (the game on the air) it is fetched again as the table changes and follows the newest hand until another is picked.
  */
-function HandsView({ game, onJump, rev }: { game: string; onJump?: (t: string) => void; rev?: number }) {
+/**
+ * The recognised hands of a recording. With `rev` (the game on the air) fetched again whenever the table changed, at most about once
+ * a second; without `game` nothing is fetched.
+ */
+function useLiveHands(game: string | undefined, rev?: number) {
   const [data, setData] = useState<LiveHands>()
   const [error, setError] = useState<string>()
-  const [picked, setPicked] = useState<number>() // undefined: follow the newest hand
   const live = rev !== undefined
   const latest = useRef(rev)
   latest.current = rev
   useEffect(() => {
+    setData(undefined)
+    if (!game) return
     let stop = false
     let fetched: number | undefined
     let busy = false
@@ -771,6 +795,14 @@ function HandsView({ game, onJump, rev }: { game: string; onJump?: (t: string) =
       clearInterval(t)
     }
   }, [game, live])
+  return { data, error }
+}
+
+function HandsView({ game, onJump, rev, hands }: { game: string; onJump?: (t: string) => void; rev?: number; hands?: { data?: LiveHands; error?: string } }) {
+  const own = useLiveHands(hands ? undefined : game, rev)
+  const { data, error } = hands ?? own
+  const [picked, setPicked] = useState<number>() // undefined: follow the newest hand
+  const live = rev !== undefined
   if (error && !data) return <div className="form-error">{error}</div>
   if (!data) return <div className="muted small">Распознаю игру…</div>
   const ix = picked ?? (live ? data.hands.length - 1 : 0)
