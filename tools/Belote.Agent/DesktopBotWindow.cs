@@ -86,6 +86,12 @@ public sealed class DesktopBotWindow : Form
         _poll.Start();
     }
 
+    /// <summary>Asks the site for the hands now (the agent just sent a changed table), while the bot is shown.</summary>
+    public void PollNow()
+    {
+        if (_shown) _ = _bot.PollAsync();
+    }
+
     protected override bool ShowWithoutActivation => true;
 
     protected override CreateParams CreateParams

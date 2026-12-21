@@ -56,6 +56,8 @@ public sealed class TrayApp : ApplicationContext
         {
             _bot = new DesktopBot(_site);
             _botWindow = new DesktopBotWindow(_bot);
+            // a changed table on the site = new lines, maybe: ask at once instead of waiting for the next second
+            if (_live is not null) _live.Sent += _botWindow.PollNow;
         }
         var botItem = new ToolStripMenuItem("Бот-комментатор") { Checked = _bot?.Settings.Enabled ?? false, Enabled = _bot is not null, CheckOnClick = true };
         botItem.CheckedChanged += (_, _) => _bot?.Update(s => s.Enabled = botItem.Checked);
@@ -81,8 +83,8 @@ public sealed class TrayApp : ApplicationContext
         _watch.Tick += async (_, _) => await WatchChromeAsync();
         _watch.Start();
 
-        // The game table: read and sent to the site about twice a second while a game frame is open.
-        _liveTimer = new System.Windows.Forms.Timer { Interval = 500 };
+        // The game table: read four times a second while a game frame is open (sent only when it changed, or every 4 s).
+        _liveTimer = new System.Windows.Forms.Timer { Interval = 250 };
         _liveTimer.Tick += async (_, _) =>
         {
             if (_live is null || _liveBusy || _site0 is not { GameOpen: true }) return;

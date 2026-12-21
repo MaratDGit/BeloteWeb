@@ -21,6 +21,8 @@ public sealed class LiveReader(SiteClient site)
     private int _errors;
 
     public bool Live => _live;
+    /// <summary>A changed table was sent to the site (on the UI thread): the desktop bot asks for the hands at once.</summary>
+    public event Action? Sent;
 
     /// <summary>The page script: the snapshot as a JSON string, or "null" when no card is on the page.</summary>
     public const string SnapshotScript = """
@@ -156,11 +158,13 @@ public sealed class LiveReader(SiteClient site)
         try
         {
             var need = await site.LiveAsync(best);
+            var changed = sig != _lastSig;
             _lastSig = sig;
             _lastPost = DateTime.UtcNow;
             if (!_live) Log.Write($"live: table seen, {bestCards} cards");
             _live = true;
             _errors = 0;
+            if (changed) Sent?.Invoke();
             if (need.Count > 0 && bestConn is not null)
             {
                 var sprites = await bestConn.EvaluateStringAsync(SpriteScript(need), TimeSpan.FromSeconds(3), bestCtx);

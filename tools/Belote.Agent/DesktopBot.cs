@@ -60,8 +60,8 @@ public sealed class DesktopBotSettings
 /// </summary>
 public sealed class DesktopBot : IDisposable
 {
-    private const int MaxQueue = 3;
-    private const int Gap = 80;
+    private const int MaxQueue = 2;
+    private const int Gap = 40;
     private const int IdleAfter = 9000;
 
     private readonly SiteClient _site;
@@ -88,7 +88,9 @@ public sealed class DesktopBot : IDisposable
     private bool _busy;
     private int _token;
     private bool _polling;
-    private SpeechSynthesizer? _synth;
+    private bool _again;
+    /// <summary>voice made in advance for lines waiting in the queue (by key), so the next line starts without a pause</summary>
+    private readonly Dictionary<string, (double Rate, Task<SpeechSynthesisStream?> Stream)> _ready = [];
     private MediaPlayer? _player;
     private VoiceInformation? _voice;
     private readonly SynchronizationContext _ui;
@@ -130,8 +132,13 @@ public sealed class DesktopBot : IDisposable
     /// <summary>Asks the site for the game (the window calls it every second while the bot is shown).</summary>
     public async Task PollAsync()
     {
-        if (_polling) return;
+        if (_polling)
+        {
+            _again = true;
+            return;
+        }
         _polling = true;
+        _again = false;
         try
         {
             using var doc = JsonDocument.Parse(await _site.LiveHandsAsync());
@@ -160,15 +167,25 @@ public sealed class DesktopBot : IDisposable
         {
             _polling = false;
         }
+        // a changed table arrived while this answer was on its way: ask again at once
+        if (_again) await PollAsync();
     }
 
     private readonly object _jsLock = new();
+    private long _slowestJs;
 
     private List<Remark> Lines(string handsJson)
     {
         lock (_jsLock)
         {
+            var started = Environment.TickCount64;
             var text = _js!.Invoke(_commentary!, handsJson).AsString();
+            var took = Environment.TickCount64 - started;
+            if (took > 150 && took > _slowestJs)
+            {
+                _slowestJs = took;
+                Log.Write($"bot: commentary took {took} ms ({handsJson.Length / 1024} KB of hands)");
+            }
             return JsonSerializer.Deserialize<List<Remark>>(text, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
         }
     }
@@ -198,6 +215,7 @@ public sealed class DesktopBot : IDisposable
             while (_queue.Count(q => q.Side == "bottom") > MaxQueue) _queue.RemoveAt(_queue.FindIndex(q => q.Side == "bottom"));
         }
         Pump();
+        Prepare();
     }
 
     private async void After(int ms, int token, Action action)
@@ -206,7 +224,46 @@ public sealed class DesktopBot : IDisposable
         if (token == _token) action();
     }
 
-    private static int ReadTime(Remark r, int behind) => (int)(Math.Min(3200, Math.Max(1100, r.Text.Length * 36)) / (1 + behind * 0.5));
+    private static int ReadTime(Remark r, int behind) => (int)(Math.Min(2600, Math.Max(700, r.Text.Length * 32)) / (1 + behind * 0.5));
+
+    private static double RateFor(Remark r, int behind) => Math.Min(2.8, (r.Rate ?? 1.6) + behind * 0.4);
+
+    /// <summary>
+    /// Makes the voice of the waiting lines in advance (while the current one is said), at the rate each will have if no new line
+    /// comes: the line after the current one then starts at once. A line dropped from the queue forgets its voice.
+    /// </summary>
+    private void Prepare()
+    {
+        foreach (var gone in _ready.Keys.Where(k => !_queue.Any(q => q.Key == k)).ToList()) _ready.Remove(gone);
+        if (!Settings.Voice || _voice is null) return;
+        var bottom = _queue.Where(q => q.Side == "bottom" && q.Speech.Length > 0).ToList();
+        for (var i = 0; i < bottom.Count; i++)
+        {
+            var r = bottom[i];
+            if (_ready.ContainsKey(r.Key)) continue;
+            var rate = RateFor(r, bottom.Count - 1 - i);
+            _ready[r.Key] = (rate, Synthesize(r.Speech, rate));
+        }
+    }
+
+    /// <summary>The line's voice as a sound stream; null when Windows could not make it.</summary>
+    private async Task<SpeechSynthesisStream?> Synthesize(string text, double rate)
+    {
+        try
+        {
+            // one synthesizer per line: lines are made side by side, each with its own rate
+            using var synth = new SpeechSynthesizer();
+            synth.Voice = _voice;
+            synth.Options.SpeakingRate = Math.Clamp(rate, 0.5, 6.0);
+            synth.Options.AudioPitch = 0.95;
+            return await synth.SynthesizeTextToStreamAsync(text);
+        }
+        catch (Exception e)
+        {
+            Log.Write("bot: speech failed: " + e.Message);
+            return null;
+        }
+    }
 
     /// <summary>Say the next waiting line, if the bot is not talking.</summary>
     private void Pump()
@@ -255,8 +312,10 @@ public sealed class DesktopBot : IDisposable
         }
         if (Settings.Voice && r.Speech.Length > 0 && _voice is not null)
         {
-            var rate = Math.Min(2.8, (r.Rate ?? 1.6) + behind * 0.4);
-            _ = SayAsync(r.Speech, rate, my, Done, () => After(ReadTime(r, behind) - (int)(Environment.TickCount64 - shown), my, Done));
+            // the voice made in advance when there is one (its rate may be a step slower than now: not worth making it again)
+            var (rate, stream) = _ready.Remove(r.Key, out var made) ? made : (RateFor(r, behind), Synthesize(r.Speech, RateFor(r, behind)));
+            Prepare();
+            _ = SayAsync(stream, my, Done, () => After(ReadTime(r, behind) - (int)(Environment.TickCount64 - shown), my, Done));
             // the end may never come: go on after a generous estimate
             After((int)(r.Speech.Length * 110 / rate + 2500), my, Done);
         }
@@ -269,16 +328,17 @@ public sealed class DesktopBot : IDisposable
         Pump();
     }
 
-    private async Task SayAsync(string text, double rate, int my, Action done, Action notSpoken)
+    private async Task SayAsync(Task<SpeechSynthesisStream?> made, int my, Action done, Action notSpoken)
     {
         try
         {
-            _synth ??= new SpeechSynthesizer();
-            _synth.Voice = _voice;
-            _synth.Options.SpeakingRate = Math.Clamp(rate, 0.5, 6.0);
-            _synth.Options.AudioPitch = 0.95;
-            var stream = await _synth.SynthesizeTextToStreamAsync(text);
+            var stream = await made;
             if (my != _token || !Settings.Voice) return;
+            if (stream is null)
+            {
+                notSpoken();
+                return;
+            }
             if (_player is null)
             {
                 _player = new MediaPlayer { AutoPlay = false };
@@ -311,6 +371,7 @@ public sealed class DesktopBot : IDisposable
             _player.Source = null;
             _ended?.Invoke();
         }
+        Prepare();
         Raise();
     }
 
@@ -324,7 +385,6 @@ public sealed class DesktopBot : IDisposable
     public void Dispose()
     {
         _player?.Dispose();
-        _synth?.Dispose();
         _js?.Dispose();
     }
 }
