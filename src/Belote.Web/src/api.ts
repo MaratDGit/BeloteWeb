@@ -326,6 +326,19 @@ export interface ExpertOptions {
   infoSetMaxWorlds: number
 }
 
+/** A saved set of the expert bot's settings; exactly one is active (new games against the bot use it). */
+export interface BotVersion {
+  id: string
+  name: string
+  description: string
+  createdAt: string
+  options: ExpertOptions
+}
+export interface BotVersions {
+  activeId: string
+  versions: BotVersion[]
+}
+
 export interface UserGameSettings extends GameSettings {
   bot: string
   expert: ExpertOptions
@@ -426,6 +439,13 @@ export const api = {
 
   agentInfo: () => request<AgentInfo>('GET', '/api/me/agent'),
 
+  botVersions: () => request<BotVersions>('GET', '/api/admin/bot-versions'),
+  createBotVersion: (name: string, description: string, options: ExpertOptions) =>
+    request<BotVersions>('POST', '/api/admin/bot-versions', { name, description, options }),
+  updateBotVersion: (id: string, name: string, description: string, options: ExpertOptions) =>
+    request<BotVersions>('PUT', `/api/admin/bot-versions/${id}`, { name, description, options }),
+  activateBotVersion: (id: string) => request<BotVersions>('POST', `/api/admin/bot-versions/${id}/activate`),
+  deleteBotVersion: (id: string) => request<BotVersions>('DELETE', `/api/admin/bot-versions/${id}`),
   integrations: () => request<Integrations>('GET', '/api/admin/integrations'),
   saveTelegram: (p: { token?: string; chatId?: string; notify?: boolean; keyword?: string; tunnelMinutes?: number }) =>
     request<Integrations>('PUT', '/api/admin/telegram', p),

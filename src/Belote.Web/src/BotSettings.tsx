@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, type ExpertOptions, type Me } from './api'
+import { api, type BotVersion, type BotVersions, type ExpertOptions } from './api'
 
 type Num = {
   [K in keyof ExpertOptions]: ExpertOptions[K] extends number ? K : never
@@ -111,17 +111,52 @@ function NumberField({ label, hint, example, value, min, max, step = 1, onChange
   )
 }
 
-/** Settings → «Бот»: every option of the expert bot, the skills as checkboxes, and what it looks at. */
-export function BotTab({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
-  const [o, setO] = useState<ExpertOptions>(me.settings.expert)
+const dateText = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+/** Settings → «Бот»: versions of the bot's settings (one active), and every option of the selected version. */
+export function BotTab() {
+  const [list, setList] = useState<BotVersions>()
+  const [selId, setSelId] = useState<string>()
+  const [o, setO] = useState<ExpertOptions>()
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
   const [defaults, setDefaults] = useState<ExpertOptions>()
+  const [confirmDelete, setConfirmDelete] = useState<BotVersion>()
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
 
+  function select(v: BotVersion) {
+    setSelId(v.id)
+    setO(v.options)
+    setName(v.name)
+    setDescription(v.description)
+    setConfirmDelete(undefined)
+  }
+
+  function loaded(l: BotVersions, pick?: string) {
+    setList(l)
+    const v = l.versions.find((x) => x.id === pick) ?? l.versions.find((x) => x.id === l.activeId) ?? l.versions[0]
+    if (v) select(v)
+  }
+
   useEffect(() => {
+    api.botVersions().then((l) => loaded(l)).catch((e) => setMsg({ ok: false, text: String((e as Error).message ?? e) }))
     api.expertDefaults().then(setDefaults).catch(() => {})
   }, [])
 
-  const set = (p: Partial<ExpertOptions>) => setO((cur) => ({ ...cur, ...p }))
+  async function run(action: () => Promise<BotVersions>, ok: string, pick?: (l: BotVersions) => string | undefined) {
+    try {
+      const l = await action()
+      loaded(l, pick ? pick(l) : selId)
+      setMsg({ ok: true, text: ok })
+    } catch (e) {
+      setMsg({ ok: false, text: String((e as Error).message ?? e) })
+    }
+  }
+
+  if (!list || !o) return <p className="muted">{msg?.text ?? 'Загрузка…'}</p>
+  const sel = list.versions.find((v) => v.id === selId)
+
+  const set = (p: Partial<ExpertOptions>) => setO((cur) => (cur ? { ...cur, ...p } : cur))
   const flag = (key: Flag, label: string, hint: string, example?: string) => <Toggle label={label} hint={hint} example={example} on={o[key]} onChange={(v) => set({ [key]: v })} />
   const num = (key: Num, label: string, hint: string, min: number, max: number, step = 1, example?: string) => (
     <NumberField label={label} hint={hint} example={example} value={o[key]} min={min} max={max} step={step} onChange={(v) => set({ [key]: Number.isFinite(v) ? v : min })} />
@@ -130,22 +165,61 @@ export function BotTab({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
     <Margin label={label} hint={hint} example={example} value={o[key]} onValue={onValue} onWith={(v) => set({ [key]: v })} />
   )
 
-  async function save() {
-    try {
-      const s = await api.saveSettings({ ...me.settings, expert: o })
-      onSaved({ ...me, settings: s })
-      setO(s.expert)
-      setMsg({ ok: true, text: 'Сохранено. Новые игры против бота «expert» пойдут с этими настройками (текущие партии не меняются).' })
-    } catch (e) {
-      setMsg({ ok: false, text: String((e as Error).message ?? e) })
-    }
-  }
-
   return (
     <div className="stack">
+      <Group title="Версии бота" hint="У каждой версии свой полный набор настроек. Активна одна: все новые игры против бота идут с её настройками (у всех пользователей; текущие партии не меняются).">
+        <div className="bot-versions">
+          {list.versions.map((v) => (
+            <div key={v.id} className={`bot-version ${v.id === selId ? 'on' : ''}`} onClick={() => select(v)}>
+              <div className="bot-version-head">
+                <b>{v.name}</b>
+                {v.id === list.activeId && <span className="badge win">активна</span>}
+                <span className="muted small">{dateText(v.createdAt)}</span>
+              </div>
+              {v.description && <div className="muted small">{v.description}</div>}
+              <div className="row-buttons" onClick={(e) => e.stopPropagation()}>
+                {v.id !== list.activeId && (
+                  <button className="secondary small" onClick={() => run(() => api.activateBotVersion(v.id), `Активна «${v.name}». Новые игры против бота пойдут с её настройками.`, () => v.id)}>
+                    Сделать активной
+                  </button>
+                )}
+                {v.id !== list.activeId && (
+                  <button className="danger small" onClick={() => setConfirmDelete(v)}>
+                    Удалить
+                  </button>
+                )}
+              </div>
+              {confirmDelete?.id === v.id && (
+                <div className="bot-confirm" onClick={(e) => e.stopPropagation()}>
+                  <span>Удалить версию «{v.name}» со всеми её настройками? Это нельзя отменить.</span>
+                  <div className="row-buttons">
+                    <button className="danger small" onClick={() => run(() => api.deleteBotVersion(v.id), `Версия «${v.name}» удалена.`, (l) => (selId === v.id ? l.activeId : selId))}>
+                      Да, удалить
+                    </button>
+                    <button className="secondary small" onClick={() => setConfirmDelete(undefined)}>
+                      Отмена
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </Group>
+
+      <Group title={sel ? `Настройки версии «${sel.name}»` : 'Настройки версии'} hint="Измените имя, описание или настройки ниже и нажмите «Сохранить». «Сохранить как новую» создаст новую версию с этими настройками.">
+        <label className="field">
+          <span>Имя</span>
+          <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Описание</span>
+          <textarea className="bot-desc" value={description} maxLength={1000} rows={2} onChange={(e) => setDescription(e.target.value)} />
+        </label>
+      </Group>
+
       <p className="muted small">
-        Настройки сильного бота «expert». Они действуют на ваши новые игры против бота. Значения по умолчанию проверены на арене (много партий бота против
-        бота); остальное — для экспериментов.
+        Значения по умолчанию проверены на арене (много партий бота против бота); остальное — для экспериментов.
       </p>
       <p className="muted small">
         <b>Что такое «допустимая потеря».</b> Бот оценивает каждую карту средним результатом по многим воображаемым раздачам. Оценка немного «шумит», поэтому
@@ -218,11 +292,20 @@ export function BotTab({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
       <div className="sticky-foot">
         {msg && <div className={msg.ok ? 'form-ok' : 'form-error'}>{msg.text}</div>}
         <div className="row-buttons">
-          <button className="primary" onClick={save}>
+          <button className="primary" disabled={!sel} onClick={() => sel && run(() => api.updateBotVersion(sel.id, name, description, o), `Версия «${name.trim()}» сохранена.`)}>
             Сохранить
           </button>
+          <button
+            className="secondary"
+            onClick={() => {
+              const n = name.trim() && name.trim() !== sel?.name ? name.trim() : `Версия ${list.versions.length + 1}`
+              run(() => api.createBotVersion(n, description, o), `Создана версия «${n}». Чтобы бот играл по ней, сделайте её активной.`, (l) => l.versions[l.versions.length - 1]?.id)
+            }}
+          >
+            Сохранить как новую
+          </button>
           <button className="secondary" disabled={!defaults} onClick={() => defaults && setO(defaults)}>
-            По умолчанию
+            Значения по умолчанию
           </button>
         </div>
       </div>

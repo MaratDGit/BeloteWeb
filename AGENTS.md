@@ -51,6 +51,7 @@ src/
     Services/AgentStore.cs       agent keys (hashes) and the agent build the site hands out (data/agent)
     Services/LiveStore.cs        live mirror: the agents' latest snapshots of another site's table, recordings
     Services/IntegrationSettings.cs  admin integration settings (data/integrations.json)
+    Services/BotVersionStore.cs  versions of the bot's settings (data/bot-versions.json), one active: new games vs the bot use it
     Services/TelegramService.cs  Telegram bot: match results, keyword that opens the tunnel
     Services/TunnelService.cs    temporary Cloudflare quick tunnel (public https address for this server)
     data/                        runtime data (users, tokens, games.jsonl, agent builds, live recordings); git-ignored
@@ -68,7 +69,7 @@ src/
     src/LiveBot.tsx              «Боты-комментаторы» on the air: two animated smileys (one per player) talk the recognised game (liveCommentary.ts)
     src/UsersPage.tsx            users (admin)
     src/SettingsModal.tsx        settings popup: game defaults, bot, desktop agent, integrations (admin)
-    src/BotSettings.tsx          the bot tab of the settings popup (ExpertOptions)
+    src/BotSettings.tsx          the bot tab of the settings popup: bot versions (one active) and their ExpertOptions
     src/GameView.tsx             table over the seat WebSocket (bubbles, held trick, clocks)
     src/ReviewView.tsx           "Разбор партии": after the match, step by step with both hands and the bots' reasons
     src/index.css                felt table design + all animations (deal-in, fly-from-*, collect-*, bubble-*, flip-in)

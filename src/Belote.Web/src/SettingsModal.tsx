@@ -41,7 +41,7 @@ export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () =>
           </div>
           <div className="modal-body" role="tabpanel">
             {tab === 'game' && <GameTab me={me} onSaved={onSaved} />}
-            {tab === 'bot' && isAdmin && <BotTab me={me} onSaved={onSaved} />}
+            {tab === 'bot' && isAdmin && <BotTab />}
             {tab === 'agent' && <AgentTab />}
             {tab === 'tunnel' && isAdmin && <TunnelTab />}
             {tab === 'telegram' && isAdmin && <TelegramTab />}

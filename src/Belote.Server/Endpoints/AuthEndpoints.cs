@@ -9,6 +9,7 @@ public sealed record NewUserRequest(string? Username, string? Password);
 public sealed record PasswordRequest(string? Password);
 public sealed record DisabledRequest(bool Disabled);
 public sealed record TunnelRequest(int? Minutes);
+public sealed record BotVersionRequest(string? Name, string? Description, Belote.Engine.ExpertOptions? Options);
 public sealed record TelegramRequest(string? Token, string? ChatId, bool? Notify, string? Keyword, int? TunnelMinutes);
 
 /// <summary>Login, users (admin), personal settings and dashboard, integrations (admin: tunnel, Telegram).</summary>
@@ -103,6 +104,17 @@ public static class AuthEndpoints
             if (req.Disabled) sessions.RemoveUser(id);
             return Results.Ok(new { ok = true });
         });
+
+        // ---- admin: versions of the built-in bot's settings (one is active: new games against the bot use it)
+        admin.MapGet("/bot-versions", (BotVersionStore v) => v.List());
+        admin.MapPost("/bot-versions", (BotVersionRequest req, BotVersionStore v) =>
+            v.Create(req.Name, req.Description, req.Options) is { Error: { } e } ? Results.BadRequest(new { error = e }) : Results.Ok(v.List()));
+        admin.MapPut("/bot-versions/{id}", (string id, BotVersionRequest req, BotVersionStore v) =>
+            v.Update(id, req.Name, req.Description, req.Options) is { } e ? Results.BadRequest(new { error = e }) : Results.Ok(v.List()));
+        admin.MapPost("/bot-versions/{id}/activate", (string id, BotVersionStore v) =>
+            v.Activate(id) is { } e ? Results.BadRequest(new { error = e }) : Results.Ok(v.List()));
+        admin.MapDelete("/bot-versions/{id}", (string id, BotVersionStore v) =>
+            v.Delete(id) is { } e ? Results.BadRequest(new { error = e }) : Results.Ok(v.List()));
 
         // ---- admin: integrations
         admin.MapGet("/integrations", (IntegrationSettings s, TunnelService tunnel) => Integrations(s, tunnel));

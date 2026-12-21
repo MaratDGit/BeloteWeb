@@ -28,6 +28,7 @@ builder.Services.AddSingleton<StatsStore>();
 builder.Services.AddSingleton<AgentStore>();
 builder.Services.AddSingleton<LiveStore>();
 builder.Services.AddSingleton<IntegrationSettings>();
+builder.Services.AddSingleton<BotVersionStore>();
 builder.Services.AddSingleton<TunnelService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TunnelService>());
 builder.Services.AddSingleton<TelegramService>();

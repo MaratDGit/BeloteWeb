@@ -49,7 +49,12 @@ one player against the expert = 192 free decisions (154 plays, 16 bidding, 13 de
   account ids of the seats, bot names, rules summary), so they work without SQL Server. By bot, by score target / combination
   mode, against people, last 14 days, streaks, recent games. The admin may open another user's (`?userId=`).
 - **Settings popup:** per-user defaults of a new game (stored in the user record; the lobby form starts from them and can
-  be changed for one game). Admin tabs: **Туннель** (Cloudflare quick tunnel through `cloudflared`, `TunnelService`, for N
+  be changed for one game). Admin tab **Бот**: versions of the built-in bot's settings (`BotVersionStore`,
+  `data/bot-versions.json`, `/api/admin/bot-versions`): each version has a name, a description, a creation date and a full
+  `ExpertOptions`; exactly one is active and every new game against a built-in bot (all users; `expert`, and the expert inside
+  `human`) uses its settings (`UserGameSettings.Expert` is no longer used for the bot). Switch, edit, "save as new", delete
+  (with a confirmation; the active version cannot be deleted). First start creates «Версия 1» (the admin's saved bot
+  settings until then, active) and «Версия 2 (K022)» (the knockout champion on the engine defaults). Admin tabs: **Туннель** (Cloudflare quick tunnel through `cloudflared`, `TunnelService`, for N
   minutes or until stopped; `Tunnel:Executable` if it is not in Program Files / PATH; the address is given out once cloudflared reports "Registered tunnel connection" (up to 15 s), without further checks, as in Partnerly:
   if Cloudflare publishes no DNS record for it (error 1016) the link does not open, try again later) and **Telegram** (`TelegramService`:
   bot token, chat, "result after every match" switch, keyword). Settings in `data/integrations.json`. A message to the bot

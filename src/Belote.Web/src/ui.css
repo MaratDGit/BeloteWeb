@@ -1671,3 +1671,54 @@ body:has(.modal-backdrop) {
   max-width: 760px;
   align-self: center;
 }
+
+/* ---- settings → «Бот»: versions */
+.bot-versions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bot-version {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.bot-version:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.bot-version.on {
+  border-color: var(--gold);
+  background: rgba(232, 196, 106, 0.08);
+}
+.bot-version-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bot-version-head .muted {
+  margin-left: auto;
+}
+.bot-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(200, 32, 47, 0.14);
+  border: 1px solid rgba(255, 120, 130, 0.35);
+  cursor: default;
+}
+.bot-desc {
+  resize: vertical;
+  font: inherit;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+}

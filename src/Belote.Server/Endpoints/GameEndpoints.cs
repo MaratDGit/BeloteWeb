@@ -47,7 +47,7 @@ public static class GameEndpoints
                 g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.HundredEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds, g.Rules.AllowNoTrump)));
 
         // Create a game and take the first seat. opponent: "bot" (default) or "open" (wait for someone to join).
-        api.MapPost("/games", (CreateGameRequest req, HttpContext http, GameManager games, Auth.UserStore users) =>
+        api.MapPost("/games", (CreateGameRequest req, HttpContext http, GameManager games, Services.BotVersionStore versions) =>
         {
             // People play from the browser after signing in; external agents stay open (docs/agent-protocol.md).
             var user = AuthEndpoints.Current(http);
@@ -71,7 +71,7 @@ public static class GameEndpoints
             var session = games.Create(rules, req.Seed);
             var seat = session.Claim(user?.Username ?? Clean(req.Name) ?? "Игрок", Kind(req.Kind), userId: user?.Id)!;
             if (opponent == "bot")
-                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed() /* not derived from the match seed */, user is null || user.Role != Auth.Roles.Admin ? null : users.GetSettings(user.Id).Expert, BotWorkers), botName: botName);
+                session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed() /* not derived from the match seed */, versions.Active /* the active bot version (settings → «Бот») */, BotWorkers), botName: botName);
             return Results.Ok(new SeatTicket(session.Id, seat.Index, seat.Token!));
         });
 
