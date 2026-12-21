@@ -116,7 +116,11 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
             {
                 var view = session.Observe(seat).View;
                 if (view.LegalActions.Count == 0 || view.Version != version) return;
-                session.SetHint(seat.Index, version, session.HintBot!.Decide(view));
+                var decision = session.HintBot!.Decide(view);
+                var declares = decision.ActionId.StartsWith(ActionTypes.Declare + ":", StringComparison.Ordinal)
+                    ? Bots.BestDeclareSet(view).Select(a => a.Combination!).ToList()
+                    : null;
+                session.SetHint(seat.Index, version, decision, declares is { Count: > 0 } ? declares : null);
             }
             catch (Exception ex)
             {

@@ -21,7 +21,9 @@ export interface Remark {
 }
 
 const RANK_WORD: Record<string, string> = { '9': 'девятка', '10': 'десятка', J: 'валет', Q: 'дама', K: 'король', A: 'туз' }
-const SUIT_GEN: Record<string, string> = { C: 'треф', D: 'бубен', H: 'червей', S: 'пик' }
+/** The suits as said aloud (the owner's words, the Armenian names: «дама сирт», «козырь хач»); the text keeps the symbols. */
+export const SUIT_SAID: Record<string, string> = { C: 'хач', D: 'карпич', H: 'сирт', S: 'пика', NT: 'без козыря' }
+const SUIT_GEN = SUIT_SAID
 export const cardWords = (code: string) => `${RANK_WORD[code.slice(0, -1)] ?? code.slice(0, -1)} ${SUIT_GEN[code.slice(-1)] ?? ''}`.trim()
 
 /** A line whose cards are written as [QS]: shown as «Д♠», read aloud as «дама пик». */
@@ -86,7 +88,7 @@ function handRemarks(h: LiveHand, guest: boolean): Remark[] {
     r.push(
       trump === 'NT' || trump == null
         ? line(k('trump'), who, 'Играем бой — без козыря.', 'talk')
-        : line(k('trump'), who, `Козырь — ${SUIT_NAME[trump]}${h.taker ? ', я заказал' : ''}.`, 'talk', 'thinking', `Козырь — ${SUIT_NAME[trump]}.`),
+        : line(k('trump'), who, `Козырь — ${SUIT_NAME[trump]}${h.taker ? ', я заказал' : ''}.`, 'talk', 'thinking', `Козырь — ${SUIT_SAID[trump]}.`),
     )
     // the person's own hand under this trump (known once bidding is over); the bottom bot says it
     if (!guest && trump && trump !== 'NT' && h.bottomCards && h.bottomCards.length === 9) {

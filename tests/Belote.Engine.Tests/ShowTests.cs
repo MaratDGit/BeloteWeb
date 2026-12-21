@@ -240,4 +240,24 @@ public class ShowTests
         m = m with { Hand = m.Hand with { Declared = elder == 0 ? [tierceOnly, ImmutableArray<Combination>.Empty] : [ImmutableArray<Combination>.Empty, tierceOnly] } };
         Assert.NotNull(Bots.BestDeclareAction(PlayerView.For(m, dealer)));
     }
+
+    [Fact]
+    public void BestDeclareSet_NamesEveryCombinationWorthDeclaring_StrongestFirst()
+    {
+        // The elder holds a fifty 9-10-J-Q of spades (inside it two tierces, which are not declared besides it) and a tierce
+        // Q-K-A of clubs: the hint says «пятьдесят и терц».
+        var m = MatchWhere(x => x.Hand.Upcard.Rank != Rank.Jack);
+        m = BeloteGame.Apply(m, m.Hand.Elder, "take");
+        var elder = m.Hand.Elder;
+        var hands = new ImmutableArray<Card>[2];
+        hands[elder] = [.. Cs("9S 10S JS QS QC KC AC 9D 10H")];
+        hands[1 - elder] = [.. Cs(DealerCards)];
+        m = m with { Hand = m.Hand with { Hands = [hands[0], hands[1]], Tricks = [], CurrentTrick = [], Leader = elder } };
+
+        var view = PlayerView.For(m, elder);
+        var set = Bots.BestDeclareSet(view);
+        Assert.Equal([CombinationKind.Fifty, CombinationKind.Tierce], set.Select(a => Enum.Parse<CombinationKind>(a.Combination!.Kind)));
+        Assert.Equal("C", set[1].Combination!.Suit);
+        Assert.Contains(set, a => a.Id == Bots.BestDeclareAction(view));
+    }
 }

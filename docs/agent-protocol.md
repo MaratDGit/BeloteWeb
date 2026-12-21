@@ -55,7 +55,7 @@ see the seat's hand or act for it.
 ```
 
 A seat of a person in a game created with `hints` also gets `"hints": true` and, once the strong bot has worked it out for the
-current position, `"hint": {"seat", "version", "actionId", "explanation"}` (what the bot would do in its place, from that seat's
+current position, `"hint": {"seat", "version", "actionId", "explanation", "declares"?}` (`declares`: when it advises to declare, every combination it would declare now, strongest first) (what the bot would do in its place, from that seat's
 own view only). Agent seats never get these fields.
 
 Card codes: rank `9 10 J Q K A` + suit `C D H S` (`10H`, `JS`). Null fields are omitted in the JSON.

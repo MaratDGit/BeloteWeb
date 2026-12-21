@@ -23,8 +23,19 @@ public static class Bots
     /// </summary>
     public static string? BestDeclareAction(PlayerView view)
     {
+        var set = BestDeclareSet(view);
+        // the first of them in the legal order (the bots always declared so)
+        return view.LegalActions.FirstOrDefault(a => set.Contains(a))?.Id;
+    }
+
+    /// <summary>
+    /// Every declaration the bots would still make now (the best non-overlapping set, strongest first; empty when there is
+    /// nothing worth declaring): the hint says them all at once, «объявите пятьдесят и терц».
+    /// </summary>
+    public static IReadOnlyList<LegalAction> BestDeclareSet(PlayerView view)
+    {
         var declares = view.LegalActions.Where(a => a.Type == ActionTypes.Declare).ToList();
-        if (declares.Count == 0) return null;
+        if (declares.Count == 0) return [];
         var used = view.Declarations[view.Seat].SelectMany(c => c.Cards ?? []).Select(Card.Parse).ToHashSet();
         var free = view.Hand.Select(Card.Parse).Where(c => !used.Contains(c));
         var trump = GreedyBot.ParseTrump(view.Trump);
@@ -33,9 +44,9 @@ public static class Bots
         // do not tell it what I hold. Only the kind is known to me, which is enough: a higher kind always wins.
         if (bestSet.Count > 0 && view.Declarations[1 - view.Seat].Count > 0
             && view.Declarations[1 - view.Seat].Max(c => KindRank(Enum.Parse<CombinationKind>(c.Kind))) > bestSet.Max(c => KindRank(c.Kind)))
-            return null;
+            return [];
         var best = bestSet.Select(c => c.Id).ToHashSet();
-        return declares.FirstOrDefault(a => best.Contains(a.Combination!.Id))?.Id;
+        return declares.Where(a => best.Contains(a.Combination!.Id)).OrderByDescending(a => a.Combination!.Value).ToList();
     }
 
     /// <summary>Strength of a kind when two players' best combinations are compared: four of a kind, then the longer run.</summary>

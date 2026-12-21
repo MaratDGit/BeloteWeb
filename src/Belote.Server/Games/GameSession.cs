@@ -190,12 +190,12 @@ public sealed class GameSession
     }
 
     /// <summary>Keeps the hint worked out for a position (dropped when the match moved on meanwhile).</summary>
-    public void SetHint(int seat, int version, BotDecision decision)
+    public void SetHint(int seat, int version, BotDecision decision, IReadOnlyList<CombinationInfo>? declares = null)
     {
         lock (_lock)
         {
             if (State.Version != version || State.ToAct != seat) return;
-            _hint = new HintView(seat, version, decision.ActionId, decision.Explanation);
+            _hint = new HintView(seat, version, decision.ActionId, decision.Explanation, declares);
             Touch();
         }
         RaiseChanged();
@@ -405,7 +405,9 @@ public sealed record Observation(string GameId, int Revision, string Status, Sea
     IReadOnlyList<BotNote>? BotNotes = null, bool? Hints = null, HintView? Hint = null);
 
 /// <summary>What the strong bot would do at <see cref="Version"/> in the place of <see cref="Seat"/>, with its reason.</summary>
-public sealed record HintView(int Seat, int Version, string ActionId, Explanation? Explanation);
+/// <summary>The strong bot's advice to a seat; <c>Declares</c>: when it advises to declare, every combination it would declare
+/// now (the seat's own cards only), so the hint says them all: «объявите пятьдесят и терц».</summary>
+public sealed record HintView(int Seat, int Version, string ActionId, Explanation? Explanation, IReadOnlyList<CombinationInfo>? Declares = null);
 
 /// <summary>A deduction of a bot: <see cref="Place"/> is "opponent" (a card in the viewer's hand) or "stock"; <see cref="Why"/> is a reason code (<c>CardReasons</c>).</summary>
 public sealed record BotNote(int Hand, int Trick, string Card, string Place, string Why);

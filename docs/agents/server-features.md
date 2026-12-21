@@ -31,7 +31,7 @@ would do from the person's OWN `PlayerView` (rule 3 holds: nothing the seat coul
 page to show «Сильный бот думает…» meanwhile). The page says the hints by the yellow smiley of the air (`HintBot.tsx`, `SunFace` of `LiveBot.tsx`,
 «Подсказчик»; the person's wish: like the live commentators, text and voice): its bubble shows the line of `hintRemark.ts`
 («Д♣. В среднем +38.6, следующий вариант «9♣» — +29.6.»), 🔊 says the advice itself with a Russian browser voice
-(`belote.hints.voice`, off by default: «дама треф.»), a new position cuts the old one short; «Почему?» opens the reason
+(`belote.hints.voice`, off by default; a declaration hint names all the bot would declare, by kind as a player says it: `HintView.Declares` from `Bots.BestDeclareSet`, «Объявите пятьдесят и терц»: «дама треф.»), a new position cuts the old one short; «Почему?» opens the reason
 said to the person (`cards.ts` `hintDetail`), the top options and the facts about the opponent's cards; ✕ hides it
 (`belote.hints.show`). Wide screens: at the top of the side panel; narrow ones (≤ 1000 px, `useNarrow`): over the table under
 the opponent; only one smiley is rendered (its face's gradient has a fixed id). The advised card / button glows blue. While the

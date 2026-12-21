@@ -134,6 +134,8 @@ export interface HintView {
   version: number
   actionId: string
   explanation?: Explanation
+  /** when the advice is to declare: every combination the bot would declare now, strongest first */
+  declares?: CombinationInfo[]
 }
 
 export interface BotNote {

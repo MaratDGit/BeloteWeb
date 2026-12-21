@@ -1,6 +1,6 @@
-import type { HintView, LegalAction } from './api'
-import { cardLabel, combinationLabel, hintSummary, SUIT_SYMBOL } from './cards'
-import { cardWords, type Remark } from './liveCommentary'
+import type { CombinationInfo, HintView, LegalAction } from './api'
+import { cardLabel, combinationLabel, combinationName, hintSummary, SUIT_SYMBOL } from './cards'
+import { cardWords, SUIT_SAID, type Remark } from './liveCommentary'
 
 /** What the agent's desktop bot gets from GET /api/agent/hint: the person's game with hints on this site, if one is going. */
 export interface AgentHint {
@@ -10,10 +10,12 @@ export interface AgentHint {
   action?: LegalAction
 }
 
-const SUIT_WORD: Record<string, string> = { C: 'трефы', D: 'бубны', H: 'черви', S: 'пики' }
+
+/** «пятьдесят и терц», «сто, пятьдесят и терц». */
+const spokenList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} и ${xs[xs.length - 1]}`)
 
 /** The advised action: shown (cards as «Д♠») and said aloud (cards as words). */
-function say(a: LegalAction | undefined, id: string): { text: string; speech: string } {
+function say(a: LegalAction | undefined, id: string, declares?: CombinationInfo[]): { text: string; speech: string } {
   switch (a?.type ?? id.split(':')[0]) {
     case 'take':
       return { text: 'Беру', speech: 'Берите' }
@@ -25,10 +27,16 @@ function say(a: LegalAction | undefined, id: string): { text: string; speech: st
       const name = suit === 'NT' ? 'Бой' : `козырь ${SUIT_SYMBOL[suit]}`
       return {
         text: `${name}${card ? ' с картой' : ' без карты'}`,
-        speech: `${suit === 'NT' ? 'Бой' : `Козырь ${SUIT_WORD[suit] ?? ''}`}, ${card ? 'с картой' : 'без карты'}`,
+        speech: `${suit === 'NT' ? 'Бой' : `Козырь ${SUIT_SAID[suit] ?? ''}`}, ${card ? 'с картой' : 'без карты'}`,
       }
     }
     case 'declare':
+      // all that is worth declaring at once, said by kind as a player says it: «Объявите пятьдесят и терц»
+      if (declares && declares.length > 0)
+        return {
+          text: `Объявить: ${declares.map(combinationLabel).join(', ')}`,
+          speech: `Объявите ${spokenList(declares.map((c) => combinationName(c).replace(/^4 /, 'четыре ').toLowerCase()))}`,
+        }
       return a?.combination
         ? { text: `Объявить: ${combinationLabel(a.combination)}`, speech: 'Объявите комбинацию' }
         : { text: 'Объявить комбинацию', speech: 'Объявите комбинацию' }
@@ -54,11 +62,12 @@ export function hintRemark(data: AgentHint): Remark | null {
   const h = data.hint
   // only one move possible: nothing to advise
   if (!data.playing || !h || !data.game || h.explanation?.kind === 'forced') return null
-  const said = say(data.action, h.actionId)
+  const said = say(data.action, h.actionId, h.declares)
   const up = (x: string) => x.charAt(0).toUpperCase() + x.slice(1)
   const text = up(said.text)
   const speech = up(said.speech)
-  const why = hintSummary(h.explanation)
+  const several = (h.declares?.length ?? 0) > 1
+  const why = several ? hintSummary(h.explanation)?.replace('Комбинацию стоит', 'Комбинации стоит') : hintSummary(h.explanation)
   return {
     key: `hint-${data.game}-${h.version}`,
     side: 'bottom',
