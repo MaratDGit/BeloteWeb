@@ -132,7 +132,8 @@ public sealed class DesktopBotWindow : Form
         }
         var fg = GetForegroundWindow();
         _ = GetWindowThreadProcessId(fg, out var fgPid);
-        if (fgPid == _chromePid && IsMainChromeWindow(fg)) _chrome = fg;
+        var chromeActive = fgPid == _chromePid && IsMainChromeWindow(fg);
+        if (chromeActive) _chrome = fg;
         if (_chrome == IntPtr.Zero || !IsWindow(_chrome) || !IsWindowVisible(_chrome) || IsIconic(_chrome)) _chrome = BestChromeWindow();
         if (_chrome == IntPtr.Zero)
         {
@@ -153,9 +154,32 @@ public sealed class DesktopBotWindow : Form
             Render();
             ShowWindow(Handle, SW_SHOWNOACTIVATE);
         }
-        // always on top of the screen (the person asked for it: a click on Chrome must never cover it); another always-on-top
-        // window shown later may still come above it, so it is put on top again
-        SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        Stack(chromeActive, fgPid == Environment.ProcessId);
+    }
+
+    /// <summary>
+    /// Where the bot is in the order of windows. While the agent's Chrome is the active window: on top of the screen (a click on
+    /// Chrome must never cover it; put on top again at every check, since another always-on-top window may come above it).
+    /// Otherwise: just above the agent's Chrome, like a part of it, so another program (the person's own browser, ...) that covers
+    /// Chrome covers the bot too (agent 0.4.9; 0.4.7 - 0.4.8 stayed on top of everything). The agent's own windows (tray menu)
+    /// change nothing.
+    /// </summary>
+    private void Stack(bool chromeActive, bool ownActive)
+    {
+        const uint flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        if (chromeActive)
+        {
+            SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, flags);
+            return;
+        }
+        if (ownActive) return;
+        var topmost = (GetWindowLong(Handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        var above = GetWindow(_chrome, GW_HWNDPREV);
+        if (above == Handle && !topmost) return; // already right above Chrome
+        // "after" a window = just below it; after the window above Chrome = just above Chrome. Chrome at the top of the normal
+        // windows (only always-on-top ones above it): the top of the normal windows, which also takes the always-on-top away.
+        var after = above == IntPtr.Zero || above == Handle || (GetWindowLong(above, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 ? HWND_NOTOPMOST : above;
+        SetWindowPos(Handle, after, 0, 0, 0, 0, flags);
     }
 
     private void Hide2()
@@ -634,7 +658,11 @@ public sealed class DesktopBotWindow : Form
         WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
     private const int SW_HIDE = 0, SW_SHOWNOACTIVATE = 4, ULW_ALPHA = 2;
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10;
-    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private static readonly IntPtr HWND_TOPMOST = new(-1), HWND_NOTOPMOST = new(-2);
+    private const int GWL_EXSTYLE = -20;
+    private const uint GW_HWNDPREV = 3;
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
     [StructLayout(LayoutKind.Sequential)] private struct POINT(int x, int y) { public int X = x, Y = y; }
     [StructLayout(LayoutKind.Sequential)] private struct SIZE(int cx, int cy) { public int Cx = cx, Cy = cy; }

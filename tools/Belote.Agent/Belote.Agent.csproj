@@ -12,7 +12,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>BeloteAgent</AssemblyName>
     <RootNamespace>Belote.Agent</RootNamespace>
-    <Version>0.4.8</Version>
+    <Version>0.4.9</Version>
     <Product>Belote Agent</Product>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
   </PropertyGroup>
