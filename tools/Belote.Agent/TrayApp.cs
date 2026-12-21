@@ -22,6 +22,8 @@ public sealed class TrayApp : ApplicationContext
     private SiteStatus? _site0;
     private readonly LiveReader? _live;
     private readonly System.Windows.Forms.Timer _liveTimer;
+    private readonly DesktopBot? _bot;
+    private readonly DesktopBotWindow? _botWindow;
     private bool _liveBusy;
     private bool _watching;
     private bool _busy;
@@ -41,7 +43,7 @@ public sealed class TrayApp : ApplicationContext
         {
             try
             {
-                if (ChromeLauncher.Open(_config?.Server) is { } error) Say(error);
+                if (ChromeLauncher.Open(_config) is { } error) Say(error);
             }
             catch (Exception ex)
             {
@@ -49,6 +51,14 @@ public sealed class TrayApp : ApplicationContext
             }
         };
         _siteItem = new ToolStripMenuItem("Сайт: Chrome не открыт агентом") { Enabled = false };
+        // the desktop bot: a smiley above the agent's Chrome that comments the person's game (DesktopBotWindow)
+        if (_site is not null)
+        {
+            _bot = new DesktopBot(_site);
+            _botWindow = new DesktopBotWindow(_bot);
+        }
+        var botItem = new ToolStripMenuItem("Бот-комментатор") { Checked = _bot?.Settings.Enabled ?? false, Enabled = _bot is not null, CheckOnClick = true };
+        botItem.CheckedChanged += (_, _) => _bot?.Update(s => s.Enabled = botItem.Checked);
         var exit = new ToolStripMenuItem("Выход");
         exit.Click += (_, _) =>
         {
@@ -57,7 +67,7 @@ public sealed class TrayApp : ApplicationContext
         };
 
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange([chrome, _siteItem, _versionItem, _updateItem, new ToolStripSeparator(), exit]);
+        menu.Items.AddRange([chrome, botItem, _siteItem, _versionItem, _updateItem, new ToolStripSeparator(), exit]);
 
         _tray = new NotifyIcon { Icon = MakeIcon(), Text = $"Belote Agent {Version}", ContextMenuStrip = menu, Visible = true };
         _tray.DoubleClick += (_, _) => chrome.PerformClick();
@@ -89,6 +99,9 @@ public sealed class TrayApp : ApplicationContext
 
     private async Task StartupAsync()
     {
+        ChromeLauncher.RefreshExtension(_config!);
+        // a test run opens its own Chrome at once (no tray click needed)
+        if (AgentConfig.TestRun) ChromeLauncher.Open(_config);
         await Task.Delay(3000);
         await CheckUpdateAsync(manual: false);
     }

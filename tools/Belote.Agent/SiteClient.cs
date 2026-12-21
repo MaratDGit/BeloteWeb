@@ -37,6 +37,13 @@ public sealed class SiteClient
         res.EnsureSuccessStatusCode();
     }
 
+    /// <summary>The person's game on the air, recognised (the desktop bot); each call also tells the site that the bot runs.</summary>
+    public async Task<string> LiveHandsAsync()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        return await _http.GetStringAsync("api/agent/live/hands", cts.Token);
+    }
+
     public Task LiveEndAsync() => _http.PostAsync("api/agent/live/end", null);
 
     public Task PingAsync(string version) =>

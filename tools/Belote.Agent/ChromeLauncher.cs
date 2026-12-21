@@ -9,11 +9,13 @@ namespace Belote.Agent;
 /// Opens Chrome with the agent's OWN profile (the person signs in to the card site there once) and a local debugging port,
 /// through which the agent sees which site the person opened (<see cref="SiteDetect"/>) and later watches the game. The window
 /// opens in split view: our site on the left, a new tab on the right where the person goes to the card site themselves.
-/// Only this Chrome; the person's everyday profile is not touched.
+/// The agent's helper extension is loaded into it for the split view; the desktop bot is a window of the agent above this Chrome
+/// (<see cref="DesktopBotWindow"/>). Only this Chrome; the person's everyday profile is not touched.
 /// </summary>
 public static class ChromeLauncher
 {
-    public const int DebugPort = 9222;
+    /// <summary>The debugging port of the agent's Chrome (a test run may set another one: BELOTE_AGENT_CHROME_PORT).</summary>
+    public static readonly int DebugPort = int.TryParse(Environment.GetEnvironmentVariable("BELOTE_AGENT_CHROME_PORT"), out var p) ? p : 9222;
     public static string Profile => Path.Combine(AgentConfig.Folder, "chrome-profile");
 
     public static string? FindChrome()
@@ -33,10 +35,10 @@ public static class ChromeLauncher
         return null;
     }
 
-    /// <param name="site">Our site (the agent's server). When this call starts Chrome, its window opens in split view: our site
-    /// on the left, a new tab on the right for the card site. Null: Chrome opens as it is.</param>
+    /// <param name="config">Our site and this computer's key. When this call starts Chrome, its window opens in split view (our
+    /// site on the left, a new tab on the right for the card site) and the desktop bot appears. Null: Chrome opens as it is.</param>
     /// <returns>An error text, or null when Chrome was started.</returns>
-    public static string? Open(string? site = null)
+    public static string? Open(AgentConfig? config = null)
     {
         var chrome = FindChrome();
         if (chrome is null) return "Chrome не найден. Установите Google Chrome.";
@@ -49,14 +51,23 @@ public static class ChromeLauncher
             ArgumentList =
             {
                 $"--user-data-dir={Profile}", $"--remote-debugging-port={DebugPort}", "--no-first-run", "--no-default-browser-check",
-                // Lets the debugging port load the agent's helper extension (SplitAsync). The port already controls this browser
+                // Lets the debugging port load the agent's helper extension (SetUpAsync). The port already controls this browser
                 // completely, so this adds no access; it is local (127.0.0.1) and only in the agent's own profile.
                 "--enable-unsafe-extension-debugging",
             },
         });
         // A Chrome already running on this profile just opens another window (the flags above are ignored): leave it as is.
-        if (site is not null && !running) _ = Task.Run(() => SplitAsync(site.TrimEnd('/') + "/"));
+        if (config is not null && !running) _ = Task.Run(() => SetUpAsync(config));
         return null;
+    }
+
+    /// <summary>
+    /// At the agent's start (also right after a self-update): a Chrome of the agent that is already open gets the helper
+    /// extension of THIS agent version (also: the in-page bot of 0.4.0 - 0.4.5 goes away without restarting Chrome).
+    /// </summary>
+    public static void RefreshExtension(AgentConfig config)
+    {
+        if (DebugPortOpen()) _ = Task.Run(() => SetUpAsync(config, split: false));
     }
 
     private static bool DebugPortOpen()
@@ -73,13 +84,14 @@ public static class ChromeLauncher
     }
 
     /// <summary>
-    /// Split view has no switch in Chrome's command line or debugging protocol; only extensions can make one
-    /// (<c>chrome.tabs.create({ splitWithTabId })</c>, Chrome 155+). So the agent loads its tiny helper extension over the
-    /// debugging port (for this session only) and asks it to put our site and a new tab side by side. Never fails the launch:
-    /// on any problem Chrome simply stays an ordinary window.
+    /// Loads the agent's helper extension over the debugging port (for this session of Chrome): the desktop bot starts with it,
+    /// and the extension puts our site and a new tab side by side. Split view has no switch in Chrome's command line or debugging
+    /// protocol; only extensions can make one (<c>chrome.tabs.create({ splitWithTabId })</c>, Chrome 155+). Never fails the
+    /// launch: on any problem Chrome simply stays an ordinary window.
     /// </summary>
-    private static async Task SplitAsync(string url)
+    private static async Task SetUpAsync(AgentConfig config, bool split = true)
     {
+        var url = config.Server.TrimEnd('/') + "/";
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
@@ -104,10 +116,16 @@ public static class ChromeLauncher
 
             var timeout = TimeSpan.FromSeconds(5);
             using var cdp = await CdpClient.ConnectAsync(browserWs, CancellationToken.None);
-            if (await cdp.CallAsync("Extensions.loadUnpacked", new { path = WriteHelperExtension() }, timeout) is not { } loaded
+            var (extensionDir, workerFile) = WriteHelperExtension();
+            if (await cdp.CallAsync("Extensions.loadUnpacked", new { path = extensionDir }, timeout) is not { } loaded
                 || loaded.GetProperty("id").GetString() is not { } extensionId)
             {
-                Log.Write("chrome: split view skipped, helper extension not loaded");
+                Log.Write("chrome: helper extension not loaded (no split view)");
+                return;
+            }
+            if (!split)
+            {
+                Log.Write("chrome: helper extension reloaded into the open Chrome");
                 return;
             }
 
@@ -116,7 +134,7 @@ public static class ChromeLauncher
             {
                 if (await cdp.CallAsync("Target.getTargets", new { }, timeout) is { } targets)
                     foreach (var t in targets.GetProperty("targetInfos").EnumerateArray())
-                        if (t.GetProperty("type").GetString() == "service_worker" && t.GetProperty("url").GetString()?.Contains(extensionId) == true)
+                        if (t.GetProperty("type").GetString() == "service_worker" && t.GetProperty("url").GetString() is { } u && u.Contains(extensionId) && u.EndsWith("/" + workerFile))
                             worker = t.GetProperty("targetId").GetString();
                 if (worker is null) await Task.Delay(250);
             }
@@ -131,7 +149,8 @@ public static class ChromeLauncher
             var res = await cdp.CallAsync("Runtime.evaluate",
                 new { expression = $"beloteSplit({JsonSerializer.Serialize(url)})", awaitPromise = true, returnByValue = true },
                 TimeSpan.FromSeconds(15), session);
-            var outcome = res is { } r && r.TryGetProperty("result", out var v) && v.TryGetProperty("value", out var s) ? s.ToString() : "error";
+            var outcome = res is { } r && r.TryGetProperty("result", out var v) && v.TryGetProperty("value", out var s) ? s.ToString()
+                : res is { } rr && rr.TryGetProperty("exceptionDetails", out var x) ? "error: " + x.ToString()[..Math.Min(300, x.ToString().Length)] : "error";
             Log.Write($"chrome: split view {outcome}");
         }
         catch (Exception e)
@@ -140,16 +159,17 @@ public static class ChromeLauncher
         }
     }
 
-    /// <summary>The helper extension's files, written on every launch (so an agent update updates them too).</summary>
-    private static string WriteHelperExtension()
+    /// <summary>
+    /// The helper extension's files, written on every launch (so an agent update updates them too): split view only (the desktop
+    /// bot is a window of the agent, <see cref="DesktopBotWindow"/>). Returns the folder and the worker's file name.
+    /// </summary>
+    private static (string Dir, string Worker) WriteHelperExtension()
     {
         var dir = Path.Combine(AgentConfig.Folder, "chrome-helper");
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "manifest.json"), """
-            {"manifest_version":3,"name":"Belote Agent","version":"1.0","description":"Opens the agent's Chrome in split view.",
-             "permissions":["tabs"],"background":{"service_worker":"sw.js"}}
-            """);
-        File.WriteAllText(Path.Combine(dir, "sw.js"), """
+        // files of the earlier in-page bot (agent 0.4.0 - 0.4.5)
+        foreach (var old in new[] { "bot-overlay.js", "bot-worker.js", "config.json" }) File.Delete(Path.Combine(dir, old));
+        var code = """
             // Called by Belote Agent over the debugging port right after it started Chrome: our site in the first pane,
             // a new tab beside it (the person opens the card site there). Leaves a window that is already split alone.
             async function beloteSplit(url) {
@@ -167,9 +187,28 @@ public static class ChromeLauncher
               await chrome.tabs.create({ splitWithTabId: site.id, index: site.index + 1, windowId: site.windowId });
               return 'opened';
             }
-            """);
-        return dir;
+            """;
+        // Chrome kept running an old sw.js although the file was rewritten (seen 2026-12-21: the split-only script of December 18
+        // still ran under agent 0.4.4). A worker under a NEW name is always registered anew.
+        var name = "sw-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code)))[..12].ToLowerInvariant() + ".js";
+        foreach (var old in Directory.GetFiles(dir, "sw*.js"))
+            if (Path.GetFileName(old) != name) File.Delete(old);
+        File.WriteAllText(Path.Combine(dir, name), code);
+        var manifest = new JsonObject
+        {
+            ["manifest_version"] = 3,
+            ["name"] = "Belote Agent",
+            ["version"] = ExtensionVersion,
+            ["description"] = "Opens the agent's Chrome in split view.",
+            ["permissions"] = new JsonArray("tabs"),
+            ["background"] = new JsonObject { ["service_worker"] = name },
+        };
+        File.WriteAllText(Path.Combine(dir, "manifest.json"), manifest.ToJsonString());
+        return (dir, name);
     }
+
+    /// <summary>The extension's version = the agent's (four numbers at most, as Chrome wants).</summary>
+    private static string ExtensionVersion => typeof(ChromeLauncher).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.1";
 
     /// <summary>
     /// Pins Chrome's split view button (two tabs side by side) to the toolbar of the agent's profile, as it is in the person's

@@ -14,3 +14,6 @@ TestResults/
 data/
 src/Belote.Server/data/
 appsettings.Local.json
+
+# the desktop bot built from src/Belote.Web/src/desktop (npm run build:desktop; publish-agent.ps1 builds it)
+tools/Belote.Agent/Bot/

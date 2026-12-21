@@ -8,6 +8,13 @@ $out = Join-Path $root 'src/Belote.Server/data/agent'
 $tmp = Join-Path $env:TEMP 'belote-agent-publish'
 if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
 
+# the desktop bot (src/Belote.Web/src/desktop) goes into the exe: build it first
+Push-Location (Join-Path $root 'src/Belote.Web')
+try {
+    npm run build:desktop
+    if ($LASTEXITCODE -ne 0) { throw 'desktop bot build failed' }
+} finally { Pop-Location }
+
 dotnet publish $project -c Release -r win-x64 --self-contained true -o $tmp `
     -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none
 if ($LASTEXITCODE -ne 0) { throw 'publish failed' }

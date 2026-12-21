@@ -573,6 +573,8 @@ export interface LiveFrame {
   recording?: string | null
   recordingState?: 'live' | 'saved' | null
   savedHow?: SavedHow | null
+  /** the viewer's desktop bot (the agent's Chrome) comments the game: the page's bots keep quiet */
+  desktopBot?: boolean
   snapshot?: LiveSnapshot
   labels?: Record<string, string>
 }

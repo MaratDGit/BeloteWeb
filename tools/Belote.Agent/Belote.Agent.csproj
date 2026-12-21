@@ -4,16 +4,26 @@
        raise <Version> for every release and publish with scripts/publish-agent.ps1. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Windows 10 2004+ API: the bot's voice (Windows.Media.SpeechSynthesis, the voices of Windows such as Pavel) -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>BeloteAgent</AssemblyName>
     <RootNamespace>Belote.Agent</RootNamespace>
-    <Version>0.3.5</Version>
+    <Version>0.4.7</Version>
     <Product>Belote Agent</Product>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
   </PropertyGroup>
+
+  <!-- The desktop bot's lines: the site's commentary (src/Belote.Web/src/liveCommentary.ts) built by `npm run build:desktop` into
+       Bot/ (publish-agent.ps1 does it) and run by Jint. Without the file the agent works, only without the bot. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Bot\bot-commentary.js" LogicalName="bot-commentary.js" Condition="Exists('Bot\bot-commentary.js')" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Jint" Version="4.18.2" />
+  </ItemGroup>
 
 </Project>

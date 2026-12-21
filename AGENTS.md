@@ -67,6 +67,7 @@ src/
     src/HistoryPage.tsx          finished matches, opens their review
     src/LivePage.tsx             «Прямой эфир»: live mirror of another site's table, recordings with recognised hands
     src/LiveBot.tsx              «Боты-комментаторы» on the air: two animated smileys (one per player) talk the recognised game (liveCommentary.ts)
+    src/desktop/                 the site's commentary for the agent's desktop bot (commentary.ts, `npm run build:desktop`)
     src/UsersPage.tsx            users (admin)
     src/SettingsModal.tsx        settings popup: game defaults, bot, desktop agent, integrations (admin)
     src/BotSettings.tsx          the bot tab of the settings popup: bot versions (one active) and their ExpertOptions
@@ -81,7 +82,7 @@ tests/
                                  search / play inference, match odds, whole bot matches
 tools/
   Belote.Arena/                  console: duplicate games between two bots (seats swapped per seed), stats, CSV
-  Belote.Agent/                  Windows tray agent (Chrome launcher, self-update); the site hands it out, see docs/agents/server-features.md
+  Belote.Agent/                  Windows tray agent (Chrome launcher, desktop bot window above Chrome, self-update); the site hands it out, see docs/agents/server-features.md
   Belote.Learn/                  self-play data for a learned bidding evaluator (`gen`; run on GitHub: Actions → Bidding data)
 .github/workflows/arena.yml      the arena on GitHub's servers (manual run, resumable); input knockout=start: knockout of 100 candidates
 scripts/random-agent.mjs         example external agent: plays a full match over HTTP

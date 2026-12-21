@@ -512,6 +512,37 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         }
     }
 
+    // ---- the desktop bot (the agent's Chrome extension): while it runs, the site's own bot commentators keep quiet
+
+    private readonly Dictionary<string, DateTimeOffset> _desktopBot = [];
+
+    /// <summary>The desktop bot of a person polls at least this often while it runs; a longer silence = it is off.</summary>
+    public static readonly TimeSpan DesktopBotFor = TimeSpan.FromSeconds(45);
+
+    /// <summary>The desktop bot of this person asked for the game: it is on.</summary>
+    public void DesktopBotSeen(string userId, DateTimeOffset now)
+    {
+        lock (_lock) _desktopBot[userId] = now;
+    }
+
+    /// <summary>True while this person's desktop bot runs (it polled within <see cref="DesktopBotFor"/>).</summary>
+    public bool DesktopBotOn(string userId, DateTimeOffset now)
+    {
+        lock (_lock) return _desktopBot.TryGetValue(userId, out var t) && now - t < DesktopBotFor;
+    }
+
+    /// <summary>The person's own session: whether it is on the air and the game it records now (null: none).</summary>
+    public (bool Live, string? Recording) Own(string userId, DateTimeOffset now)
+    {
+        lock (_lock)
+        {
+            ExpireLocked(now);
+            if (!_sessions.TryGetValue(userId, out var s)) return (false, null);
+            var info = Info(s, now);
+            return (info.Live, s.Recording);
+        }
+    }
+
     public (LiveInfo Info, JsonElement Snapshot)? Get(AuthUser who, string id, DateTimeOffset now)
     {
         lock (_lock)

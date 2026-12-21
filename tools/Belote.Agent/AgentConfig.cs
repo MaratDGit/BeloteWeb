@@ -8,7 +8,13 @@ namespace Belote.Agent;
 /// </summary>
 public sealed record AgentConfig(string Server, string Token)
 {
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BeloteAgent");
+    /// <summary>The agent's folder; a test run may set another one (BELOTE_AGENT_FOLDER), so the person's agent is not touched.</summary>
+    public static string Folder => Environment.GetEnvironmentVariable("BELOTE_AGENT_FOLDER") is { Length: > 0 } test
+        ? test
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BeloteAgent");
+
+    /// <summary>True in a test run (another folder): no agent.json is taken from beside the exe.</summary>
+    public static bool TestRun => Environment.GetEnvironmentVariable("BELOTE_AGENT_FOLDER") is { Length: > 0 };
     private static string Saved => Path.Combine(Folder, "agent.json");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -16,7 +22,7 @@ public sealed record AgentConfig(string Server, string Token)
     {
         Directory.CreateDirectory(Folder);
         var beside = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath) ?? ".", "agent.json");
-        if (File.Exists(beside))
+        if (!TestRun && File.Exists(beside))
         {
             try
             {

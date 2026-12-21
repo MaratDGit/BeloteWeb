@@ -220,7 +220,7 @@ function pupils(mood: Mood, toward: 1 | -1) {
   return { transform: `translate(${dx}px, ${dy}px)`, transition: 'transform 0.35s ease' }
 }
 
-/** The bottom player's bot: a round yellow smiley with one antenna. */
+/** The bottom player's bot: a round yellow smiley with one antenna (the agent's desktop bot draws the same face, DesktopBotWindow.cs). */
 function SunFace({ mood, talking }: { mood: Mood; talking: boolean }) {
   return (
     <div className={`live-bot-face lb-${mood}${talking ? ' talking' : ''}`} aria-hidden>

@@ -54,6 +54,7 @@ public sealed class CdpClient : IDisposable
             } while (!r.EndOfMessage);
             using var doc = JsonDocument.Parse(Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length));
             if (!doc.RootElement.TryGetProperty("id", out var rid) || rid.GetInt32() != id) continue; // an event, not our answer
+            if (doc.RootElement.TryGetProperty("error", out var err)) Log.Write($"cdp: {method} failed: {err}");
             return doc.RootElement.TryGetProperty("result", out var res) ? res.Clone() : null;
         }
     }

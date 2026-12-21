@@ -83,6 +83,18 @@ public static class AgentEndpoints
             return Results.Ok(new { ok = true });
         });
 
+        // The desktop bot (the agent's Chrome extension) polls the person's game on the air: recognised hands of the recording
+        // being written now. Each call also tells that the desktop bot runs, so the site's own commentators keep quiet.
+        agent.MapGet("/live/hands", (HttpContext http, LiveStore live, TimeProvider time) =>
+        {
+            var t = (AgentToken)http.Items[Item]!;
+            var now = time.GetUtcNow();
+            live.DesktopBotSeen(t.UserId, now);
+            var (isLive, recording) = live.Own(t.UserId, now);
+            var g = recording is null ? null : live.Recognize(new Auth.AuthUser(t.UserId, t.UserName, Auth.Roles.User), recording);
+            return Results.Ok(new { live = isLive, hands = g is null ? null : LiveHandsDto.From(g) });
+        });
+
         // ---- for a signed-in person: the real-time mirror («Прямой эфир»)
         var view = app.MapGroup("/api/live").AddEndpointFilter(AuthEndpoints.RequireUser);
         view.MapGet("", (HttpContext http, LiveStore live, TimeProvider time) => live.List(AuthEndpoints.Current(http)!, time.GetUtcNow()));
@@ -114,9 +126,11 @@ public static class AgentEndpoints
             var g = live.Get(AuthEndpoints.Current(http)!, id, time.GetUtcNow());
             if (g is null) return Results.NotFound(new { error = "Нет такого эфира." });
             var (info, snap) = g.Value;
+            // the viewer's own desktop bot comments the game: the page's bots keep quiet
+            var desktopBot = live.DesktopBotOn(AuthEndpoints.Current(http)!.Id, time.GetUtcNow());
             return since == info.Rev && info.Live
-                ? Results.Ok(new { unchanged = true, info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState, info.SavedHow })
-                : Results.Ok(new { info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState, info.SavedHow, snapshot = snap, labels = live.Labels() });
+                ? Results.Ok(new { unchanged = true, info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState, info.SavedHow, desktopBot })
+                : Results.Ok(new { info.Rev, info.Live, info.Updated, info.Recording, info.RecordingState, info.SavedHow, desktopBot, snapshot = snap, labels = live.Labels() });
         });
         // finish the game on the air: save = it goes to «Партии» (once), otherwise its recording is put aside and not listed
         view.MapPost("/{id}/finish", (string id, FinishRequest req, HttpContext http, LiveStore live, TimeProvider time) =>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { PlayingCard } from './PlayingCard'
 import { LiveBots } from './LiveBot'
+import './liveBot.css' // the bots' faces
 import { api, type LiveFrame, type LiveGameIssues, type LiveHand, type LiveHands, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSide, type LiveSnapshot } from './api'
 
 const RANKS = ['9', '10', 'J', 'Q', 'K', 'A']
@@ -469,6 +470,7 @@ function LiveView({
   }, [id, setLabels])
 
   const hands = useLiveHands(frame?.recording ?? undefined, frame?.rev ?? 0)
+  const desktopBot = !!frame?.desktopBot
   const table = snap ? <Mirror snap={snap} labels={labels} onPick={onPick} dim={!frame?.live} /> : <div className="muted">Ждём кадр…</div>
   const unnamed = new Set(snap?.cards.filter((c) => c.fp && !labels[c.fp]).map((c) => c.fp))
   return (
@@ -497,9 +499,15 @@ function LiveView({
             {frame.savedHow === 'surrender' ? ' (игрок сдался — сохранено автоматически)' : frame.savedHow === 'left' ? ' (агент ушёл со стола — сохранено автоматически)' : ''}
           </span>
         )}
-        <button type="button" className={`chip ${showBot ? 'on' : ''}`} title="Два смайлика-бота, по одному на игрока, рассказывают, что происходит за столом" onClick={toggleBot}>
-          {showBot ? 'Скрыть ботов' : 'Боты-комментаторы'}
-        </button>
+        {desktopBot ? (
+          <span className="muted small" title="Пока в Chrome агента работает бот на компьютере, боты на этой странице молчат">
+            🙂 комментирует бот на компьютере
+          </span>
+        ) : (
+          <button type="button" className={`chip ${showBot ? 'on' : ''}`} title="Два смайлика-бота, по одному на игрока, рассказывают, что происходит за столом" onClick={toggleBot}>
+            {showBot ? 'Скрыть ботов' : 'Боты-комментаторы'}
+          </button>
+        )}
         <button type="button" className={`chip ${showRec ? 'on' : ''}`} onClick={toggleRec}>
           {showRec ? 'Скрыть распознавание' : 'Показать распознавание'}
         </button>
@@ -516,7 +524,7 @@ function LiveView({
       )}
       <div className={`live-air${showRec ? ' with-rec' : ''}`}>
         <div className="live-air-table">
-          {showBot ? (
+          {showBot && !desktopBot ? (
             <LiveBots data={hands.data} live={!!frame?.live}>
               {table}
             </LiveBots>
