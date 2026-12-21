@@ -60,7 +60,6 @@ public sealed class DesktopBotSettings
 /// </summary>
 public sealed class DesktopBot : IDisposable
 {
-    private const int MaxQueue = 2;
     private const int Gap = 40;
     private const int IdleAfter = 9000;
 
@@ -71,7 +70,7 @@ public sealed class DesktopBot : IDisposable
 
     // what the window draws
     public string? LineKey { get; private set; } = "hello";
-    public string? LineText { get; private set; } = "Привет! Я комментирую вашу игру — за нижнего игрока. Жду игру.";
+    public string? LineText { get; private set; } = "Привет! Я подсказываю ваши ходы. Жду игру.";
     public string Mood { get; private set; } = "talk";
     public bool Speaking { get; private set; }
     public bool Sleepy => _idle || (!_live && !_playingHere);
@@ -235,32 +234,17 @@ public sealed class DesktopBot : IDisposable
         }
     }
 
-    /// <summary>New lines wait in the queue; the first look at a game only says where it is now.</summary>
+    /// <summary>
+    /// The commentary of the game is not said any more (the person's wish, agent 0.5.5: nothing extra, only what to do: the
+    /// strong bot's hints). The recognised game is still asked for: it tells the site that the desktop bot runs and keeps the
+    /// face awake while the game goes on.
+    /// </summary>
     private void Take(string game, List<Remark> remarks)
     {
-        var all = remarks.Where(r => r.Side == "bottom" || r.Other is not null).ToList();
-        if (_seen is null || _game != game)
-        {
-            _seen = all.Select(r => r.Key).ToHashSet();
-            _game = game;
-            var last = all.LastOrDefault(r => r.Side == "bottom");
-            _queue.Clear();
-            _queue.Add(new Remark($"join-{game}", "bottom",
-                last is not null ? "Подключился к игре. Вот где мы сейчас." : "Подключился к игре. Ждём раздачу.",
-                last is not null ? "Подключился к игре." : "Подключился к игре. Ждём раздачу.", "happy", null, null));
-            if (last is not null) _queue.Add(last);
-        }
-        else
-        {
-            var fresh = all.Where(r => !_seen.Contains(r.Key)).ToList();
-            if (fresh.Count == 0) return;
-            foreach (var r in fresh) _seen.Add(r.Key);
-            _queue.AddRange(fresh);
-            // skip the oldest of the person's own lines first; the opponent's reactions cost nothing
-            while (_queue.Count(q => q.Side == "bottom") > MaxQueue) _queue.RemoveAt(_queue.FindIndex(q => q.Side == "bottom"));
-        }
-        Pump();
-        Prepare();
+        if (_game == game && _seen is not null && remarks.All(r => _seen.Contains(r.Key))) return;
+        _game = game;
+        _seen = remarks.Select(r => r.Key).ToHashSet();
+        _idle = false;
     }
 
     private async void After(int ms, int token, Action action)

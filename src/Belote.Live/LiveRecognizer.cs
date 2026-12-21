@@ -24,6 +24,8 @@ public static class LiveRecognizer
     /// <summary>«Surrender» (the whole match) and «the time is over»: the hand stops early as with a concession.</summary>
     public const string Surrender = "Հանձնվել";
     public const string TimeOver = "Ժամանակը ավարտվեց";
+    /// <summary>The status «choosing the trump …» over the side to act while the trump is chosen.</summary>
+    public const string ChoosingTrump = "Ղոզի ընտրություն";
 
     private static bool IsStatus(string text) => TableFrame.IsStatus(text);
 
@@ -97,8 +99,12 @@ public static class LiveRecognizer
         private readonly List<LiveCall> _calls = [];
         private readonly HashSet<Card> _topShown = [];
         private readonly List<Card> _bottomHand = [];
+        private readonly List<Card> _bottomDealt = [];
         private readonly List<string> _problems = [];
         private Side? _firstLeadSide;
+        private Side? _firstChooser;
+        private string? _signFp;
+        private string? _signSuit;
         private bool _gap;
         /// <summary>Frames come about every 0.5 s (unchanged ones at least every 4 s): a longer pause means the agent saw nothing.</summary>
         private static readonly TimeSpan MissedAfter = TimeSpan.FromSeconds(6);
@@ -134,6 +140,19 @@ public static class LiveRecognizer
             // The person's own 9 cards (a replay or the person's own table): the first snapshot that shows them all.
             if (_bottomHand.Count == 0 && _tricks.Count == 0 && f.Count(Zone.BottomHand) == 9 && f.Known(Zone.BottomHand) is { Count: 9 } nine)
                 _bottomHand.AddRange(nine);
+            // Who chooses the trump first (the status «Ղոզի ընտրություն...» over the side to act): the elder, before any word is said.
+            if (_bids.Count == 0 && _firstChooser is null && _tricks.Count == 0)
+                foreach (var (text, side) in f.Notifications)
+                    if (text.StartsWith(ChoosingTrump, StringComparison.Ordinal)) _firstChooser = side;
+            // The trump's sign by the taker's side (the only place the page names a trump chosen in round 2).
+            if (f.TrumpSign is { } sign && _bids.FirstOrDefault(b => b.Kind != BidKind.Pass) is { } take && (sign.Side is null || sign.Side == take.Side))
+            {
+                _signFp ??= sign.Fp;
+                if (sign.Fp == _signFp) _signSuit ??= sign.Trump;
+            }
+            // The person's first 6 cards, while the trump is chosen (the strong bot's hint for the bidding needs them).
+            if (_bottomDealt.Count == 0 && _bottomHand.Count == 0 && _tricks.Count == 0 && f.Count(Zone.BottomHand) == 6 && f.Known(Zone.BottomHand) is { Count: 6 } six)
+                _bottomDealt.AddRange(six);
             foreach (var c in f.Known(Zone.TopHand)) _topShown.Add(c);
 
             // The last trick, moved to its winner's side (it may hold cards never seen on the board: the agent was slower).
@@ -188,7 +207,7 @@ public static class LiveRecognizer
         {
             var problems = new List<string>(_problems);
             // The elder bids first and leads the first trick; the lead (a hand getting smaller) is surer than a bubble's height.
-            var elder = _firstLeadSide ?? (_bids.Count > 0 ? _bids[0].Side : null);
+            var elder = _firstLeadSide ?? (_bids.Count > 0 ? _bids[0].Side : partial ? null : _firstChooser);
             // The agent missed the start of the bidding (a pause in the recording): the elder's first word was a pass.
             if (_gap && !partial && _firstLeadSide is { } el && _bids.Count > 0 && _bids[0].Side != el && _bids[0].Kind != BidKind.Pass)
                 _bids.Insert(0, new LiveBid(el, BidKind.Pass, "(не записано: агент не видел стол)", _bids[0].Time));
@@ -216,6 +235,13 @@ public static class LiveRecognizer
                 trump = offered.Suit;
                 how = "взята открытая карта";
                 if (!fitting.Contains(trump)) problems.Add($"взятки не сходятся с козырем {Card.SuitCode(offered.Suit)}");
+            }
+            else if (SignTrump(_signSuit) is { } bySign)
+            {
+                trumpKnown = true;
+                trump = bySign.Suit;
+                how = "значок козыря";
+                if (!fitting.Contains(trump)) problems.Add($"взятки не сходятся с козырем по значку {_signSuit}");
             }
             else
             {
@@ -293,7 +319,12 @@ public static class LiveRecognizer
             }
 
             return new LiveHand(number, partial, OpenCard, elder, _bids, taker, trumpKnown, trump, how, _calls, bottomCards, topCards,
-                [.. _topShown], tricks, conceded, cut, pointsBottom, pointsTop, ScoreBefore, scoreAfter, first.Time, _end, problems);
+                [.. _topShown], tricks, conceded, cut, pointsBottom, pointsTop, ScoreBefore, scoreAfter, first.Time, _end, problems)
+            {
+                BottomDealt = _bottomDealt.Count == 6 ? [.. _bottomDealt] : null,
+                TrumpSign = _signFp,
+                TrumpSignSuit = _signSuit,
+            };
         }
 
         /// <summary>One side played the king and the queen of this suit (tricks of a sure order, leaders from the seen winners) and said no «Բլոտ».</summary>
@@ -313,6 +344,17 @@ public static class LiveRecognizer
             bool Said(Side side) => _calls.Any(c => c.Side == side && (c.Text == Belote || c.Text == Rebelote));
             return Both(bottom) && !Said(Side.Bottom) || Both(top) && !Said(Side.Top);
         }
+
+        /// <summary>The suit code of the trump's sign as a trump: (null) = «бой»; null = no (known) sign.</summary>
+        private static (Suit? Suit, bool _)? SignTrump(string? code) => code switch
+        {
+            "NT" => (null, true),
+            "C" => (Suit.Clubs, true),
+            "D" => (Suit.Diamonds, true),
+            "H" => (Suit.Hearts, true),
+            "S" => (Suit.Spades, true),
+            _ => null,
+        };
 
         private static Side Other(Side s) => s == Side.Bottom ? Side.Top : Side.Bottom;
 

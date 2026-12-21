@@ -127,7 +127,8 @@ public class LiveRecognizerTests(ITestOutputHelper output)
     private static Live.Side SideOf(int seat) => seat == 0 ? Live.Side.Bottom : Live.Side.Top;
 
     /// <summary>One hand of the engine (random legal actions, never conceding) drawn frame by frame; seat 0 at the bottom.</summary>
-    private static (List<TableFrame> Frames, HandState Hand) Simulate(ulong seed, bool guest)
+    /// <paramref name="states"/>: when given, gets the engine's state at every frame (the frame is drawn after it).
+    internal static (List<TableFrame> Frames, HandState Hand) Simulate(ulong seed, bool guest, List<MatchState>? states = null)
     {
         var rng = new Random((int)seed);
         var state = BeloteGame.NewMatch(seed);
@@ -152,7 +153,17 @@ public class LiveRecognizerTests(ITestOutputHelper output)
             var texts = new List<FrameText>();
             if (bubble is { } b) texts.Add(new FrameText(b.Text, "notification-text", 0, b.Side == Live.Side.Top ? 100 : 500));
             time = time.AddSeconds(1);
-            frames.Add(new TableFrame(time, "sim", guest, 600, cards, texts));
+            // the trump's sign by the taker's side, from the take on («бой» has a drawing nobody has named yet)
+            var marks = new List<FrameMark>();
+            if (h.Contractor is { } taker && state.Hand.Number == h.Number)
+            {
+                var code = h.Trump is { } tr ? Card.SuitCode(tr) : "NT";
+                var fp = TableFrame.KnownTrumpSigns.FirstOrDefault(k => k.Value == code).Key ?? "abcdef01";
+                marks.Add(new FrameMark(TableFrame.TrumpSignClass + ".action-notification<action_notifications." + (taker == 0 ? "player" : "opponent"),
+                    fp, SideOf(taker), TableFrame.TrumpOf(fp, new Dictionary<string, string>())));
+            }
+            frames.Add(new TableFrame(time, "sim", guest, 600, cards, texts) { Marks = marks });
+            states?.Add(state);
         }
 
         Draw(state.Hand, false, null, true);
@@ -175,7 +186,7 @@ public class LiveRecognizerTests(ITestOutputHelper output)
             }
             last = state.Hand;
             var said = state.Hand.Events.Length > before.Events.Length ? state.Hand.Events[^1] : null;
-            if (said is not null)
+            if (said is not null) // (showing says the first declaration again, as the page does: «Թերզ» … «Թերզ»)
             {
                 var text = said.Type switch
                 {
@@ -184,6 +195,13 @@ public class LiveRecognizerTests(ITestOutputHelper output)
                     GameEventTypes.Choose => said.TakeUpcard == true ? LiveRecognizer.Take : LiveRecognizer.TakeWithoutCard,
                     GameEventTypes.Belote => LiveRecognizer.Belote,
                     GameEventTypes.Rebelote => LiveRecognizer.Rebelote,
+                    GameEventTypes.Declare or GameEventTypes.Show => said.Combinations[0].Kind switch
+                    {
+                        CombinationKind.Fifty => "50",
+                        CombinationKind.Hundred => "100",
+                        CombinationKind.FourOfAKind => "Չորս թուղթ",
+                        _ => "Թերզ",
+                    },
                     _ => "Թերզ",
                 };
                 bubble = (text, SideOf(said.Seat));

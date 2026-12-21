@@ -27,6 +27,7 @@ builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<StatsStore>();
 builder.Services.AddSingleton<AgentStore>();
 builder.Services.AddSingleton<LiveStore>();
+builder.Services.AddSingleton<LiveHintService>();
 builder.Services.AddSingleton<IntegrationSettings>();
 builder.Services.AddSingleton<BotVersionStore>();
 builder.Services.AddSingleton<TunnelService>();

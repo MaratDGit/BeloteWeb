@@ -16,6 +16,13 @@ public enum Zone { BottomHand, TopHand, BoardFirst, BoardSecond, BeatBottom, Bea
 /// </summary>
 public sealed record FrameCard(Zone Zone, Card? Card, double X, double Y, string? Unnamed = null);
 
+/// <summary>
+/// A picture of a snapshot that is not a card (agent 0.5.4+: <c>marks</c>). <see cref="Side"/>: whose box it is in (the
+/// page's <c>.player</c> / <c>.opponent</c>); <see cref="Trump"/>: the suit code (C / D / H / S, NT = «бой») when it is the
+/// trump's sign and its drawing is known.
+/// </summary>
+public sealed record FrameMark(string Class, string? Fp, Side? Side, string? Trump);
+
 /// <summary>One visible text of a snapshot (<see cref="Class"/> = the first class name of its element).</summary>
 public sealed record FrameText(string Text, string Class, double X, double Y);
 
@@ -26,6 +33,31 @@ public sealed record FrameText(string Text, string Class, double X, double Y);
 public sealed record TableFrame(DateTimeOffset Time, string? Game, bool Guest, double Height, IReadOnlyList<FrameCard> Cards, IReadOnlyList<FrameText> Texts)
 {
     public IEnumerable<FrameCard> In(Zone zone) => Cards.Where(c => c.Zone == zone);
+
+    /// <summary>The pictures that are not cards (empty for agents before 0.5.4).</summary>
+    public IReadOnlyList<FrameMark> Marks { get; init; } = [];
+
+    /// <summary>The page's class of the trump's sign: shown by the taker's side of the score bar, from the take to the end of the hand.</summary>
+    public const string TrumpSignClass = "action_notifications-suits";
+
+    /// <summary>The trump's sign of this frame, if one is shown (its suit may be unknown: a drawing never named).</summary>
+    public FrameMark? TrumpSign => Marks.FirstOrDefault(m => m.Class.StartsWith(TrumpSignClass, StringComparison.Ordinal));
+
+    /// <summary>
+    /// The drawings of the trump's sign whose suit is known: learned from a recording of the person's own games (2026-12-21,
+    /// every hand's sign = its trump). New ones are learned by the server (<c>LiveStore</c>: label «trump:X») from hands whose
+    /// trump was found otherwise.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> KnownTrumpSigns = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["58fcff4"] = "S", ["7392e73d"] = "H", ["398f371c"] = "C", ["69d4bf16"] = "D",
+    };
+
+    /// <summary>The suit of a sign's drawing: a label «trump:X» or a known drawing; null = not known.</summary>
+    public static string? TrumpOf(string? fp, IReadOnlyDictionary<string, string> labels) =>
+        fp is null ? null
+        : labels.TryGetValue(fp, out var l) && l.StartsWith("trump:", StringComparison.Ordinal) ? l[6..]
+        : KnownTrumpSigns.TryGetValue(fp, out var k) ? k : null;
 
     public int Count(Zone zone) => Cards.Count(c => c.Zone == zone);
 
@@ -87,9 +119,20 @@ public sealed record TableFrame(DateTimeOffset Time, string? Game, bool Guest, d
         if (snapshot.TryGetProperty("texts", out var ts) && ts.ValueKind == JsonValueKind.Array)
             foreach (var t in ts.EnumerateArray())
                 texts.Add(new FrameText((Str(t, "s") ?? "").Trim(), (Str(t, "cls") ?? "").Split(' ')[0], Num(t, "x"), Num(t, "y")));
+        var marks = new List<FrameMark>();
+        if (snapshot.TryGetProperty("marks", out var ms) && ms.ValueKind == JsonValueKind.Array)
+            foreach (var m in ms.EnumerateArray())
+            {
+                var cls = Str(m, "cls") ?? "";
+                var parent = cls.Split('<').ElementAtOrDefault(1) ?? "";
+                Side? side = parent.Contains(".player", StringComparison.Ordinal) ? Side.Bottom
+                    : parent.Contains(".opponent", StringComparison.Ordinal) ? Side.Top : null;
+                var fp = Str(m, "fp") is { Length: > 0 } f ? f : null;
+                marks.Add(new FrameMark(cls, fp, side, TrumpOf(fp, labels)));
+            }
         var guest = snapshot.TryGetProperty("guest", out var g) && g.ValueKind == JsonValueKind.True;
         var height = snapshot.TryGetProperty("vh", out var vh) && vh.TryGetDouble(out var h) && h > 0 ? h : 600;
-        return new TableFrame(time, Str(snapshot, "game"), guest, height, cards, texts);
+        return new TableFrame(time, Str(snapshot, "game"), guest, height, cards, texts) { Marks = marks };
     }
 
     /// <summary>The zone from the card's class chain ("own classes &lt; parent &lt; grandparent …", as the agent sends it).</summary>

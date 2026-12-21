@@ -59,7 +59,7 @@ public sealed class TrayApp : ApplicationContext
             // a changed table on the site = new lines, maybe: ask at once instead of waiting for the next second
             if (_live is not null) _live.Sent += _botWindow.PollNow;
         }
-        var botItem = new ToolStripMenuItem("Бот-комментатор") { Checked = _bot?.Settings.Enabled ?? false, Enabled = _bot is not null, CheckOnClick = true };
+        var botItem = new ToolStripMenuItem("Бот-подсказчик") { Checked = _bot?.Settings.Enabled ?? false, Enabled = _bot is not null, CheckOnClick = true };
         botItem.CheckedChanged += (_, _) => _bot?.Update(s => s.Enabled = botItem.Checked);
         var exit = new ToolStripMenuItem("Выход");
         exit.Click += (_, _) =>

@@ -47,7 +47,15 @@ public sealed record LiveHand(
     (int Bottom, int Top)? ScoreAfter,
     DateTimeOffset Start,
     DateTimeOffset End,
-    IReadOnlyList<string> Problems);
+    IReadOnlyList<string> Problems)
+{
+    /// <summary>The person's first 6 cards, seen while the trump was chosen (null: not seen, e.g. a guest or a partial hand).</summary>
+    public IReadOnlyList<Card>? BottomDealt { get; init; }
+
+    /// <summary>The drawing of the trump's sign the page showed after the take (null: none seen), and its suit when known (C / D / H / S / NT).</summary>
+    public string? TrumpSign { get; init; }
+    public string? TrumpSignSuit { get; init; }
+}
 
 /// <summary>A recording of the other site turned into hands. <see cref="Guest"/>: watched as a guest (both hands face-down).</summary>
 public sealed record LiveGame(string? Game, bool Guest, int Frames, IReadOnlyList<LiveHand> Hands)

@@ -69,10 +69,35 @@ public sealed class LiveReader(SiteClient site)
     return { n: +t.s, name: near ? near.s : null };
   };
   const score = { bottom: bar('scoreBar_player-score'), top: bar('scoreBar_opponent-score') };
+  // Pictures that are not cards: the trump suit chosen in round 2 is not in any text, so every element whose class speaks of a
+  // trump / suit and every picture in a bubble's box is kept (class, place, picture file or svg fingerprint; the svg is sent
+  // like a card's drawing), to learn which one shows the trump.
+  const marks = [];
+  const markEls = new Set([...document.querySelectorAll('[class*="trump" i],[class*="suit" i],[class*="koz" i],[class*="ghoz" i]')]);
+  for (const t of document.querySelectorAll('.notification-text')) {
+    const box = t.parentElement && t.parentElement.parentElement;
+    if (box) for (const e of box.querySelectorAll('img,svg,[style*="background-image"]')) markEls.add(e);
+  }
+  for (const e of markEls) {
+    if (marks.length >= 20) break;
+    if (e.closest('.card-wrapper') || e.querySelector('.card-wrapper') || (e.closest('svg') && e.closest('svg') !== e) || !shown(e)) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    const bg = getComputedStyle(e).backgroundImage;
+    const url = e.tagName === 'IMG' ? e.currentSrc || e.src : bg && bg !== 'none' ? bg : '';
+    const u = url.replace(/^url\(["']?/, '').replace(/["']?\)$/, '');
+    const src = u.startsWith('data:') ? 'data:' + H(u) : u.split(/[?#]/)[0].split('/').filter(Boolean).pop() || '';
+    const svg = e.tagName.toLowerCase() === 'svg' ? e : e.querySelector('svg');
+    let fp = null;
+    if (svg) { fp = H(svg.outerHTML); if (!window.__sprites[fp]) window.__sprites[fp] = svg.outerHTML; }
+    const cn = e.getAttribute('class') || '';
+    const pc = e.parentElement ? (e.parentElement.getAttribute('class') || '') : '';
+    marks.push({ cls: cn.split(' ').filter(Boolean).slice(0, 4).join('.') + '<' + pc.split(' ').filter(Boolean).slice(0, 3).join('.'), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), src: src.slice(0, 80), fp });
+  }
   const game = new URLSearchParams(location.search).get('gameId');
   const guest = !!document.querySelector('.guest-mode');
-  const body = JSON.stringify({ vw: innerWidth, vh: innerHeight, cards, texts });
-  return JSON.stringify({ sig: H(body.replace(/"x":\d+,"y":\d+/g, m => m.replace(/\d+/g, v => Math.round(v / 8)))), game, guest, score, vw: innerWidth, vh: innerHeight, cards, texts });
+  const body = JSON.stringify({ vw: innerWidth, vh: innerHeight, cards, texts, marks });
+  return JSON.stringify({ sig: H(body.replace(/"x":\d+,"y":\d+/g, m => m.replace(/\d+/g, v => Math.round(v / 8)))), game, guest, score, vw: innerWidth, vh: innerHeight, cards, texts, marks });
 })()
 """;
 

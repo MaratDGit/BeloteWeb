@@ -82,9 +82,13 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         catch (Exception ex) { log.LogError(ex, "Cannot write {Path}", _cardsPath); }
     }
 
-    private static string Fingerprints(JsonElement snap) => snap.TryGetProperty("cards", out var c) && c.ValueKind == JsonValueKind.Array
-        ? string.Join(",", c.EnumerateArray().Select(x => x.TryGetProperty("fp", out var f) ? f.GetString() : null).Where(f => !string.IsNullOrEmpty(f)).Distinct())
-        : "";
+    /// <summary>The drawings of the snapshot: the cards' and the pictures' that are not cards (<c>marks</c>, agent 0.5.4+: to learn the trump's sign).</summary>
+    private static string Fingerprints(JsonElement snap) =>
+        string.Join(",", new[] { "cards", "marks" }
+            .Where(k => snap.TryGetProperty(k, out var c) && c.ValueKind == JsonValueKind.Array)
+            .SelectMany(k => snap.GetProperty(k).EnumerateArray())
+            .Select(x => x.TryGetProperty("fp", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null)
+            .Where(f => !string.IsNullOrEmpty(f)).Distinct());
 
     /// <returns>The fingerprints whose drawing the site does not have yet (the agent then sends them).</returns>
     public IReadOnlyList<string> Update(string userId, string userName, JsonElement snapshot, DateTimeOffset now)
@@ -388,8 +392,32 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
             if (_recognized.Count > 50) _recognized.Clear();
             _recognized[game] = (length, version, result);
             FileIssues(game, user, result, issues);
+            LearnTrumpSigns(game, result);
         }
         return result;
+    }
+
+    /// <summary>
+    /// Under <see cref="_lock"/>. A drawing of the trump's sign that has no suit yet is learned from a clean hand whose trump was
+    /// found otherwise (the offered card taken, the tricks): label «trump:X» (X = C / D / H / S, NT = «бой»). The next
+    /// recognition then reads a trump chosen in round 2 from its sign at once.
+    /// </summary>
+    private void LearnTrumpSigns(string game, Belote.Live.LiveGame result)
+    {
+        var book = Book();
+        var learned = false;
+        foreach (var h in result.Hands)
+        {
+            if (h.TrumpSign is not { } fp || h.TrumpSignSuit is not null || !h.TrumpKnown || h.TrumpHow == "значок козыря" || h.Problems.Count > 0) continue;
+            if (fp.Length is 0 or > 16 || !fp.All(Uri.IsHexDigit) || book.Labels.ContainsKey(fp)) continue;
+            var code = h.Trump is { } t ? Belote.Engine.Card.SuitCode(t) : "NT";
+            book.Labels[fp] = "trump:" + code;
+            learned = true;
+            log.LogInformation("Learned the trump sign {Fp} = {Suit} from {Game}, hand {Hand}", fp, code, game, h.Number);
+        }
+        if (!learned) return;
+        _labelsVersion++;
+        SaveBook();
     }
 
     // ---- the journal of what was not recognised (data/live-issues.json): one entry per recording, replaced at every check,

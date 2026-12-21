@@ -52,6 +52,7 @@ src/
     Services/LiveStore.cs        live mirror: the agents' latest snapshots of another site's table, recordings
     Services/IntegrationSettings.cs  admin integration settings (data/integrations.json)
     Services/BotVersionStore.cs  versions of the bot's settings (data/bot-versions.json), one active: new games vs the bot use it
+    Services/LiveHintService.cs  the strong bot's hint for the person's own table on the air (desktop bot, /api/agent/hint)
     Services/TelegramService.cs  Telegram bot: match results, keyword that opens the tunnel
     Services/TunnelService.cs    temporary Cloudflare quick tunnel (public https address for this server)
     data/                        runtime data (users, tokens, games.jsonl, agent builds, live recordings); git-ignored
@@ -78,7 +79,8 @@ src/
     src/index.css                felt table design + all animations (deal-in, fly-from-*, collect-*, bubble-*, flip-in)
     src/ui.css                   app shell, login, dashboards, settings popup
   Belote.Live/                   PURE recognition of the live mirror: snapshots of the other site's table -> hands, bids, tricks,
-                                 checked with the engine (LiveRecognizer; see docs/agents/server-features.md, "Live mirror")
+                                 checked with the engine (LiveRecognizer; see docs/agents/server-features.md, "Live mirror");
+                                 LivePosition: the hand going on rebuilt as the person's engine position (hints on the air)
 tests/
   Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, showing, scoring, clocks, solver / infoset
                                  search / play inference, match odds, whole bot matches

@@ -47,6 +47,59 @@ move is possible. Against an older site without the endpoint it stays quiet. Che
 (page on desktop / tablet / phone, lobby flag, agents get no hints, dashboard key) and a test agent (its bubble showed the
 take and then the card hints). Not checked: the `Games.Hints` column on a real SQL Server.
 
+**Hints on the air (2026-12-21, the person's wish: the desktop bot gives the strong bot's hints in the game it recognises live
+too).** When the person has no going game with hints on this site, `GET /api/agent/hint` answers for the person's own table on
+the other site (`LiveHintService`): the latest hand of the recording on the air is rebuilt as an engine position seen by the
+bottom player (`LivePosition.Build`, pure, `src/Belote.Live`, seat 0 = bottom): the person's 6 cards while bidding
+(`LiveHand.BottomDealt`, new) or all 9, the offered card, the bids, the declarations said (bubble texts → kinds,
+`LivePosition.Declarations`), the shown cards and every card played are applied with `BeloteGame.Apply`; the opponent and the
+stock get made-up cards that fit everything seen (every card it played legal, its declarations, its Belote; tried with a seeded
+`SplitMix64`), and only `PlayerView.For(state, 0)` is used, which hides them. Showing is applied by itself (the page shows
+declarations). The elder before any word: the status «Ղոզի ընտրություն...» over the side to act (`LiveRecognizer.ChoosingTrump`).
+The rules are the person's own default game settings on this site (settings → game: target 51 / 101 / 201, combinations,
+«бой»; `LiveHintService.RulesFor(UserGameSettings)`), the owner's wish, so the strong bot plays by them in full; the other
+site's doubling is not in our rules. The active bot version decides once per position in the
+background; the answer has the same shape (`{playing, game: "live-<recording>-<hand>", hint, action}`), so the desktop bot
+(already 0.5.x) says it unchanged. No hint: watching as a guest (no cards are seen), a hand joined in the middle, the trump taken
+in round 2 and not yet found from the tricks («козырь ещё не распознан»; the bubble does not name the suit), the opponent to act.
+Tests: `LivePositionTests.RebuildsWhatThePersonSees` (simulated hands cut at every frame: the rebuilt view = the real one,
+legal actions included, and the bot's hint is a real move), `LocalRecordingPositions` (report over the dev machine's recordings:
+1318 moments, 1139 positions, the rest legitimately without one). Checked end to end on a throwaway server copy: a replayed
+recording posted as an agent gave 58 hints over 7 hands, all legal moves. Note: every recording on the air so far was watched as
+a guest, so hints while the person plays live themselves are checked with history replays only.
+**No waiting between polls (2026-12-21).** The hint starts when a changed table arrives (`POST /api/agent/live` →
+`LiveHintService.Prime`, one run per person, a table that comes meanwhile runs once more; only while the person's desktop bot
+runs), and `GET /api/agent/hint` waits for a hint still being worked out (up to 6 s, the agent gives up after 8) instead of
+answering «not yet» and being asked again a second later. Measured on a throwaway server with a replayed recording (a table every
+0.25 s, the agent's request 30 ms after it): table → hint median 51 ms for cards; the strong bot's own thinking remains (card
+leads early in a hand 0.3 - 0.7 s, bidding 1.7 - 3 s, as on this site).
+**The opponent's declarations on the air (2026-12-21).** The page says a declaration twice: in the first trick and again when it
+is shown in the second («Թերզ» … «Թերզ», «Երկու թերզ» twice); `LivePosition.Declared` counts each once (a repeated text of a
+side = its showing) and keeps the high card named while two of a kind are compared («K Ղոզով» = to the king, in trump,
+`LivePosition.HighCard`). The opponent's made-up hand holds the cards it showed (`LiveHand.TopShown`), a run with the named high
+card, and of the combinations it may declare the one it showed / named is declared. So the bot sees, as a player does, the kind
+only until the showing, then the shown cards themselves: checked on the person's recordings (tierce ♣ to K = J♣ Q♣ K♣, two tierces
+Q♠ K♠ A♠ + Q♦ K♦ A♦, tierce 9♦ 10♦ J♦, exactly as on the table). Tests: `CountsADeclarationOnce`; the simulation repeats the
+declaration at the showing.
+**Only what to do (agent 0.5.5, the person's wish: «nothing extra»).** The desktop bot no longer says the live commentary
+(`DesktopBot.Take` only keeps the game; `/api/agent/live/hands` is still asked: heartbeat); it says only the strong bot's hints,
+forced moves too: aloud just the action («Берите.», «Пас.», «Козырь сирт, с картой.», «У вас пятьдесят и терц. Объявите.»,
+«Дама пика.», «Король сирт, и скажите Блот.»), as text the action and one short reason without numbers (`hintRemark.ts`
+`shortReason`: bid «Рука сильная: брать выгоднее, чем пас. Есть комбинации.», declaration «Это +70 очков.», card: the trump
+rule, else a fact about the opponent («У соперника нет червей.») and «Заметно / Чуть лучше других ходов.», «Другого хода нет.»).
+The page's hint smiley uses the same line. Tray menu item renamed «Бот-подсказчик».
+**The trump of round 2 (agent 0.5.4, read since 2026-12-21):** no text of the page names it, so the agent also sends `marks`
+in every snapshot: elements whose class speaks of trump / suit and pictures in the bubbles' box (class + parent class, place,
+picture file name or a hash of a data URL, svg fingerprint `fp`; the svg is stored like a card's drawing,
+`LiveStore.Fingerprints`). The first recording of the person's own games with them (49002578) showed the sign: after the take
+the page draws `action_notifications-suits` in the taker's box (`.player` / `.opponent`) by the score bar until the hand ends,
+one drawing per suit (4 hands, 4 trumps, 4 drawings). `TableFrame.Marks` / `TrumpSign` read it (`KnownTrumpSigns`: the 4 drawings;
+a label «trump:X» in `live-cards.json` for others), `LiveRecognizer` takes the sign of the taker's side after a take
+(`LiveHand.TrumpSign`, `TrumpSignSuit`) and, when the offered card was not taken in round 1, the trump is known at once
+(`TrumpHow` «значок козыря»; a sign that does not fit the tricks is a problem). `LiveStore.LearnTrumpSigns` names a new drawing
+from a clean hand whose trump was found otherwise (offered card, tricks), e.g. «бой», logged. Tests: `ReadsTheTrumpSign`; the
+simulation draws the sign, so `RebuildsWhatThePersonSees` now needs a position in every round-2 hand but «бой» (unnamed there).
+
 ## Stored matches (SQL Server, optional)
 
 `IGameStore` (`NullGameStore` without a connection string, `SqlServerGameStore` with one; tables `Games` and `Steps` are

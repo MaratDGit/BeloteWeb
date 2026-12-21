@@ -65,12 +65,16 @@ public static class AgentEndpoints
         });
 
         // The live mirror of the game the agent sees: snapshots (a changed one is logged), card drawings the site asks for.
-        agent.MapPost("/live", (AgentLiveRequest req, HttpContext http, LiveStore live, TimeProvider time) =>
+        agent.MapPost("/live", (AgentLiveRequest req, HttpContext http, LiveStore live, LiveHintService hints, Auth.UserStore users, TimeProvider time) =>
         {
             var t = (AgentToken)http.Items[Item]!;
             if (req.Snapshot.ValueKind != JsonValueKind.Object || !req.Snapshot.TryGetProperty("sig", out _))
                 return Results.BadRequest(new { error = "Bad snapshot." });
-            return Results.Ok(new { need = live.Update(t.UserId, t.UserName, req.Snapshot, time.GetUtcNow()) });
+            var need = live.Update(t.UserId, t.UserName, req.Snapshot, time.GetUtcNow());
+            // the person's desktop bot runs: its hint for this table starts now, before the agent asks for it
+            if (live.DesktopBotOn(t.UserId, time.GetUtcNow()))
+                hints.Prime(t.UserId, () => LiveHint(t, live, hints, users, time.GetUtcNow()));
+            return Results.Ok(new { need });
         });
         agent.MapPost("/live/sprites", (AgentSpritesRequest req, LiveStore live) =>
         {
@@ -98,7 +102,10 @@ public static class AgentEndpoints
         // The desktop bot also gives the strong bot's hints when the person plays on this site in a game with hints
         // (GameSession.Hints): the person's own match that is going now, and its hint once the bot has worked it out. The hint is
         // exactly what the person's own seat gets on the page (Observation.Hint): nothing they could not know.
-        agent.MapGet("/hint", (HttpContext http, GameManager games) =>
+        // When there is none, the hint is for the person's game on the other site, on the air (LiveHintService): the latest
+        // recognised hand rebuilt as the person sees it (own cards, what was said and played), so again nothing more; the rules
+        // are the person's own default game settings here (target, combinations, «бой»).
+        agent.MapGet("/hint", async (HttpContext http, GameManager games, LiveStore live, LiveHintService liveHints, Auth.UserStore users, TimeProvider time) =>
         {
             var t = (AgentToken)http.Items[Item]!;
             var mine = games.All
@@ -106,7 +113,20 @@ public static class AgentEndpoints
                 .SelectMany(g => g.Seats.Where(s => s.Kind == SeatKinds.Human && s.UserId == t.UserId).Select(s => (Game: g, Seat: s)))
                 .OrderByDescending(x => x.Seat.LastSeen)
                 .FirstOrDefault();
-            if (mine.Game is null) return Results.Ok(new { playing = false });
+            if (mine.Game is null)
+            {
+                if (!live.Own(t.UserId, time.GetUtcNow()).Live) return Results.Ok(new { playing = false });
+                var lh = LiveHint(t, live, liveHints, users, time.GetUtcNow());
+                // the bot is still thinking: wait for it (up to 6 s; the agent gives up after 8) rather than answer «not yet» and be asked again a second later
+                if (lh is { Hint: null, Pending: { } pending })
+                {
+                    await Task.WhenAny(pending, Task.Delay(6000, http.RequestAborted));
+                    lh = LiveHint(t, live, liveHints, users, time.GetUtcNow());
+                }
+                return lh is null
+                    ? Results.Ok(new { playing = false, live = true })
+                    : Results.Ok(new { playing = true, live = true, game = lh.Game, hint = lh.Hint, action = lh.Action });
+            }
             var obs = mine.Game.Observe(mine.Seat);
             var action = obs.Hint is { } h ? obs.View.LegalActions.FirstOrDefault(a => a.Id == h.ActionId) : null;
             return Results.Ok(new { playing = true, game = mine.Game.Id, hint = obs.Hint, action });
@@ -172,6 +192,15 @@ public static class AgentEndpoints
             live.SetLabel(req.Fp, req.Code);
             return Results.Ok(new { ok = true });
         });
+    }
+
+    /// <summary>The hint for the person's own table on the air now (null: no recording, or no position where the person acts).</summary>
+    private static LiveHintService.LiveHint? LiveHint(AgentToken t, LiveStore live, LiveHintService hints, Auth.UserStore users, DateTimeOffset now)
+    {
+        var (isLive, recording) = live.Own(t.UserId, now);
+        if (!isLive || recording is null) return null;
+        var g = live.Recognize(new Auth.AuthUser(t.UserId, t.UserName, Auth.Roles.User), recording);
+        return g is null ? null : hints.For(t.UserId, recording, g, LiveHintService.RulesFor(users.GetSettings(t.UserId)), out _);
     }
 
     private static ValueTask<object?> RequireAgent(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)

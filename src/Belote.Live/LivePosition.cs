@@ -1,0 +1,367 @@
+using System.Collections.Immutable;
+using Belote.Engine;
+
+namespace Belote.Live;
+
+/// <summary>
+/// The position of a hand being played on the other site, as the engine's <see cref="MatchState"/> seen by the person (seat 0 =
+/// the bottom player, seat 1 = the top one), so the strong bot can give a hint there too. Pure.
+/// <para>
+/// The engine needs whole hands, but only the person's own cards are known: the opponent gets cards that fit everything seen
+/// (every card it played was legal, its declarations, its Belote) and the stock gets the rest. Only
+/// <see cref="PlayerView.For"/> of seat 0 is used, which hides those made-up cards, so the hint depends on what the person
+/// could know only. The recognised bids, declarations and cards are applied with <see cref="BeloteGame.Apply"/>: a position
+/// that breaks the engine's rules gives no hint (<see cref="Result.Why"/>).
+/// </para>
+/// </summary>
+public static class LivePosition
+{
+    public const int Bottom = 0, Top = 1;
+
+    /// <summary><see cref="State"/>: the position (null: none, <see cref="Why"/> says why, in Russian).</summary>
+    public sealed record Result(MatchState? State, string? Why)
+    {
+        /// <summary>The person is to act now and has a choice.</summary>
+        public bool PersonToAct => State is { } s && s.ToAct == Bottom && BeloteGame.LegalActions(s, Bottom).Count > 0;
+    }
+
+    private static Result No(string why) => new(null, why);
+
+    /// <summary>The bubble texts of the declarations (joined ones are split at « և »).</summary>
+    public static IReadOnlyList<CombinationKind> Declarations(string text)
+    {
+        var list = new List<CombinationKind>();
+        foreach (var part in text.Split(" և ", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            switch (part)
+            {
+                case "Թերզ" or "թերզ": list.Add(CombinationKind.Tierce); break;
+                case "Երկու թերզ" or "երկու թերզ": list.Add(CombinationKind.Tierce); list.Add(CombinationKind.Tierce); break;
+                case "50": list.Add(CombinationKind.Fifty); break;
+                case "100": list.Add(CombinationKind.Hundred); break;
+                case "Չորս թուղթ" or "չորս թուղթ": list.Add(CombinationKind.FourOfAKind); break;
+            }
+        }
+        return list;
+    }
+
+    /// <summary>The high card said while two declarations of a kind are compared: «A», «K Ղոզով» (Ղոզով = in trump).</summary>
+    public static (Rank Rank, bool InTrump)? HighCard(string text)
+    {
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length is 0 or > 2 || (parts.Length == 2 && parts[1] != "Ղոզով")) return null;
+        Rank? rank = parts[0] switch
+        {
+            "9" => Rank.Nine, "10" => Rank.Ten, "J" => Rank.Jack, "Q" => Rank.Queen, "K" => Rank.King, "A" => Rank.Ace, _ => null,
+        };
+        return rank is { } r ? (r, parts.Length == 2) : null;
+    }
+
+    /// <summary>
+    /// What each side declared in the first trick, and the high card it named. The page says a declaration again when it is
+    /// shown (the second trick: «Թերզ» … «Թերզ»), so a repeated text of the same side is the showing, not another combination.
+    /// </summary>
+    public static (List<CombinationKind>[] Kinds, (Rank Rank, bool InTrump)?[] High) Declared(IEnumerable<LiveCall> calls)
+    {
+        var kinds = new[] { new List<CombinationKind>(), new List<CombinationKind>() };
+        var high = new (Rank, bool)?[2];
+        var said = new[] { new HashSet<string>(), new HashSet<string>() };
+        var shown = new bool[2];
+        foreach (var c in calls)
+        {
+            var seat = SeatOf(c.Side);
+            if (shown[seat]) continue;
+            var k = Declarations(c.Text);
+            if (k.Count > 0)
+            {
+                if (!said[seat].Add(c.Text)) shown[seat] = true;
+                else kinds[seat].AddRange(k);
+            }
+            else if (HighCard(c.Text) is { } hc) high[seat] ??= hc;
+        }
+        return (kinds, high);
+    }
+
+    /// <summary>The latest position of <paramref name="hand"/> (the hand going on now, the last one of a recording on the air).</summary>
+    public static Result Build(LiveHand hand, RuleSet? rules = null)
+    {
+        rules ??= RuleSet.Default;
+        if (hand.Partial) return No("раздача началась до записи");
+        if (hand.Conceded || !hand.Cut) return No("раздача окончена");
+        if (hand.Elder is not { } elderSide) return No("не видно, кто ходит первым");
+        if (hand.OpenCard is not { } up) return No("не видно открытой карты");
+        var elder = SeatOf(elderSide);
+        var dealer = 1 - elder;
+
+        var bids = hand.Bids;
+        var takeAt = -1;
+        for (var i = 0; i < bids.Count; i++)
+            if (bids[i].Kind != BidKind.Pass) { takeAt = i; break; }
+        if (bids.Count > (takeAt >= 0 ? takeAt + 1 : 4)) return No("лишние слова в торговле");
+        var biddingOver = takeAt >= 0;
+        var round1 = takeAt is 0 or 1;
+        if (round1 && bids[takeAt].Kind != BidKind.Take) return No("в первом круге взяли не открытую карту");
+        if (biddingOver && !round1 && !hand.TrumpKnown) return No("козырь ещё не распознан");
+        var contractor = biddingOver ? SeatOf(bids[takeAt].Side) : -1;
+        var tookCard = round1 || (biddingOver && bids[takeAt].Kind != BidKind.TakeWithoutCard);
+
+        // The person's cards: 6 while bidding, all 9 after it.
+        var nine = hand.BottomCards;
+        if (biddingOver && nine is null) return No("не видно моих карт");
+        var six = hand.BottomDealt;
+        if (nine is not null)
+        {
+            var mineWithoutUp = nine.Where(c => !(contractor == Bottom && tookCard && c == up)).ToList();
+            if (six is null || !six.All(mineWithoutUp.Contains)) six = mineWithoutUp.Take(rules.InitialHandSize).ToList();
+        }
+        if (six is null || six.Count != rules.InitialHandSize) return No("не видно моих карт");
+        if (six.Contains(up)) return No("открытая карта в моей руке");
+        IReadOnlyList<Card> mine = nine ?? six;
+
+        // Who played which card: the person's are known, every other one is the opponent's.
+        var tricks = hand.Tricks.Select(t => (Cards: t.Answer is { } a ? new[] { t.Lead, a } : [t.Lead], t.OrderSure)).ToList();
+        if (!biddingOver && tricks.Count > 0) return No("карты сыграны до выбора козыря");
+        var topPlayed = tricks.SelectMany(t => t.Cards).Where(c => !mine.Contains(c)).ToList();
+        if (topPlayed.Count > 9) return No("слишком много карт соперника");
+
+        // Declarations in the bubbles, per side; Belote of the opponent.
+        var (declared, high) = Declared(hand.Calls);
+        var topBelote = hand.Calls.Any(c => c.Side == Side.Top && c.Text is LiveRecognizer.Belote or LiveRecognizer.Rebelote);
+        Suit? trump = biddingOver ? (round1 ? up.Suit : hand.Trump) : null;
+        // The opponent's combination as far as it is known: the cards it showed, the high card it named.
+        var topShown = hand.TopShown.Where(c => !(nine ?? six).Contains(c)).ToHashSet();
+
+        var known = new HashSet<Card>(mine) { up };
+        foreach (var c in topPlayed) known.Add(c);
+        var topMust = topPlayed.Concat(hand.TopShown.Where(c => !mine.Contains(c))).Where(c => c != up).Distinct().ToList();
+        foreach (var c in topMust) known.Add(c);
+        var pool = Deck.Standard24.Where(c => !known.Contains(c)).ToList();
+
+        // Suits the opponent did not have: it answered a lead with another suit (and no trump: then it had no trump either).
+        var lacks = new HashSet<Suit>();
+        if (biddingOver)
+            foreach (var (cards, _) in tricks)
+                if (cards.Length == 2 && cards.Count(c => mine.Contains(c)) == 1)
+                {
+                    var lead = cards[0];
+                    var answer = cards[1];
+                    if (mine.Contains(answer)) continue; // (a guessed order is checked by the replay)
+                    if (answer.Suit != lead.Suit)
+                    {
+                        lacks.Add(lead.Suit);
+                        if (trump is { } t && answer.Suit != t) lacks.Add(t);
+                    }
+                }
+        var allowed = pool.Where(c => !lacks.Contains(c.Suit)).ToList();
+
+        var topCount = biddingOver ? 9 : rules.InitialHandSize; // the opponent's cards dealt so far (with the upcard if it took it)
+        var rng = new SplitMix64(SplitMix64.Derive((ulong)hand.Start.UtcTicks, hand.Number));
+        string? lastWhy = null;
+        foreach (var strict in new[] { true, false })
+            for (var attempt = 0; attempt < 400; attempt++)
+            {
+                var top = new List<Card>(biddingOver ? topMust : []);
+                if (topBelote && strict && trump is { } bt)
+                    foreach (var kq in new[] { new Card(Rank.King, bt), new Card(Rank.Queen, bt) })
+                        if (!top.Contains(kq) && allowed.Contains(kq)) top.Add(kq);
+                var source = biddingOver ? allowed : pool;
+                if (biddingOver && strict)
+                    foreach (var kind in declared[Top])
+                        if (!Fits(top, kind, rules) && Pick(Named(Candidates(kind, rules), kind, high[Top], trump), top, source, topCount - (contractor == Top && tookCard && !top.Contains(up) ? 1 : 0), ref rng) is { } add)
+                            top.AddRange(add);
+                var rest = Shuffle(source.Where(c => !top.Contains(c)).ToList(), ref rng);
+                var need = topCount - top.Count - (biddingOver && contractor == Top && tookCard && !top.Contains(up) ? 1 : 0);
+                if (need < 0 || rest.Count < need) { lastWhy = "карты соперника не сходятся"; continue; }
+                top.AddRange(rest.Take(need));
+                if (biddingOver && contractor == Top && tookCard && !top.Contains(up)) top.Add(up);
+                // No Belote said when it played the king or queen of trump: it did not hold the other one (the page says it by itself).
+                // (unless both were played: then the bubble was missed; both still in hand is possible: it is said with the first)
+                if (trump is { } tr && !topBelote && new[] { new Card(Rank.King, tr), new Card(Rank.Queen, tr) } is var pair
+                    && pair.All(top.Contains) && pair.Any(topPlayed.Contains) && !pair.All(topPlayed.Contains))
+                {
+                    lastWhy = "у соперника король и дама козыря без «Блота»";
+                    continue;
+                }
+
+                var r = Replay(hand, rules, elder, dealer, up, six, nine, top, pool, contractor, tookCard, trump, tricks, declared, strict,
+                    [Prefer(null, high[Bottom], trump), Prefer(topShown, high[Top], trump)]);
+                if (r.State is not null) return r;
+                lastWhy = r.Why;
+            }
+        return No(lastWhy ?? "позиция не сходится с правилами");
+    }
+
+    private static int SeatOf(Side s) => s == Side.Bottom ? Bottom : Top;
+
+    /// <summary>Deals the made-up deal and applies the recognised bids, declarations and cards.</summary>
+    private static Result Replay(LiveHand hand, RuleSet rules, int elder, int dealer, Card up, IReadOnlyList<Card> six, IReadOnlyList<Card>? nine,
+        List<Card> top, List<Card> pool, int contractor, bool tookCard, Suit? trump, List<(Card[] Cards, bool OrderSure)> tricks,
+        List<CombinationKind>[] declared, bool strict, Func<CombinationInfo, int>[] prefer)
+    {
+        var biddingOver = contractor >= 0;
+        // The opponent's first 6 (never the upcard) and the cards it gets after bidding.
+        var topDealt = top.Where(c => !(biddingOver && contractor == Top && tookCard && c == up)).ToList();
+        var topSix = topDealt.Take(rules.InitialHandSize).ToList();
+        var extras = new List<Card>[2];
+        extras[Bottom] = nine is null ? [] : [.. nine.Where(c => !six.Contains(c) && !(contractor == Bottom && tookCard && c == up))];
+        extras[Top] = [.. topDealt.Skip(rules.InitialHandSize)];
+        if (biddingOver)
+        {
+            var want = new int[2];
+            want[contractor] = tookCard ? rules.TakerExtraCards : rules.ChooserWithoutUpcardExtraCards;
+            want[1 - contractor] = rules.OtherExtraCards;
+            if (extras[Bottom].Count != want[Bottom] || extras[Top].Count != want[Top]) return No("число карт не сходится с правилами");
+        }
+        var used = new HashSet<Card>(six.Concat(topSix).Concat(extras[0]).Concat(extras[1])) { up };
+        var stock = extras[elder].Concat(extras[dealer]).Concat(pool.Where(c => !used.Contains(c))).ToList();
+        if (used.Count + stock.Count - extras[0].Count - extras[1].Count != 24) return No("колода не сходится");
+
+        var state = new MatchState
+        {
+            Rules = rules,
+            Seed = 0,
+            FirstDealer = dealer,
+            Phase = MatchPhase.Bidding,
+            Scores = hand.ScoreBefore is { } s ? [s.Bottom, s.Top] : [0, 0],
+            Hand = new HandState
+            {
+                Number = hand.Number,
+                Dealer = dealer,
+                Hands = [[.. six.Order()], [.. topSix.Order()]],
+                Stock = [.. stock],
+                Upcard = up,
+                BidTurn = elder,
+                Leader = elder,
+            },
+        };
+        try
+        {
+            foreach (var b in hand.Bids)
+            {
+                var seat = SeatOf(b.Side);
+                string id;
+                if (b.Kind == BidKind.Pass) id = ActionTypes.Pass;
+                else if (state.Hand.Round == BiddingRound.First) id = ActionTypes.Take;
+                else id = LegalAction.ChooseAction(trump, take: tookCard).Id;
+                state = BeloteGame.Apply(state, seat, id);
+            }
+            if (biddingOver && state.Phase != MatchPhase.Playing) return No("торговля не сходится");
+
+            var pending = new[] { new List<CombinationKind>(declared[0]), new List<CombinationKind>(declared[1]) };
+            foreach (var (cards, sure) in tricks)
+            {
+                var order = cards;
+                if (!sure && cards.Length == 2 && Owner(cards[0], nine) != state.ToAct) order = [cards[1], cards[0]];
+                foreach (var card in order)
+                {
+                    var seat = Owner(card, nine);
+                    if (state.ToAct != seat) return No("очерёдность ходов не сходится");
+                    state = BeforeCard(state, seat, pending[seat], strict && seat == Top, prefer[seat]);
+                    if (state.ToAct != seat) return No("очерёдность ходов не сходится");
+                    var play = BeloteGame.LegalActions(state, seat).FirstOrDefault(a => a.Type == ActionTypes.Play && a.Card == card.Code);
+                    if (play is null) return No($"карта {card} не по правилам");
+                    state = BeloteGame.Apply(state, seat, play.Id);
+                }
+            }
+            if (state.Phase == MatchPhase.MatchOver || state.Hand.Number != hand.Number) return No("раздача окончена");
+            // The person to act: what was already said before the card (declarations, showing) is applied first.
+            if (state.ToAct == Bottom && state.Phase == MatchPhase.Playing) state = BeforeCard(state, Bottom, pending[Bottom], strict: false, prefer[Bottom]);
+            return new Result(state, null);
+        }
+        catch (RuleViolationException e)
+        {
+            return No("позиция не сходится с правилами: " + e.Message);
+        }
+        catch (InvalidOperationException e)
+        {
+            return No("позиция не сходится с правилами: " + e.Message);
+        }
+    }
+
+    private static int Owner(Card c, IReadOnlyList<Card>? nine) => nine is not null && nine.Contains(c) ? Bottom : Top;
+
+    /// <summary>
+    /// Before a card of <paramref name="seat"/>: its declarations of the first trick (the strongest of each kind said) and the
+    /// showing in the second trick (the page shows them by itself). <paramref name="strict"/>: a declaration that does not fit fails.
+    /// </summary>
+    private static MatchState BeforeCard(MatchState state, int seat, List<CombinationKind> pending, bool strict, Func<CombinationInfo, int> prefer)
+    {
+        if (state.Hand.Tricks.Length == 0)
+            while (pending.Count > 0)
+            {
+                var kind = pending[0];
+                pending.RemoveAt(0);
+                var best = BeloteGame.LegalActions(state, seat)
+                    .Where(a => a.Type == ActionTypes.Declare && a.Combination is { } c && c.Kind == kind.ToString())
+                    .OrderByDescending(a => prefer(a.Combination!)).ThenByDescending(a => a.Combination!.Value).FirstOrDefault();
+                if (best is null)
+                {
+                    if (strict) throw new RuleViolationException($"no {kind} to declare");
+                    continue;
+                }
+                state = BeloteGame.Apply(state, seat, best.Id);
+            }
+        else pending.Clear();
+        if (BeloteGame.LegalActions(state, seat).Any(a => a.Type == ActionTypes.Show)) state = BeloteGame.Apply(state, seat, ActionTypes.Show);
+        return state;
+    }
+
+    /// <summary>
+    /// Which of the combinations a side may declare it really declared: the one whose cards it showed, else the one with the
+    /// high card it named («K Ղոզով»: in trump), else the most valuable.
+    /// </summary>
+    private static Func<CombinationInfo, int> Prefer(HashSet<Card>? shown, (Rank Rank, bool InTrump)? high, Suit? trump) => c =>
+    {
+        var score = 0;
+        if (shown is { Count: > 0 } && c.Cards is { Count: > 0 } cards && cards.All(x => shown.Contains(Card.Parse(x)))) score += 2;
+        if (high is { } h && c.Kind != nameof(CombinationKind.FourOfAKind) && c.HighRank == Card.RankCode(h.Rank)
+            && (!h.InTrump || (trump is { } t && c.Suit == Card.SuitCode(t)))) score += 1;
+        return score;
+    };
+
+    /// <summary>The candidates of a run with the named high card (in trump when said so); all of them when none fits.</summary>
+    private static IReadOnlyList<Card[]> Named(IReadOnlyList<Card[]> candidates, CombinationKind kind, (Rank Rank, bool InTrump)? high, Suit? trump)
+    {
+        if (high is not { } h || kind == CombinationKind.FourOfAKind) return candidates;
+        var named = candidates.Where(c => c[^1].Rank == h.Rank && (!h.InTrump || c[^1].Suit == trump)).ToList();
+        return named.Count > 0 ? named : candidates;
+    }
+
+    private static bool Fits(List<Card> hand, CombinationKind kind, RuleSet rules) => Combinations.Find(hand, rules).Any(c => c.Kind == kind);
+
+    /// <summary>Every set of cards that makes a combination of this kind.</summary>
+    private static IReadOnlyList<Card[]> Candidates(CombinationKind kind, RuleSet rules)
+    {
+        var list = new List<Card[]>();
+        if (kind == CombinationKind.FourOfAKind)
+        {
+            foreach (var r in Deck.Ranks) list.Add([.. Deck.Suits.Select(s => new Card(r, s))]);
+            return list;
+        }
+        var length = kind switch { CombinationKind.Tierce => 3, CombinationKind.Fifty => 4, _ => 5 };
+        foreach (var s in Deck.Suits)
+            for (var i = 0; i + length <= Deck.Ranks.Count; i++)
+                list.Add([.. Deck.Ranks.Skip(i).Take(length).Select(r => new Card(r, s))]);
+        return list;
+    }
+
+    /// <summary>A random candidate that the opponent can hold besides <paramref name="hand"/>: its missing cards, or null.</summary>
+    private static List<Card>? Pick(IReadOnlyList<Card[]> candidates, List<Card> hand, List<Card> source, int room, ref SplitMix64 rng)
+    {
+        var fitting = candidates
+            .Select(c => c.Where(x => !hand.Contains(x)).ToList())
+            .Where(missing => missing.All(source.Contains) && hand.Count + missing.Count <= room)
+            .ToList();
+        return fitting.Count == 0 ? null : fitting[(int)rng.NextBelow((ulong)fitting.Count)];
+    }
+
+    private static List<Card> Shuffle(List<Card> cards, ref SplitMix64 rng)
+    {
+        for (var i = cards.Count - 1; i > 0; i--)
+        {
+            var j = (int)rng.NextBelow((ulong)(i + 1));
+            (cards[i], cards[j]) = (cards[j], cards[i]);
+        }
+        return cards;
+    }
+}
