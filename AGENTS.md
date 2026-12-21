@@ -66,12 +66,14 @@ src/
     src/GameSettingsForm.tsx     the game settings form (target, combinations, clock, bot) used by the lobby and settings
     src/HistoryPage.tsx          finished matches, opens their review
     src/LivePage.tsx             «Прямой эфир»: live mirror of another site's table, recordings with recognised hands
+    src/hintRemark.ts            the strong bot's hint as a line (page smiley and the agent's desktop bot, games «с подсказками»)
+    src/HintBot.tsx              the hint smiley at the table: the advice as text and voice, «Почему?»
     src/LiveBot.tsx              «Боты-комментаторы» on the air: two animated smileys (one per player) talk the recognised game (liveCommentary.ts)
     src/desktop/                 the site's commentary for the agent's desktop bot (commentary.ts, `npm run build:desktop`)
     src/UsersPage.tsx            users (admin)
     src/SettingsModal.tsx        settings popup: game defaults, bot, desktop agent, integrations (admin)
     src/BotSettings.tsx          the bot tab of the settings popup: bot versions (one active) and their ExpertOptions
-    src/GameView.tsx             table over the seat WebSocket (bubbles, held trick, clocks)
+    src/GameView.tsx             table over the seat WebSocket (bubbles, held trick, clocks, the strong bot's hints)
     src/ReviewView.tsx           "Разбор партии": after the match, step by step with both hands and the bots' reasons
     src/index.css                felt table design + all animations (deal-in, fly-from-*, collect-*, bubble-*, flip-in)
     src/ui.css                   app shell, login, dashboards, settings popup
@@ -157,7 +159,7 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
 |---|---|
 | [`docs/agents/rules-implemented.md`](docs/agents/rules-implemented.md) | Rules as implemented (`RuleSet` defaults, scoring, clocks, game settings), announcing declarations, public events |
 | [`docs/agents/bot.md`](docs/agents/bot.md) | Built-in bots: ExpertBot (counting, inference, sampling, bidding, match awareness), arena results, bot settings |
-| [`docs/agents/server-features.md`](docs/agents/server-features.md) | Match review, live bot notes, stored matches (SQL Server), accounts / dashboards / settings popup, desktop agent and live mirror (menu «Прямой эфир») |
+| [`docs/agents/server-features.md`](docs/agents/server-features.md) | Match review, live bot notes, hints of the strong bot, stored matches (SQL Server), accounts / dashboards / settings popup, desktop agent and live mirror (menu «Прямой эфир») |
 | [`docs/agents/tournament.md`](docs/agents/tournament.md) | Tuning tournament of bot settings per game mode: method, rounds, results |
 | [`docs/agents/open-tasks.md`](docs/agents/open-tasks.md) | Open questions, open tasks, settled decisions |
 

@@ -41,6 +41,8 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
             At              datetimeoffset NULL,
             ExplanationJson nvarchar(max) NULL,
             PRIMARY KEY (GameKey, Idx));
+        IF COL_LENGTH(N'dbo.Games', N'Hints') IS NULL
+        ALTER TABLE dbo.Games ADD Hints bit NULL;   -- the people saw the strong bot's hints (null in older rows = no)
         """;
 
     public async Task SaveAsync(FinishedGame g, CancellationToken ct = default)
@@ -55,9 +57,9 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
             long key;
             await using (var cmd = new SqlCommand("""
                 INSERT INTO dbo.Games (Code, CreatedAt, FinishedAt, Seed, RulesJson, TargetScore, Seat0Name, Seat0Kind, Seat1Name, Seat1Kind,
-                                       Winner, Score0, Score1, Hands, EndReason)
+                                       Winner, Score0, Score1, Hands, EndReason, Hints)
                 OUTPUT INSERTED.GameKey
-                VALUES (@code, @created, @finished, @seed, @rules, @target, @n0, @k0, @n1, @k1, @winner, @s0, @s1, @hands, @reason)
+                VALUES (@code, @created, @finished, @seed, @rules, @target, @n0, @k0, @n1, @k1, @winner, @s0, @s1, @hands, @reason, @hints)
                 """, conn, tx))
             {
                 cmd.Parameters.AddWithValue("@code", g.Code);
@@ -75,6 +77,7 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
                 cmd.Parameters.AddWithValue("@s1", g.Scores[1]);
                 cmd.Parameters.AddWithValue("@hands", g.Hands);
                 cmd.Parameters.AddWithValue("@reason", (object?)g.EndReason ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@hints", g.Hints);
                 key = (long)(await cmd.ExecuteScalarAsync(ct))!;
             }
 
@@ -113,7 +116,8 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
             await using var conn = new SqlConnection(connectionString);
             await conn.OpenAsync(ct);
             await using var cmd = new SqlCommand("""
-                SELECT TOP (@limit) GameKey, Code, FinishedAt, Seat0Name, Seat0Kind, Seat1Name, Seat1Kind, Winner, Score0, Score1, Hands, TargetScore, EndReason
+                SELECT TOP (@limit) GameKey, Code, FinishedAt, Seat0Name, Seat0Kind, Seat1Name, Seat1Kind, Winner, Score0, Score1, Hands, TargetScore, EndReason,
+                       CAST(ISNULL(Hints, 0) AS bit)
                 FROM dbo.Games ORDER BY GameKey DESC
                 """, conn);
             cmd.Parameters.AddWithValue("@limit", Math.Clamp(limit, 1, 5000));
@@ -124,7 +128,7 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
                     [new FinishedSeat(0, r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4)),
                      new FinishedSeat(1, r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6))],
                     r.IsDBNull(7) ? null : r.GetByte(7), [r.GetInt32(8), r.GetInt32(9)], r.GetInt32(10), r.GetInt32(11),
-                    r.IsDBNull(12) ? null : r.GetString(12)));
+                    r.IsDBNull(12) ? null : r.GetString(12), r.GetBoolean(13)));
             return list;
         }
         catch (Exception ex)
@@ -165,7 +169,8 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
             await conn.OpenAsync(ct);
             FinishedGame? game;
             await using (var cmd = new SqlCommand("""
-                SELECT Code, CreatedAt, FinishedAt, Seed, RulesJson, Seat0Name, Seat0Kind, Seat1Name, Seat1Kind, Winner, Score0, Score1, Hands, EndReason
+                SELECT Code, CreatedAt, FinishedAt, Seed, RulesJson, Seat0Name, Seat0Kind, Seat1Name, Seat1Kind, Winner, Score0, Score1, Hands, EndReason,
+                       CAST(ISNULL(Hints, 0) AS bit)
                 FROM dbo.Games WHERE GameKey = @key
                 """, conn))
             {
@@ -177,7 +182,7 @@ public sealed class SqlServerGameStore(string connectionString, ILogger<SqlServe
                     [new FinishedSeat(0, r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6)),
                      new FinishedSeat(1, r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8))],
                     r.IsDBNull(9) ? null : r.GetByte(9), [r.GetInt32(10), r.GetInt32(11)], r.GetInt32(12),
-                    r.IsDBNull(13) ? null : r.GetString(13), []);
+                    r.IsDBNull(13) ? null : r.GetString(13), [], r.GetBoolean(14));
             }
             var steps = new List<JournalStep>();
             await using (var cmd = new SqlCommand("SELECT Seat, ActionId, At, ExplanationJson FROM dbo.Steps WHERE GameKey = @key ORDER BY Idx", conn))

@@ -11,7 +11,7 @@ see the seat's hand or act for it.
 
 | Call | Purpose |
 |---|---|
-| `POST /api/games {name, kind:"agent", opponent:"bot"\|"open", bot?, rules?, seed?}` | Create a game, take seat A. `opponent:"bot"` seats a built-in bot (`GET /api/bots`), `"open"` waits for a second player. `rules` is a partial `RuleSet` (missing fields keep the defaults; `scoreUnit` must be 10 and `targetScore` 51, 101 or 201); the lobby sends the game settings `{targetScore: 51\|101, combinationsEnabled, fourOfAKindEnabled, hundredEnabled, allowNoTrump, moveSeconds: 10–60, reserveSeconds: 0–900}` (`combinationsEnabled:false` = no declarations at all, Belote still counts; `fourOfAKindEnabled:false` = runs only; `hundredEnabled:false` = a run counts at most four cards, no "100"). Read them back from `view.rules`; `legalActions` already respect them. `seed` is ignored unless the server sets `Games:AllowClientSeed` (tests only: a known seed reveals every card). |
+| `POST /api/games {name, kind:"agent", opponent:"bot"\|"open", bot?, rules?, seed?, hints?}` | Create a game, take seat A. `opponent:"bot"` seats a built-in bot (`GET /api/bots`), `"open"` waits for a second player. `rules` is a partial `RuleSet` (missing fields keep the defaults; `scoreUnit` must be 10 and `targetScore` 51, 101 or 201); the lobby sends the game settings `{targetScore: 51\|101, combinationsEnabled, fourOfAKindEnabled, hundredEnabled, allowNoTrump, moveSeconds: 10–60, reserveSeconds: 0–900}` (`combinationsEnabled:false` = no declarations at all, Belote still counts; `fourOfAKindEnabled:false` = runs only; `hundredEnabled:false` = a run counts at most four cards, no "100"). Read them back from `view.rules`; `legalActions` already respect them. `seed` is ignored unless the server sets `Games:AllowClientSeed` (tests only: a known seed reveals every card). `hints` (games of people only, ignored for `kind:"agent"`): the strong bot's hints for every person at the table; the lobby list (`GET /api/games`) says `hints: true`, and agent seats never get them. |
 | `GET /api/games` | Lobby: games waiting for a second player. |
 | `POST /api/games/{id}/join {name, kind:"agent"}` | Take the free seat. |
 | `GET /api/games/{id}/state[?since=<revision>&waitMs=<=30000]` | Observation of your seat. With `since` + `waitMs` it is a long poll: it returns as soon as anything changes. |
@@ -53,6 +53,10 @@ see the seat's hand or act for it.
   }
 }
 ```
+
+A seat of a person in a game created with `hints` also gets `"hints": true` and, once the strong bot has worked it out for the
+current position, `"hint": {"seat", "version", "actionId", "explanation"}` (what the bot would do in its place, from that seat's
+own view only). Agent seats never get these fields.
 
 Card codes: rank `9 10 J Q K A` + suit `C D H S` (`10H`, `JS`). Null fields are omitted in the JSON.
 

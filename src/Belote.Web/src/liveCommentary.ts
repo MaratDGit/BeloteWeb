@@ -22,7 +22,7 @@ export interface Remark {
 
 const RANK_WORD: Record<string, string> = { '9': 'девятка', '10': 'десятка', J: 'валет', Q: 'дама', K: 'король', A: 'туз' }
 const SUIT_GEN: Record<string, string> = { C: 'треф', D: 'бубен', H: 'червей', S: 'пик' }
-const cardWords = (code: string) => `${RANK_WORD[code.slice(0, -1)] ?? code.slice(0, -1)} ${SUIT_GEN[code.slice(-1)] ?? ''}`.trim()
+export const cardWords = (code: string) => `${RANK_WORD[code.slice(0, -1)] ?? code.slice(0, -1)} ${SUIT_GEN[code.slice(-1)] ?? ''}`.trim()
 
 /** A line whose cards are written as [QS]: shown as «Д♠», read aloud as «дама пик». */
 function line(key: string, side: LiveSide, tpl: string, mood: Mood, other?: Mood, speech?: string): Remark {

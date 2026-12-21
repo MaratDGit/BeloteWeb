@@ -38,6 +38,13 @@ public sealed class SiteClient
     }
 
     /// <summary>The person's game on the air, recognised (the desktop bot); each call also tells the site that the bot runs.</summary>
+    /// <summary>The strong bot's hint when the person plays on the site in a game with hints (<c>GET /api/agent/hint</c>).</summary>
+    public async Task<string> HintAsync()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        return await _http.GetStringAsync("api/agent/hint", cts.Token);
+    }
+
     public async Task<string> LiveHandsAsync()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));

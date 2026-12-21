@@ -95,6 +95,23 @@ public static class AgentEndpoints
             return Results.Ok(new { live = isLive, hands = g is null ? null : LiveHandsDto.From(g) });
         });
 
+        // The desktop bot also gives the strong bot's hints when the person plays on this site in a game with hints
+        // (GameSession.Hints): the person's own match that is going now, and its hint once the bot has worked it out. The hint is
+        // exactly what the person's own seat gets on the page (Observation.Hint): nothing they could not know.
+        agent.MapGet("/hint", (HttpContext http, GameManager games) =>
+        {
+            var t = (AgentToken)http.Items[Item]!;
+            var mine = games.All
+                .Where(g => g.Status == SessionStatus.Playing && g.Hints)
+                .SelectMany(g => g.Seats.Where(s => s.Kind == SeatKinds.Human && s.UserId == t.UserId).Select(s => (Game: g, Seat: s)))
+                .OrderByDescending(x => x.Seat.LastSeen)
+                .FirstOrDefault();
+            if (mine.Game is null) return Results.Ok(new { playing = false });
+            var obs = mine.Game.Observe(mine.Seat);
+            var action = obs.Hint is { } h ? obs.View.LegalActions.FirstOrDefault(a => a.Id == h.ActionId) : null;
+            return Results.Ok(new { playing = true, game = mine.Game.Id, hint = obs.Hint, action });
+        });
+
         // ---- for a signed-in person: the real-time mirror («Прямой эфир»)
         var view = app.MapGroup("/api/live").AddEndpointFilter(AuthEndpoints.RequireUser);
         view.MapGet("", (HttpContext http, LiveStore live, TimeProvider time) => live.List(AuthEndpoints.Current(http)!, time.GetUtcNow()));
@@ -121,6 +138,9 @@ public static class AgentEndpoints
             live.CheckAll();
             return Results.Ok(live.Issues(who));
         });
+        // the person's desktop bot runs (it asked the site within 45 s): the game page's hint smiley keeps quiet, the desktop bot says the hints
+        view.MapGet("/desktop-bot", (HttpContext http, LiveStore live, TimeProvider time) =>
+            Results.Ok(new { on = live.DesktopBotOn(AuthEndpoints.Current(http)!.Id, time.GetUtcNow()) }));
         view.MapGet("/{id}", (string id, long? since, HttpContext http, LiveStore live, TimeProvider time) =>
         {
             var g = live.Get(AuthEndpoints.Current(http)!, id, time.GetUtcNow());

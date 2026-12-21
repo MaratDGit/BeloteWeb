@@ -19,6 +19,34 @@ hand, a card once per place) and `Observe` sends `botNotes` **only to the admin'
 other users, agents or in human-vs-human). Note: "in the stock" tells the person that the card is not in the bot's hand — a deliberate
 exception to rule 3 asked for by the owner. Notes are refreshed after every change of the match (`RefreshNotes` runs `ExpertBot.LiveCardMap`), so they appear as soon as the bot could know it (not during bidding: the map is built for play). A fully visible declared run also rules out the card above it and, if shorter than the longest counted run, below it (`RunInference`, arena `runinf=0|1`, reason `run-end`). Arena (GitHub, hands, `play=100,bid=40`, 10000 pairs) vs `runinf=0`: **+0.04 ± 0.09** (z = +0.8) — no measurable effect (the sampler already weighted such deals down hard, and runs are shown rarely); kept on because the inference is exact and the live notes show it.
 
+## Hints of the strong bot (games «с подсказками», 2026-12-21)
+
+A game may be created with hints (`POST /api/games {..., hints: true}`; the lobby dialog «Подсказки сильного бота», remembered
+in localStorage `belote.hints`): vs the bot, or an open game, where the lobby shows «с подсказками» so whoever joins agrees to it.
+Hints are for people only: every `human` seat of such a game gets them; an agent's game (`kind: agent`) never has hints and an
+agent seat never gets them. `GameSession.HintBot` (an `ExpertBot` with the active bot version, own random seed, `BotWorkers`
+threads) works out, once per position (`TryScheduleHint`, driven by `GameManager.DriveHint` on every change, no delay), what it
+would do from the person's OWN `PlayerView` (rule 3 holds: nothing the seat could not know), and `Observe` sends it as
+`Observation.hint {seat, version, actionId, explanation}` to that seat only while the position is current (`hints: true` tells the
+page to show «Сильный бот думает…» meanwhile). The page says the hints by the yellow smiley of the air (`HintBot.tsx`, `SunFace` of `LiveBot.tsx`,
+«Подсказчик»; the person's wish: like the live commentators, text and voice): its bubble shows the line of `hintRemark.ts`
+(«Д♣. В среднем +38.6, следующий вариант «9♣» — +29.6.»), 🔊 says the advice itself with a Russian browser voice
+(`belote.hints.voice`, off by default: «дама треф.»), a new position cuts the old one short; «Почему?» opens the reason
+said to the person (`cards.ts` `hintDetail`), the top options and the facts about the opponent's cards; ✕ hides it
+(`belote.hints.show`). Wide screens: at the top of the side panel; narrow ones (≤ 1000 px, `useNarrow`): over the table under
+the opponent; only one smiley is rendered (its face's gradient has a fixed id). The advised card / button glows blue. While the
+person's desktop bot runs (`GET /api/live/desktop-bot` = `{on}`, asked every 15 s, the same 45 s heartbeat as on the air) the
+page's smiley keeps quiet and says «🙂 Подсказывает бот на компьютере». **Kept apart:** a match with hints is stored with `Hints` (SQL column `Games.Hints`, added by
+the schema script; `FinishedGame` / `GameSummary` / `GameRecord.Hints`), left out of `/api/history/decisions` (the people's
+decisions were the bot's advice too) and counted apart on the dashboard (`byBot` key `expert+hints` → «Сильный бот (с
+подсказками)»). **Desktop bot (agent 0.5.0):** `GET /api/agent/hint` = `{playing, game, hint, action}` of the person's own
+going game with hints (the same hint as on the page); the agent asks it every second with the live hands and says
+`hintRemark.ts` (`beloteHint` in the desktop bundle): «Д♠. В среднем +40.0, следующий вариант «10♠» — +36.2.», aloud
+only «дама пик.», face «thinking»; ahead of any commentary, a hint of a gone position is dropped, nothing when only one
+move is possible. Against an older site without the endpoint it stays quiet. Checked end to end on a throwaway server copy
+(page on desktop / tablet / phone, lobby flag, agents get no hints, dashboard key) and a test agent (its bubble showed the
+take and then the card hints). Not checked: the `Games.Hints` column on a real SQL Server.
+
 ## Stored matches (SQL Server, optional)
 
 `IGameStore` (`NullGameStore` without a connection string, `SqlServerGameStore` with one; tables `Games` and `Steps` are

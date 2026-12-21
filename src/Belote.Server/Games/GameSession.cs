@@ -70,6 +70,16 @@ public sealed class GameSession
     public int Revision { get; private set; }
     public DateTimeOffset? FinishedAt { get; private set; }
 
+    /// <summary>
+    /// A match with hints: every person at the table (human seats, never agents) sees what the strong bot would do in their
+    /// place and why (<see cref="Observation.Hint"/>). Chosen at creation and shown in the lobby, so who joins agrees to it.
+    /// </summary>
+    public bool Hints { get; init; }
+    /// <summary>The bot that works out the hints (the active bot version), decides from the seat's own view only.</summary>
+    public IBot? HintBot { get; init; }
+    private HintView? _hint;
+    private int _hintScheduled = -1;
+
     private readonly List<JournalStep> _journal = [];
     private readonly List<BotNote> _notes = [];
 
@@ -164,6 +174,31 @@ public sealed class GameSession
             if (_notes.Any(n => n.Hand == hand && n.Card == c.Card && n.Place == c.Place)) continue;
             _notes.Add(new BotNote(hand, trick, c.Card, c.Place, why));
         }
+    }
+
+    /// <summary>The seat to act when it gets a hint for this position (true once per position: the hint is worked out once).</summary>
+    public Seat? TryScheduleHint()
+    {
+        lock (_lock)
+        {
+            if (!Hints || HintBot is null || Status != SessionStatus.Playing || State.ToAct is not { } i) return null;
+            var seat = Seats[i];
+            if (seat.Kind != SeatKinds.Human || _hintScheduled >= State.Version) return null;
+            _hintScheduled = State.Version;
+            return seat;
+        }
+    }
+
+    /// <summary>Keeps the hint worked out for a position (dropped when the match moved on meanwhile).</summary>
+    public void SetHint(int seat, int version, BotDecision decision)
+    {
+        lock (_lock)
+        {
+            if (State.Version != version || State.ToAct != seat) return;
+            _hint = new HintView(seat, version, decision.ActionId, decision.Explanation);
+            Touch();
+        }
+        RaiseChanged();
     }
 
     public void Resign(Seat seat) => Forfeit(seat.Index, "resign");
@@ -281,7 +316,10 @@ public sealed class GameSession
                 // Only the admin playing a bot may read the bot's deductions; nobody else (agents included) gets them.
                 seat.Kind == SeatKinds.Human && seat.UserId == Belote.Server.Auth.UserStore.AdminId && Seats[1 - seat.Index].Kind == SeatKinds.Bot
                     ? [.. _notes.Where(n => n.Hand == State.Hand?.Number)]
-                    : null);
+                    : null,
+                Hints && seat.Kind == SeatKinds.Human ? true : null,
+                // the hint of this seat for the current position only (it never says anything the seat could not know)
+                Hints && seat.Kind == SeatKinds.Human && Status == SessionStatus.Playing && _hint is { } h && h.Seat == seat.Index && h.Version == State.Version ? h : null);
         }
     }
 
@@ -293,7 +331,7 @@ public sealed class GameSession
             if (Status != SessionStatus.Finished) return null;
             return new FinishedGame(Id, CreatedAt, FinishedAt ?? _time.GetUtcNow(), State.Seed, State.Rules,
                 [.. Seats.Select(s => new FinishedSeat(s.Index, s.Name, s.Kind))],
-                State.Winner, [State.Scores[0], State.Scores[1]], State.History.Length, State.EndReason, [.. _journal]);
+                State.Winner, [State.Scores[0], State.Scores[1]], State.History.Length, State.EndReason, [.. _journal], Hints);
         }
     }
 
@@ -307,7 +345,7 @@ public sealed class GameSession
             var combos = !r.CombinationsEnabled ? "none" : r.FourOfAKindEnabled ? "all" : r.HundredEnabled ? "noFours" : "noHundred";
             return new GameRecord(Id, FinishedAt ?? _time.GetUtcNow(), r.TargetScore, combos, State.History.Length, State.Winner,
                 [State.Scores[0], State.Scores[1]], State.EndReason,
-                [.. Seats.Select(s => new GameRecordSeat(s.Name, s.Kind, s.UserId, s.BotName))]);
+                [.. Seats.Select(s => new GameRecordSeat(s.Name, s.Kind, s.UserId, s.BotName))], Hints);
         }
     }
 
@@ -359,7 +397,15 @@ public sealed record SeatView(int Seat, string? Name, string? Kind, bool Online)
 public sealed record ClockView(int? Seat, int MoveLeftMs, int[] ReserveLeftMs, int MoveSeconds, DateTimeOffset ServerNow);
 
 /// <summary>What a client (browser, bot, AI agent) receives. <see cref="View"/> holds the legal actions.</summary>
-public sealed record Observation(string GameId, int Revision, string Status, SeatView[] Seats, ClockView? Clock, PlayerView View, IReadOnlyList<BotNote>? BotNotes = null);
+/// <summary>
+/// What a client (browser, bot, AI agent) receives. <see cref="View"/> holds the legal actions. <see cref="Hints"/>: this seat
+/// gets hints in this match; <see cref="Hint"/>: the hint for the current position, once the bot has worked it out.
+/// </summary>
+public sealed record Observation(string GameId, int Revision, string Status, SeatView[] Seats, ClockView? Clock, PlayerView View,
+    IReadOnlyList<BotNote>? BotNotes = null, bool? Hints = null, HintView? Hint = null);
+
+/// <summary>What the strong bot would do at <see cref="Version"/> in the place of <see cref="Seat"/>, with its reason.</summary>
+public sealed record HintView(int Seat, int Version, string ActionId, Explanation? Explanation);
 
 /// <summary>A deduction of a bot: <see cref="Place"/> is "opponent" (a card in the viewer's hand) or "stock"; <see cref="Why"/> is a reason code (<c>CardReasons</c>).</summary>
 public sealed record BotNote(int Hand, int Trick, string Card, string Place, string Why);

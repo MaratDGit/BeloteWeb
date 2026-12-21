@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Dashboard as Data } from './api'
-import { BOT_LABEL } from './cards'
+import { botStatLabel } from './cards'
 
 const pct = (w: number, g: number) => (g ? Math.round((w / g) * 100) : 0)
 
@@ -197,7 +197,7 @@ export function DashboardPage() {
             d.byBot.map((b) => (
               <RateRow
                 key={b.bot}
-                name={BOT_LABEL[b.bot] ?? b.bot}
+                name={botStatLabel(b.bot)}
                 games={b.games}
                 wins={b.wins}
                 extra={b.games > 0 ? `разница очков ${b.avgScoreDiff > 0 ? '+' : ''}${b.avgScoreDiff}` : undefined}

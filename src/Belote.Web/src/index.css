@@ -1886,3 +1886,103 @@ button:disabled {
 .live-hand-bad {
   border-color: #c0392b;
 }
+
+/* ---- hints of the strong bot (a game created «с подсказками») */
+.my-hand.turn .hand-card.playable.hinted,
+.hand-card.hinted {
+  transform: rotate(var(--rot)) translateY(calc(var(--lift) - 16px));
+  box-shadow:
+    0 0 0 3px #7fd6ff,
+    0 0 18px 4px rgba(127, 214, 255, 0.75),
+    0 8px 18px rgba(0, 0, 0, 0.35);
+  z-index: 4;
+  animation: deal-in 0.45s both;
+}
+.action.hinted,
+.seg-btn.hinted {
+  box-shadow:
+    0 0 0 3px #7fd6ff,
+    0 0 14px 3px rgba(127, 214, 255, 0.7);
+}
+@media (max-width: 1000px) {
+  .hint-float {
+    position: absolute;
+    top: 128px; /* under the opponent (name, clock, cards) */
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(92%, 520px);
+    z-index: 20;
+  }
+  .hint-float .hint-bot {
+    background: rgba(4, 22, 14, 0.75);
+    border-radius: 14px;
+    padding: 6px 8px;
+  }
+  .hint-float .hint-bot.off {
+    background: none;
+  }
+}
+/* the hint smiley (HintBot.tsx: the yellow bot of the air, liveBot.css) */
+.hint-bot {
+  max-width: 560px;
+  margin: 0;
+  align-items: flex-start;
+  animation: pop-in 0.3s both;
+}
+.hint-bot .live-bot-who {
+  width: 70px;
+}
+.hint-bot-talk {
+  flex: 1;
+  min-width: 0;
+}
+.hint-bot .live-bot-bubble {
+  opacity: 0.9;
+}
+.hint-bot.speaking .live-bot-bubble {
+  opacity: 1;
+}
+.hint-bot-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hint-why {
+  margin-left: 8px;
+  border: none;
+  background: none;
+  color: #1f6fb2;
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0;
+}
+.hint-bot.off,
+.hint-bot.quiet-bot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  min-height: 0;
+}
+.hint-bot.off {
+  justify-content: flex-end;
+}
+.hint-more {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(10, 40, 60, 0.85);
+  font-size: 13px;
+}
+.hint-more p {
+  margin: 0 0 6px;
+}
+.hint-facts {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.hint-tag {
+  color: #7fd6ff;
+}

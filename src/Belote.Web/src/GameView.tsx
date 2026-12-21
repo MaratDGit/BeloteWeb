@@ -3,6 +3,7 @@ import type { BotNote, EventView, HandResultView, LegalAction, Observation, Play
 import { END_REASON, SUIT_NAME, SUIT_SYMBOL, actionLabel, cardLabel, combinationLabel, eventText, isRed, isRedSuit, noteReasonText, settingsText } from './cards'
 import { PlayingCard } from './PlayingCard'
 import { ReviewView } from './ReviewView'
+import { HintBot } from './HintBot'
 
 /** Live game over the seat WebSocket (reconnects automatically; the server keeps the seat for 240 s). */
 function useGameSocket(ticket: SeatTicket) {
@@ -191,6 +192,15 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
   const held = useHeldTrick(v)
   const [showHistory, setShowHistory] = useState(false)
   const [showReview, setShowReview] = useState(false)
+  const [showHints, setShowHints] = useState(() => localStorage.getItem('belote.hints.show') !== '0')
+  // the person's desktop bot (agent) says the hints itself: the page's smiley keeps quiet meanwhile
+  const desktopBot = useDesktopBot(!!obs?.hints && obs.status === 'Playing')
+  // one hint smiley only (its face's gradient has a fixed id): side panel on wide screens, over the table on narrow ones
+  const narrow = useNarrow()
+  const toggleHints = () => {
+    localStorage.setItem('belote.hints.show', showHints ? '0' : '1')
+    setShowHints(!showHints)
+  }
 
   // The game is gone (server restarted / stale link): back to the lobby instead of connecting forever.
   useEffect(() => {
@@ -240,6 +250,22 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
   const shareUrl = `${location.origin}/?game=${obs.gameId}`
   const myTurn = v.yourTurn && obs.status === 'Playing'
   const n = v.hand.length
+  // the strong bot's hint for this very position (a game with hints), unless the person hid the hints
+  const hint = obs.hints && showHints && myTurn && obs.hint?.version === v.version ? obs.hint : undefined
+  const hintedAction = hint ? v.legalActions.find((a) => a.id === hint.actionId) : undefined
+  // wide screens: at the top of the side panel; narrow ones (side panel folded): over the top of the table
+  const hintBox =
+    obs.hints &&
+    obs.status === 'Playing' &&
+    (showHints ? (
+      <HintBot game={obs.gameId} hint={hint} action={hintedAction} myTurn={myTurn} desktopBot={desktopBot} onHide={toggleHints} />
+    ) : (
+      <div className="hint-bot off">
+        <button className="ghost small" onClick={toggleHints}>
+          🙂 Показать подсказки
+        </button>
+      </div>
+    ))
 
   return (
     <div className="game-page">
@@ -401,7 +427,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
                     dimmed={plays.length > 0 && !canPlay}
                     trump={c.endsWith(trumpSuit ?? '#')}
                     tag={p?.belote ? 'Блот' : undefined}
-                    className="deal-in hand-card"
+                    className={`deal-in hand-card ${hintedAction?.type === 'play' && hintedAction.card === c ? 'hinted' : ''}`}
                     style={{
                       animationDelay: `${i * 70}ms`,
                       ['--rot' as string]: `${(i - (n - 1) / 2) * 3.5}deg`,
@@ -426,9 +452,9 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
                 {v.contractor === me && <span className="badge gold">вы взяли козырь</span>}
               </div>
               <div className="actions">
-                {bidding.length > 0 && <BiddingBar actions={bidding} onAct={act} />}
+                {bidding.length > 0 && <BiddingBar actions={bidding} onAct={act} hinted={hintedAction?.id} />}
                 {extras.map((a) => (
-                  <button key={a.id} className={`action ${a.type === 'show' ? 'gold' : ''}`} onClick={() => act(a)}>
+                  <button key={a.id} className={`action ${a.type === 'show' ? 'gold' : ''} ${hintedAction?.id === a.id ? 'hinted' : ''}`} onClick={() => act(a)}>
                     {actionLabel(a)}
                   </button>
                 ))}
@@ -443,6 +469,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
             </div>
             {error && <div className="error-toast">{error}</div>}
           </section>
+          {hintBox && narrow && <div className="hint-float">{hintBox}</div>}
         </main>
 
         {showHistory && <div className="side-backdrop" onClick={() => setShowHistory(false)} />}
@@ -450,6 +477,7 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
           <button className="ghost side-close" onClick={() => setShowHistory(false)}>
             ✕ Закрыть
           </button>
+          {hintBox && !narrow && <div className="hint-side">{hintBox}</div>}
           <div className="scoreboard">
             <div className="sb-row">
               <span>{name(me)}</span>
@@ -583,8 +611,9 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
 }
 
 /** Bidding choices: take / pass, or a grid of suits (with / without the offered card) in the second round. */
-function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: LegalAction) => void }) {
+function BiddingBar({ actions, onAct, hinted }: { actions: LegalAction[]; onAct: (a: LegalAction) => void; hinted?: string }) {
   const [withCard, setWithCard] = useState(true)
+  const hintedChoose = actions.find((a) => a.id === hinted && a.type === 'choose')
   const take = actions.find((a) => a.type === 'take')
   const pass = actions.find((a) => a.type === 'pass')
   const choose = actions.filter((a) => a.type === 'choose')
@@ -593,7 +622,7 @@ function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: Leg
   return (
     <div className="bidding">
       {take && (
-        <button className="action gold big" onClick={() => onAct(take)}>
+        <button className={`action gold big ${take.id === hinted ? 'hinted' : ''}`} onClick={() => onAct(take)}>
           Беру
         </button>
       )}
@@ -601,10 +630,10 @@ function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: Leg
         <div className="choose-panel">
           {canChooseCard && (
             <div className="seg" role="group" aria-label="Предложенная карта">
-              <button className={`seg-btn ${withCard ? 'on' : ''}`} onClick={() => setWithCard(true)}>
+              <button className={`seg-btn ${withCard ? 'on' : ''} ${hintedChoose?.takeUpcard === true ? 'hinted' : ''}`} onClick={() => setWithCard(true)}>
                 С картой
               </button>
-              <button className={`seg-btn ${!withCard ? 'on' : ''}`} onClick={() => setWithCard(false)}>
+              <button className={`seg-btn ${!withCard ? 'on' : ''} ${hintedChoose && !hintedChoose.takeUpcard ? 'hinted' : ''}`} onClick={() => setWithCard(false)}>
                 Без карты
               </button>
             </div>
@@ -614,7 +643,7 @@ function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: Leg
               const a = choose.find((x) => x.suit === s && (canChooseCard ? !!x.takeUpcard === withCard : true))
               return (
                 a && (
-                  <button key={s} className={`action suit-btn ${isRedSuit(s) ? 'red' : ''}`} onClick={() => onAct(a)}>
+                  <button key={s} className={`action suit-btn ${isRedSuit(s) ? 'red' : ''} ${hintedChoose?.suit === s ? 'hinted' : ''}`} onClick={() => onAct(a)}>
                     {s === 'NT' ? 'Бой' : SUIT_SYMBOL[s]}
                   </button>
                 )
@@ -624,7 +653,7 @@ function BiddingBar({ actions, onAct }: { actions: LegalAction[]; onAct: (a: Leg
         </div>
       )}
       {pass && (
-        <button className="action big" onClick={() => onAct(pass)}>
+        <button className={`action big ${pass.id === hinted ? 'hinted' : ''}`} onClick={() => onAct(pass)}>
           Пас
         </button>
       )}
@@ -651,4 +680,38 @@ function NotesSection({ title, places, notes }: { title: string; places: BotNote
       ))}
     </div>
   )
+}
+
+/** True while the person's desktop bot (the agent) runs: asked every 15 s while a game with hints is going. */
+function useDesktopBot(active: boolean) {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    if (!active) return
+    let gone = false
+    const ask = () =>
+      fetch('/api/live/desktop-bot')
+        .then((r) => (r.ok ? r.json() : { on: false }))
+        .then((d: { on: boolean }) => !gone && setOn(!!d.on))
+        .catch(() => {})
+    ask()
+    const t = setInterval(ask, 15000)
+    return () => {
+      gone = true
+      clearInterval(t)
+    }
+  }, [active])
+  return on
+}
+
+/** True on screens where the side panel is folded (the same width as the CSS: 1000 px). */
+function useNarrow() {
+  const query = '(max-width: 1000px)'
+  const [narrow, setNarrow] = useState(() => matchMedia(query).matches)
+  useEffect(() => {
+    const m = matchMedia(query)
+    const on = () => setNarrow(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return narrow
 }

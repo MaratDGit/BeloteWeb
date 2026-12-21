@@ -5,9 +5,12 @@ namespace Belote.Server.Games;
 
 public sealed record GameRecordSeat(string? Name, string? Kind, string? UserId, string? Bot);
 
-/// <summary>One finished match as the dashboards need it (kept in <c>data/games.jsonl</c>, independent of the database).</summary>
+/// <summary>
+/// One finished match as the dashboards need it (kept in <c>data/games.jsonl</c>, independent of the database).
+/// <see cref="Hints"/>: played with the strong bot's hints (counted apart against the bots: «Сильный бот (с подсказками)»).
+/// </summary>
 public sealed record GameRecord(string Code, DateTimeOffset FinishedAt, int TargetScore, string Combos, int Hands, int? Winner,
-    int[] Scores, string? EndReason, GameRecordSeat[] Seats);
+    int[] Scores, string? EndReason, GameRecordSeat[] Seats, bool Hints = false);
 
 public sealed record Tally(int Games, int Wins)
 {
@@ -98,7 +101,7 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
                         return new GameRecordSeat(s.Name, s.Kind, s.Kind == SeatKinds.Human ? users.IdByName(s.Name) ?? UserStore.AdminId : null, null);
                     }
                     All().Add(new GameRecord(g.Code, g.FinishedAt, g.TargetScore, "?", g.Hands, g.Winner, g.Scores, g.EndReason,
-                        [Seat(g.Seats[0]), Seat(g.Seats[1])]));
+                        [Seat(g.Seats[0]), Seat(g.Seats[1])], g.Hints));
                     added++;
                 }
                 _all = [.. All().OrderBy(x => x.FinishedAt)];
@@ -145,7 +148,7 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
         }
 
         // Every bot of the site is listed (empty when not played), the most played first.
-        var botGames = games.Where(g => g.Seats[1 - Me(g)].Kind == SeatKinds.Bot).ToLookup(g => g.Seats[1 - Me(g)].Bot ?? "bot");
+        var botGames = games.Where(g => g.Seats[1 - Me(g)].Kind == SeatKinds.Bot).ToLookup(g => (g.Seats[1 - Me(g)].Bot ?? "bot") + (g.Hints ? "+hints" : ""));
         var byBot = Belote.Engine.Bots.Names.Union(botGames.Select(grp => grp.Key))
             .Select(bot =>
             {

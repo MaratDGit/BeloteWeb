@@ -9,12 +9,13 @@ using Microsoft.Extensions.Options;
 
 namespace Belote.Server.Endpoints;
 
-public sealed record CreateGameRequest(string? Name, string? Opponent, string? Bot, string? Kind, RuleSet? Rules, ulong? Seed);
+/// <summary><see cref="Hints"/>: the people at the table get the strong bot's hints (a person's seat only; shown in the lobby).</summary>
+public sealed record CreateGameRequest(string? Name, string? Opponent, string? Bot, string? Kind, RuleSet? Rules, ulong? Seed, bool? Hints = null);
 public sealed record JoinRequest(string? Name, string? Kind);
 public sealed record SeatTicket(string GameId, int Seat, string Token);
 public sealed record ActionRequest(string ActionId, int? ExpectedVersion);
 public sealed record OpenGameDto(string GameId, string? Host, DateTimeOffset CreatedAt, int TargetScore,
-    bool CombinationsEnabled, bool FourOfAKindEnabled, bool HundredEnabled, int MoveSeconds, int ReserveSeconds, bool AllowNoTrump);
+    bool CombinationsEnabled, bool FourOfAKindEnabled, bool HundredEnabled, int MoveSeconds, int ReserveSeconds, bool AllowNoTrump, bool Hints);
 
 /// <summary>
 /// Game API — the same for browsers, built-in bots and external AI agents (docs/agent-protocol.md).
@@ -44,7 +45,7 @@ public static class GameEndpoints
             .Where(g => g.Status == SessionStatus.Waiting)
             .OrderByDescending(g => g.CreatedAt)
             .Select(g => new OpenGameDto(g.Id, g.Seats.FirstOrDefault(s => s.Taken)?.Name, g.CreatedAt, g.Rules.TargetScore,
-                g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.HundredEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds, g.Rules.AllowNoTrump)));
+                g.Rules.CombinationsEnabled, g.Rules.FourOfAKindEnabled, g.Rules.HundredEnabled, g.Rules.MoveSeconds, g.Rules.ReserveSeconds, g.Rules.AllowNoTrump, g.Hints)));
 
         // Create a game and take the first seat. opponent: "bot" (default) or "open" (wait for someone to join).
         api.MapPost("/games", (CreateGameRequest req, HttpContext http, GameManager games, Services.BotVersionStore versions) =>
@@ -68,7 +69,10 @@ public static class GameEndpoints
             if (opponent == "bot" && !Bots.Names.Contains(botName))
                 return Results.BadRequest(new { error = $"Unknown bot '{botName}'." });
 
-            var session = games.Create(rules, req.Seed);
+            // hints are for people only: an agent's game never has them
+            var hintBot = req.Hints == true && Kind(req.Kind) == SeatKinds.Human
+                ? Bots.Create("expert", GameManager.NewSeed(), versions.Active, BotWorkers) : null;
+            var session = games.Create(rules, req.Seed, hintBot);
             var seat = session.Claim(user?.Username ?? Clean(req.Name) ?? "Игрок", Kind(req.Kind), userId: user?.Id)!;
             if (opponent == "bot")
                 session.Claim($"Бот ({botName})", SeatKinds.Bot, Bots.Create(botName, GameManager.NewSeed() /* not derived from the match seed */, versions.Active /* the active bot version (settings → «Бот») */, BotWorkers), botName: botName);
@@ -137,7 +141,8 @@ public static class GameEndpoints
             var rows = new List<object>();
             foreach (var summary in await store.ListAsync(games ?? 50, ct))
             {
-                if (!summary.Seats.Any(s => s.Kind == wanted) || await store.LoadAsync(summary.Key, ct) is not { } g) continue;
+                // a match with hints: the people's decisions were the bot's advice as much as theirs
+                if (summary.Hints || !summary.Seats.Any(s => s.Kind == wanted) || await store.LoadAsync(summary.Key, ct) is not { } g) continue;
                 foreach (var d in MatchReplay.Decisions(g.Seed, g.Rules, g.Steps))
                 {
                     var seat = g.Seats[d.Seat];

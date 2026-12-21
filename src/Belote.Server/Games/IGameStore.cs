@@ -2,7 +2,10 @@ using Belote.Engine;
 
 namespace Belote.Server.Games;
 
-/// <summary>A finished match as it is kept for good: everything needed to replay it (seed + rules + every action).</summary>
+/// <summary>
+/// A finished match as it is kept for good: everything needed to replay it (seed + rules + every action). <see cref="Hints"/>:
+/// the people at the table saw the strong bot's hints, so their decisions are not theirs alone (left out of the training data).
+/// </summary>
 public sealed record FinishedGame(
     string Code,
     DateTimeOffset CreatedAt,
@@ -14,7 +17,8 @@ public sealed record FinishedGame(
     int[] Scores,
     int Hands,
     string? EndReason,
-    IReadOnlyList<JournalStep> Steps);
+    IReadOnlyList<JournalStep> Steps,
+    bool Hints = false);
 
 public sealed record FinishedSeat(int Index, string? Name, string? Kind);
 
@@ -36,7 +40,7 @@ public static class FinishedGames
 
 /// <summary>One line of the history list.</summary>
 public sealed record GameSummary(long Key, string Code, DateTimeOffset FinishedAt, IReadOnlyList<FinishedSeat> Seats,
-    int? Winner, int[] Scores, int Hands, int TargetScore, string? EndReason);
+    int? Winner, int[] Scores, int Hands, int TargetScore, string? EndReason, bool Hints = false);
 
 /// <summary>Where finished matches go. The default does nothing (games live in memory only).</summary>
 public interface IGameStore

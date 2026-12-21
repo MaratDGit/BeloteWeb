@@ -122,6 +122,18 @@ export interface Observation {
   view: PlayerView
   /** What the bot worked out about the unseen cards in this hand (only for a person playing a bot). */
   botNotes?: BotNote[]
+  /** This seat gets the strong bot's hints in this match (a game created with «Подсказки»). */
+  hints?: boolean
+  /** The hint for the current position, once the bot has worked it out (only for this seat, only while it is its turn). */
+  hint?: HintView
+}
+
+/** What the strong bot would do in the seat's place now (an id of view.legalActions) and why. */
+export interface HintView {
+  seat: number
+  version: number
+  actionId: string
+  explanation?: Explanation
 }
 
 export interface BotNote {
@@ -250,6 +262,8 @@ export interface OpenGame extends GameSettings {
   gameId: string
   host?: string
   createdAt: string
+  /** the people at the table get the strong bot's hints (who joins agrees to it) */
+  hints: boolean
 }
 
 /** Settings chosen when a game is created: sent as a partial RuleSet (the rest keeps the server defaults). */
@@ -399,8 +413,8 @@ export const api = {
   bots: () => request<string[]>('GET', '/api/bots'),
   expertDefaults: () => request<ExpertOptions>('GET', '/api/bots/expert/defaults'),
   openGames: () => request<OpenGame[]>('GET', '/api/games'),
-  create: (name: string, opponent: 'bot' | 'open', rules: GameSettings, bot?: string) =>
-    request<SeatTicket>('POST', '/api/games', { name, opponent, bot, rules }),
+  create: (name: string, opponent: 'bot' | 'open', rules: GameSettings, bot?: string, hints?: boolean) =>
+    request<SeatTicket>('POST', '/api/games', { name, opponent, bot, rules, hints }),
   history: () => request<HistoryItem[]>('GET', '/api/history?limit=1000'),
   deleteHistory: (key: number) => request<unknown>('DELETE', `/api/history/${key}`),
   join: (gameId: string, name: string) => request<SeatTicket>('POST', `/api/games/${gameId}/join`, { name }),

@@ -108,6 +108,10 @@ export const BOT_LABEL: Record<string, string> = {
   human: 'Бот «как человек»',
 }
 
+/** A bot of the dashboard: "expert", or "expert+hints" (the person played with the strong bot's hints: counted apart). */
+export const botStatLabel = (bot: string) =>
+  bot.endsWith('+hints') ? `${BOT_LABEL[bot.slice(0, -6)] ?? bot.slice(0, -6)} (с подсказками)` : (BOT_LABEL[bot] ?? bot)
+
 export const comboLabel = (s: GameSettings) =>
   !s.combinationsEnabled ? 'без комбинаций' : s.fourOfAKindEnabled ? 'все' : s.hundredEnabled === false ? 'без 100 и 4 карт' : 'без 4 карт'
 
@@ -259,9 +263,9 @@ export function explanationText(e: Explanation): string {
       const pass = e.passValue
       const lead = `Бот не видит ваших карт, поэтому ${e.samples} раз случайно «раздал» их соперника (с учётом того, что тот уже сказал) и в каждой раздаче разыграл партию до конца точной прикидкой. Комбинации соперника (терц, пятьдесят, сто, каре) тоже учтены: они следуют из ваших 6 карт и предложенной карты.`
       if (best && best.actionId === 'pass' && pass !== undefined)
-        return `${lead} Ни один контракт не оказался лучше паса${e.margin ? ` хотя бы на ${e.margin}` : ''}: пас в среднем даёт ${num(pass)}.`
+        return `${lead} Ни один контракт не оказался лучше паса${e.margin ? ` хотя бы на ${+e.margin.toFixed(2)}` : ''}: пас в среднем даёт ${num(pass)}.`
       if (best && pass !== undefined)
-        return `${lead} «${actionIdLabel(best.actionId)}» даёт в среднем ${num(best.value)}, пас — ${num(pass)}${e.margin ? `; контракт берут, только если он лучше паса больше чем на ${e.margin}` : ''}.`
+        return `${lead} «${actionIdLabel(best.actionId)}» даёт в среднем ${num(best.value)}, пас — ${num(pass)}${e.margin ? `; контракт берут, только если он лучше паса больше чем на ${+e.margin.toFixed(2)}` : ''}.`
       return lead
     }
     case 'play': {
@@ -292,5 +296,76 @@ export function explanationText(e: Explanation): string {
       if (a && b) return `${lead} «${actionIdLabel(a.actionId)}» в среднем лучше всех: ${num(a.value)}, следующий вариант «${actionIdLabel(b.actionId)}» — ${num(b.value)}.${decided}`
       return lead + decided
     }
+  }
+}
+
+/**
+ * One short line of why the strong bot advises this action (the hint during a game): the numbers it compared, in plain words.
+ * explanationText gives the whole reason.
+ */
+export function hintSummary(e: Explanation | undefined, label: (id: string) => string = actionIdLabel): string {
+  if (!e) return ''
+  const opts = e.options ?? []
+  const best = opts.find((o) => o.chosen)
+  const next = [...opts].filter((o) => !o.chosen).sort((a, b) => b.value - a.value)[0]
+  switch (e.kind) {
+    case 'forced':
+      return 'Другого хода нет.'
+    case 'declare':
+      return 'Комбинацию стоит объявить: это только добавляет очки.'
+    case 'show':
+      return 'Покажите комбинации: показ засчитается.'
+    case 'concede':
+      return 'Раздача проиграна наверняка: сброс не меняет счёт.'
+    case 'bid':
+      if (best && e.passValue !== undefined && e.passValue !== null) {
+        if (best.actionId === 'pass') {
+          const top = opts.filter((o) => o.actionId !== 'pass').sort((a, b) => b.value - a.value)[0]
+          return top
+            ? `Пас даёт в среднем ${num(e.passValue)}, лучший контракт «${label(top.actionId)}» — ${num(top.value)}: мало.`
+            : `Пас даёт в среднем ${num(e.passValue)}.`
+        }
+        return `«${label(best.actionId)}» даёт в среднем ${num(best.value)}, пас — ${num(e.passValue)}.`
+      }
+      return ''
+    case 'play':
+      if (e.tieMargin && best) return `Ходы почти равны: «${label(best.actionId)}» — самая дешёвая карта из них.`
+      if (best && next) return `В среднем ${num(best.value)}, следующий вариант «${label(next.actionId)}» — ${num(next.value)}.`
+      return ''
+    default:
+      return ''
+  }
+}
+
+/**
+ * The whole reason of a hint, said to the person the bot advises (explanationText speaks of the bot playing against you).
+ * Empty when the short line says it all (forced, declare, show, concede).
+ */
+export function hintDetail(e: Explanation | undefined): string {
+  if (!e) return ''
+  const decided = (e.pointsWeight ?? 0) > 0.5 ? ' Партия уже решена, поэтому важны только очки этой раздачи.' : ''
+  const values = 'Оценка — средний итог раздачи для вас в условных единицах (учтён и шанс выиграть всю партию).'
+  switch (e.kind) {
+    case 'bid': {
+      const margin = e.margin ? ` Контракт стоит брать, только если он лучше паса больше чем на ${+e.margin.toFixed(2)}.` : ''
+      return `Карты соперника неизвестны, поэтому бот ${e.samples} раз раздал их случайно (с учётом того, что соперник уже сказал) и в каждой раздаче точно доиграл её до конца. Комбинации обеих сторон учтены.${margin} ${values}`
+    }
+    case 'play': {
+      const lead = e.samples > 0
+        ? `Бот ${e.samples} раз случайно раздал скрытые карты соперника (с учётом всего, что тот показал) и в каждой раздаче точно досчитал её до конца.`
+        : `Конец раздачи: бот перебрал ${e.worlds ? `все ${e.worlds} возможных рук` : 'все возможные руки'} соперника и для каждой точно досчитал раздачу до конца.`
+      const card = e.options?.find((o) => o.chosen)
+      const c = card ? `«${actionIdLabel(card.actionId)}»` : 'эту карту'
+      const rule =
+        e.trumpRule === 'last' ? ` У соперника козырей нет: ходите ${c}, а последний козырь берегите для последней взятки (+10).`
+        : e.trumpRule === 'spare' ? ` У соперника козырей нет: ходите ${c}, козырь и позже возьмёт любую взятку.`
+        : e.trumpRule === 'safe' ? ` Козырной валет может быть у соперника: не рискуйте девяткой или тузом козыря, ходите ${c}.`
+        : e.trumpRule === 'draw' ? ` Козырь ваш, а у соперника ещё могут быть козыри: ходите ${c}, чтобы выбить их.`
+        : e.tieMargin ? ` Несколько ходов почти равны, поэтому лучше самая дешёвая карта ${c}: козыри и ценные карты зря не тратятся.`
+        : ''
+      return `${lead}${rule}${decided} ${values}`
+    }
+    default:
+      return ''
   }
 }

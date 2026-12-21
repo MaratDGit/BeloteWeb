@@ -11,6 +11,12 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
   const [bot, setBot] = useState(me.settings.bot)
   const [error, setError] = useState<string>()
   const [dialog, setDialog] = useState<'open' | 'bot'>()
+  // the strong bot's hints during the game (remembered on this device)
+  const [hints, setHints] = useState(() => localStorage.getItem('belote.hints') === '1')
+  const chooseHints = (on: boolean) => {
+    setHints(on)
+    localStorage.setItem('belote.hints', on ? '1' : '0')
+  }
 
   // Defaults changed in the settings popup → the form follows.
   useEffect(() => {
@@ -89,7 +95,11 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
                     </td>
                     <td className="muted hide-sm">{g.gameId}</td>
                     <td>до {g.targetScore}</td>
-                    <td>{comboLabel(g)}{g.allowNoTrump === false ? " · без боя" : ""}</td>
+                    <td>
+                      {comboLabel(g)}
+                      {g.allowNoTrump === false ? ' · без боя' : ''}
+                      {g.hints && <span className="hint-tag" title="Оба игрока видят подсказки сильного бота"> · с подсказками</span>}
+                    </td>
                     <td className="hide-sm">{timerText(g)}</td>
                     <td>
                       {g.host === me.username ? (
@@ -127,11 +137,28 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
                 onChange={(p) => setSettings({ ...settings, ...p })}
                 onBot={setBot}
               />
+              <div className="setting">
+                <span className="muted">Подсказки сильного бота</span>
+                <div className="bot-choice">
+                  {[false, true].map((on) => (
+                    <button key={String(on)} type="button" className={`chip ${hints === on ? 'on' : ''}`} onClick={() => chooseHints(on)}>
+                      {on ? 'С подсказками' : 'Без подсказок'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {hints && (
+                <div className="muted small">
+                  {dialog === 'bot'
+                    ? 'На каждом вашем ходу сильный бот подскажет, что бы он сделал на вашем месте и почему. Партия считается в статистике отдельно.'
+                    : 'Подсказки увидят оба игрока: кто присоединится, увидит в списке игр «с подсказками». Партия считается в статистике отдельно.'}
+                </div>
+              )}
               <div className="muted small">{settingsText(rules)}</div>
               {error && <div className="form-error">{error}</div>}
               <button
                 className="primary wide"
-                onClick={() => run(() => (dialog === 'bot' ? api.create(me.username, 'bot', rules, bot) : api.create(me.username, 'open', rules)))}
+                onClick={() => run(() => (dialog === 'bot' ? api.create(me.username, 'bot', rules, bot, hints) : api.create(me.username, 'open', rules, undefined, hints)))}
               >
                 {dialog === 'bot' ? 'Играть' : 'Создать'}
               </button>

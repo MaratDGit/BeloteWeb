@@ -221,7 +221,7 @@ function pupils(mood: Mood, toward: 1 | -1) {
 }
 
 /** The bottom player's bot: a round yellow smiley with one antenna (the agent's desktop bot draws the same face, DesktopBotWindow.cs). */
-function SunFace({ mood, talking }: { mood: Mood; talking: boolean }) {
+export function SunFace({ mood, talking }: { mood: Mood; talking: boolean }) {
   return (
     <div className={`live-bot-face lb-${mood}${talking ? ' talking' : ''}`} aria-hidden>
       <svg viewBox="0 0 64 72" width="60" height="68">

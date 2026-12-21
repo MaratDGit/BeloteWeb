@@ -25,7 +25,7 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
 
     public GameSession? Get(string id) => _sessions.TryGetValue(id, out var s) ? s : null;
 
-    public GameSession Create(RuleSet? rules, ulong? seed)
+    public GameSession Create(RuleSet? rules, ulong? seed, IBot? hintBot = null)
     {
         var id = NewId();
         if (seed is not null && !AllowClientSeed)
@@ -34,7 +34,7 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
             seed = null;
         }
         var actualSeed = seed ?? NewSeed();
-        var session = new GameSession(id, BeloteGame.NewMatch(actualSeed, rules), time);
+        var session = new GameSession(id, BeloteGame.NewMatch(actualSeed, rules), time) { Hints = hintBot is not null, HintBot = hintBot };
         session.Changed += DriveBots;
         session.Changed += SaveWhenFinished;
         _sessions[id] = session;
@@ -78,6 +78,7 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
     private void DriveBots(GameSession session)
     {
         if (session.Status != SessionStatus.Playing) return;
+        DriveHint(session);
         var toAct = session.State.ToAct;
         if (toAct is null) return;
         var seat = session.Seats[toAct.Value];
@@ -100,6 +101,26 @@ public sealed class GameManager(TimeProvider time, ILogger<GameManager> log, ICo
             catch (Exception ex)
             {
                 log.LogError(ex, "Bot failed in game {Game}", session.Id);
+            }
+        });
+    }
+
+    /// <summary>A person to act in a match with hints: the strong bot works out its move for them from their own view, at once.</summary>
+    private void DriveHint(GameSession session)
+    {
+        if (session.TryScheduleHint() is not { } seat) return;
+        var version = session.State.Version;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var view = session.Observe(seat).View;
+                if (view.LegalActions.Count == 0 || view.Version != version) return;
+                session.SetHint(seat.Index, version, session.HintBot!.Decide(view));
+            }
+            catch (Exception ex)
+            {
+                log.LogError(ex, "Hint failed in game {Game}", session.Id);
             }
         });
     }

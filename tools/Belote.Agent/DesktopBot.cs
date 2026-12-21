@@ -74,7 +74,7 @@ public sealed class DesktopBot : IDisposable
     public string? LineText { get; private set; } = "Привет! Я комментирую вашу игру — за нижнего игрока. Жду игру.";
     public string Mood { get; private set; } = "talk";
     public bool Speaking { get; private set; }
-    public bool Sleepy => _idle || !_live;
+    public bool Sleepy => _idle || (!_live && !_playingHere);
     public bool Offline { get; private set; }
     /// <summary>the bot has the site's commentary (the build carries it)</summary>
     public bool HasCommentary => _commentary is not null;
@@ -83,6 +83,9 @@ public sealed class DesktopBot : IDisposable
     private HashSet<string>? _seen;
     private string? _game;
     private bool _live;
+    /// <summary>the person plays a game with hints on the site itself (not the other site on the air)</summary>
+    private bool _playingHere;
+    private readonly Jint.Native.JsValue? _hintJs;
     private bool _idle;
     private readonly List<Remark> _queue = [];
     private bool _busy;
@@ -107,6 +110,8 @@ public sealed class DesktopBot : IDisposable
                 _js = new Engine(o => o.TimeoutInterval(TimeSpan.FromSeconds(5)));
                 _js.Execute(new StreamReader(s).ReadToEnd());
                 _commentary = _js.GetValue("beloteCommentary");
+                _hintJs = _js.GetValue("beloteHint");
+                if (_hintJs.IsUndefined()) _hintJs = null;
             }
             else Log.Write("bot: this build has no commentary");
         }
@@ -151,7 +156,9 @@ public sealed class DesktopBot : IDisposable
                 var remarks = await Task.Run(() => Lines(json));
                 Take(g.GetString()!, remarks);
             }
-            if (Offline || wasLive != _live)
+            var wasHere = _playingHere;
+            await PollHintAsync();
+            if (Offline || wasLive != _live || wasHere != _playingHere)
             {
                 Offline = false;
                 Raise();
@@ -170,6 +177,44 @@ public sealed class DesktopBot : IDisposable
         // a changed table arrived while this answer was on its way: ask again at once
         if (_again) await PollAsync();
     }
+
+    /// <summary>
+    /// The strong bot's hint for the person's game with hints on the site: said as soon as it is there, ahead of the commentary;
+    /// a hint of a position that is gone (the person moved) is dropped from the queue.
+    /// </summary>
+    private async Task PollHintAsync()
+    {
+        if (_hintJs is null) return;
+        string json;
+        try
+        {
+            json = await _site.HintAsync();
+        }
+        catch (HttpRequestException)
+        {
+            // a site without hints (older build): only the commentary
+            _playingHere = false;
+            return;
+        }
+        using var doc = JsonDocument.Parse(json);
+        _playingHere = doc.RootElement.TryGetProperty("playing", out var p) && p.GetBoolean();
+        var line = await Task.Run(() =>
+        {
+            lock (_jsLock)
+            {
+                var text = _js!.Invoke(_hintJs, json).AsString();
+                return text == "null" ? null : JsonSerializer.Deserialize<Remark>(text, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            }
+        });
+        _queue.RemoveAll(q => q.Key.StartsWith("hint-") && q.Key != line?.Key);
+        if (line is null || !_hintsSaid.Add(line.Key)) return;
+        if (_hintsSaid.Count > 200) _hintsSaid.Clear();
+        _queue.Insert(0, line);
+        Pump();
+        Prepare();
+    }
+
+    private readonly HashSet<string> _hintsSaid = [];
 
     private readonly object _jsLock = new();
     private long _slowestJs;
