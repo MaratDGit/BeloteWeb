@@ -142,7 +142,7 @@ C* +0.076 ± 0.092 units (z 1.6), match wins +1.0% ± 1.2%; `expert:infer=1` +0.
 - The base bot beats `human` (the owner's bidding style) by +0.7 units per hand, 56–58% of matches.
 - Next gains must come from new methods (the learned bidding evaluator, `Belote.Learn`), not from these switches.
 
-## Knockout of 100 candidates (prepared 2026-12-18, not run yet)
+## Knockout of 100 candidates (run 2026-12-18..21)
 
 Owner's request: 100 bots with different settings (internal only, never in the UI or the settings popup), a knockout
 bracket where each match is 1000 games, many matches in parallel, the loser leaves; one champion that beats bots and
@@ -185,4 +185,33 @@ jobs at once): 99 matches × 500 pairs ≈ 125 runner-hours if every match were 
 runner-hours (most matches extended), at most ≈ 1000; plus the gauntlet ≈ 25. Wall time ≈ 1–2 days (≈ 50 h at most);
 the workflow starts every next stage itself, a stopped stage resumes with `knockout` = the id of the last run whose `decide` job finished.
 
-Results: (to be added after the run)
+**Results** (finished 2026-12-21 04:36 UTC, 62 h wall, 35 self-dispatched stages from
+[run 50310669987](https://github.com/MaratDGit/BeloteWeb/actions/runs/50310669987) to
+[run 50719584028](https://github.com/MaratDGit/BeloteWeb/actions/runs/50719584028); full tables in its `knockout-state`
+artifact, `summary.md`). 99 matches, 324 500 pairs (649 000 games) plus 12 000 pairs in the gauntlet. One job hit a GitHub
+503 at checkout (stage 2); its seeds were replayed by the next stage. Stages 2.. ran on commits with `voidctl` / `ntmargin`
+added (both off by default and in every candidate, so no candidate changed).
+
+- As expected, mostly ties: **55 of 99 matches went to 4000 pairs and ended "tie at the cap"**; only 9 were decided in the
+  first 1000 games (clearly bad settings, e.g. K010 −0.44, K074 −0.37, K067 −0.33 units per hand).
+- K000 (the defaults) beat K006 (+0.16, decided) and lost K063 at the cap (−0.03 ± 0.08, a tie). K001 (defaults +
+  `infer=1`) reached the semi-final (beat K028 +0.18, K088 +0.21, K029 +0.19, all decided).
+- **Champion K022** won 7 rounds: K050 +0.19, K026 +0.16, K052 +0.15 (decided), K018 +0.04 (cap), K084 +0.09 (decided by
+  match wins), K038 +0.10 (decided), final K055 +0.07 ± 0.07 (cap).
+  `expert:margin=0.96,take=5.85,choose=4.57,infer=1,temp=3.68,keeptrump=1.83,sparetrump=0,safetrump=0.47,drawtrump=0,infoset=4`
+  (against the defaults: higher bid margin 0.96 vs 0.5, soft opponent model take 5.85 / choose 4.57 vs 5.25 / 5.0, play
+  inference on, keep the last trump longer, never spare / draw trumps by margin, exact endgame search from 4 tricks).
+  Same speed as the default (≈ 200 ms per move).
+
+Gauntlet (4000 pairs each, fresh seeds 109 000 000+, so no selection bias):
+
+| K022 against | units per hand (95%) | match wins (95%) | z units / wins |
+|---|---:|---:|---:|
+| `expert` (defaults) | **+0.086 ± 0.069** | 50.3% ± 0.6% | +2.4 / +1.1 |
+| `human` | +0.840 ± 0.103 | 56.6% ± 0.8% | +16.0 / +17.0 |
+| `greedy` | +4.406 ± 0.119 | 76.5% ± 0.8% | +72.8 / +65.3 |
+
+Conclusion: K022 meets the AGENTS.md rule against the defaults (units interval +0.017…+0.155, above zero), but the gain
+is small and match wins are not significant; against `human` it is about +0.1 units per hand better than the base bot's
+earlier +0.7–0.77 (round 1b / summary), within the noise of those runs. 100 random settings did not find a large jump: as
+in rounds 1–6, the next real gains must come from new methods. Adoption as the default: pending the owner's decision.
