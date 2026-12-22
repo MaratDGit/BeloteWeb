@@ -34,6 +34,15 @@ public sealed class SiteClient
         return r?.Need ?? [];
     }
 
+    /// <summary>The hall's table of created games (<see cref="HallReader"/>).</summary>
+    public async Task HallAsync(string tableJson)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var content = new StringContent(tableJson, System.Text.Encoding.UTF8, "application/json");
+        using var res = await _http.PostAsync("api/agent/hall", content, cts.Token);
+        res.EnsureSuccessStatusCode();
+    }
+
     public async Task SpritesAsync(string spritesJson)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));

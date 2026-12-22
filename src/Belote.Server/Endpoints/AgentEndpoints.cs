@@ -12,6 +12,7 @@ public sealed record AgentLiveRequest(System.Text.Json.JsonElement Snapshot, lon
 public sealed record AgentSpritesRequest(Dictionary<string, string>? Sprites);
 public sealed record LabelRequest(string? Fp, string? Code);
 public sealed record FinishRequest(bool Save);
+public sealed record OwnIdRequest(string? Id);
 
 /// <summary>
 /// The desktop agent (tray program, Windows): its download for a signed-in user (a zip with the exe and this computer's key),
@@ -86,6 +87,18 @@ public static class AgentEndpoints
         agent.MapPost("/live/end", (HttpContext http, LiveStore live) =>
         {
             live.End(((AgentToken)http.Items[Item]!).UserId);
+            return Results.Ok(new { ok = true });
+        });
+
+        // The table of created games in the other site's hall (agent 0.6.4+): only the latest one is kept, in memory.
+        agent.MapPost("/hall", (Belote.Live.HallTable table, HttpContext http, Belote.Live.HallBoard hall, OpponentStore opponents, TimeProvider time) =>
+        {
+            if (table.Rows?.Count > Belote.Live.HallBoard.MaxRows || table.Popups?.Count > 20 || (table.Rows is null && table.Popups is null)) return Results.BadRequest(new { error = "Bad table." });
+            var userId = ((AgentToken)http.Items[Item]!).UserId;
+            // who joined the person's table: for their own games only, not for the table everybody sees
+            opponents.Hall(userId, table, time.GetUtcNow());
+            var shown = table with { Popups = null };
+            if (table.Rows is not null) hall.Update(userId, shown, JsonSerializer.Serialize(shown), time.GetUtcNow());
             return Results.Ok(new { ok = true });
         });
 
@@ -187,6 +200,15 @@ public static class AgentEndpoints
         // the person's desktop bot runs (it asked the site within 45 s): the game page's hint smiley keeps quiet, the desktop bot says the hints
         view.MapGet("/desktop-bot", (HttpContext http, LiveStore live, TimeProvider time) =>
             Results.Ok(new { on = live.DesktopBotOn(AuthEndpoints.Current(http)!.Id, time.GetUtcNow()) }));
+        // «Столы тото»: the hall's table is the same for everybody, so every signed-in person sees it ({} = no agent sent one yet)
+        view.MapGet("/hall", (long? since, Belote.Live.HallBoard hall, TimeProvider time) =>
+            hall.Current(time.GetUtcNow(), since) is { } h ? Results.Ok(h) : Results.Ok(new { }));
+        // the person's own ID on the other site: finds the opponent when the person joins somebody's table
+        view.MapGet("/own-id", (HttpContext http, OpponentStore opponents) => Results.Ok(new { id = opponents.OwnId(AuthEndpoints.Current(http)!.Id) }));
+        view.MapPut("/own-id", (OwnIdRequest req, HttpContext http, OpponentStore opponents) =>
+            opponents.SetOwnId(AuthEndpoints.Current(http)!.Id, req.Id)
+                ? Results.Ok(new { id = opponents.OwnId(AuthEndpoints.Current(http)!.Id) })
+                : Results.BadRequest(new { error = "ID — это число, например 100123456." }));
         view.MapGet("/{id}", (string id, long? since, HttpContext http, LiveStore live, TimeProvider time) =>
         {
             var g = live.Get(AuthEndpoints.Current(http)!, id, time.GetUtcNow());

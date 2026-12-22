@@ -246,7 +246,7 @@ function Signed({ me, setMe }: { me: Me; setMe: (m: Me | null) => void }) {
         {page === 'dashboard' && <DashboardPage />}
         {page === 'games' && <LobbyPage me={me} onEnter={enter} />}
         {page === 'history' && <HistoryPage isAdmin={isAdmin} />}
-        {page === 'live' && <LivePage isAdmin={isAdmin} meId={me.id} setLeaveGuard={setLeaveGuard} />}
+        {page === 'live' && <LivePage isAdmin={isAdmin} meId={me.id} meName={me.username} setLeaveGuard={setLeaveGuard} />}
         {page === 'users' && <UsersPage />}
       </main>
 

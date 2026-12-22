@@ -441,6 +441,11 @@ export const api = {
   setUserDisabled: (id: string, disabled: boolean) => request<unknown>('POST', `/api/admin/users/${id}/disabled`, { disabled }),
 
   liveList: () => request<LiveInfo[]>('GET', '/api/live'),
+  /** the hall's table of created games; {} = no agent has sent one yet */
+  liveHall: (since?: number) => request<Partial<HallState>>('GET', `/api/live/hall${since === undefined ? '' : `?since=${since}`}`),
+  /** the person's own ID on the other site (typed in or learned) */
+  liveOwnId: () => request<{ id?: string | null }>('GET', '/api/live/own-id'),
+  liveSetOwnId: (id: string) => request<{ id?: string | null }>('PUT', '/api/live/own-id', { id }),
   liveGet: (id: string, since?: number) => request<LiveFrame>('GET', `/api/live/${encodeURIComponent(id)}${since === undefined ? '' : `?since=${since}`}`),
   liveRecordings: () => request<LiveRecording[]>('GET', '/api/live/recordings'),
   liveRecording: (game: string) => request<LiveRecordingData>('GET', `/api/live/recordings/${encodeURIComponent(game)}`),
@@ -485,8 +490,29 @@ export interface LiveInfo {
   recordingState: 'live' | 'saved' | null
   /** why a saved game was saved: button, surrender (a player surrendered / the time ran out), left (no frames for a minute) */
   savedHow?: SavedHow | null
+  /** the opponent's ID on the other site, when it was found */
+  opponent?: string | null
 }
 export type SavedHow = 'button' | 'surrender' | 'left'
+/** One created game in the other site's hall, texts as that site shows them; status 3 = waits for an opponent, 4 = being played. */
+export interface HallRow {
+  status: string
+  type: string
+  time: string
+  target: string
+  player1: string
+  score: string
+  player2: string
+  conditions: { icon: string; text: string }[]
+  stake: string
+}
+export interface HallState {
+  rev: number
+  live: boolean
+  updated: string
+  /** missing = the same as at the revision asked with */
+  table?: { tables?: number | null; filters: string[]; rows: HallRow[] }
+}
 export interface LiveCard {
   fp: string | null
   x: number
@@ -526,6 +552,8 @@ export interface LiveRecording {
   /** from the first deal of the match to the end (a game joined in the middle is not) */
   complete: boolean
   hands: number
+  /** the opponent's ID on the other site (the person's own games only; missing = not found) */
+  opponent?: string | null
 }
 /** A recording turned into hands by the server (deal, bids, tricks), checked against the rules: problems = where it does not fit. */
 export type LiveSide = 'bottom' | 'top'

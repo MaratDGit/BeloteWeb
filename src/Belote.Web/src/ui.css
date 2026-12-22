@@ -1680,3 +1680,46 @@ body:has(.modal-backdrop) {
   background: rgba(0, 0, 0, 0.25);
   color: var(--text);
 }
+
+/* live mirror, tab «Столы тото»: the hall's table of created games */
+.hall-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.hall-head h3 { margin: 0; }
+.hall-live { color: #6fcf97; }
+.hall-old { opacity: 0.5; }
+.hall-table { font-variant-numeric: tabular-nums; }
+.hall-table tbody tr { animation: hall-new 1.6s ease-out; }
+.hall-table .hall-waits td { background: rgba(111, 207, 151, 0.1); }
+.hall-table .hall-waits td:last-child { color: #6fcf97; }
+.hall-table .hall-stake { text-align: right; font-weight: 600; }
+.hall-table th:nth-child(8) { text-align: right; }
+.hall-table th:last-child { text-align: right; }
+.hall-score { display: inline-block; animation: hall-score 1.6s ease-out; }
+.hall-cond { display: inline-block; margin-right: 6px; padding: 1px 7px; border: 1px solid var(--panel-border); border-radius: 9px; font-size: 0.88em; }
+@keyframes hall-new { from { background: rgba(232, 196, 106, 0.35); } }
+@keyframes hall-score { from { color: var(--gold); } }
+@media (prefers-reduced-motion: reduce) { .hall-table tbody tr, .hall-score { animation: none; } }
+/* fits half a screen too (the agent's Chrome is split with the other site) */
+.hall-table { font-size: 0.85em; }
+.hall-table th, .hall-table td { padding: 6px 5px; }
+.hall-table td:nth-child(7) { white-space: normal; }
+.hall-cond { margin: 1px 4px 1px 0; white-space: nowrap; }
+.live-opponent { color: var(--gold); font-variant-numeric: tabular-nums; user-select: text; }
+/* the page stays, only the rows scroll: title and filters above, the column names stick to the top of the rows */
+.hall-panel { display: flex; flex-direction: column; gap: 12px; }
+.hall-panel .games-table-wrap { overflow: auto; max-height: 75dvh; }
+.hall-table thead th { position: sticky; top: 0; z-index: 1; background: #181c22; border-bottom: 0; box-shadow: inset 0 -1px var(--panel-border); }
+.hall-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; }
+.hall-filters label { display: flex; flex-direction: column; gap: 3px; font-size: 0.78em; color: var(--muted); }
+.hall-filters select, .hall-filters input { height: 32px; padding: 0 8px; border: 1px solid var(--panel-border); border-radius: 8px; background: #14181f; color: var(--text); font: inherit; font-size: 13px; color-scheme: dark; }
+.hall-filters input { width: 84px; }
+.hall-filters .hall-player { width: 110px; }
+.hall-filters .on:not(.chip) { border-color: var(--gold); }
+.hall-filters .chip { height: 32px; padding: 0 12px; font-size: 13px; }
+.hall-played { margin-left: 4px; font-size: 0.85em; font-weight: 600; color: var(--gold); }
+@media (min-width: 801px) {
+  .content:has(.live-hall) { height: 100dvh; display: flex; flex-direction: column; padding-bottom: 24px; }
+  .live-hall { flex: 1; min-height: 0; }
+  .live-hall > .hall-panel { flex: 0 1 auto; min-height: 0; }
+  .hall-panel > * { flex: none; }
+  .hall-panel .games-table-wrap { flex: 0 1 auto; min-height: 180px; max-height: none; }
+}

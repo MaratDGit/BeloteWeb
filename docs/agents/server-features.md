@@ -205,6 +205,27 @@ Moves, bids and tricks are not turned into structure yet: the live mirror below 
 - Calls with `Authorization: Bearer <key>`: `GET /api/agent/latest`, `GET /api/agent/exe`, `POST /api/agent/ping {machine, version}`
   (the tab shows the computers that pinged since the server started), and the live-mirror calls below (`/api/agent/live`, `/live/sprites`, `/live/end`).
 
+**Table of created games (tab «Столы тото», agent 0.6.4+).** Once a second `HallReader` (called by `LiveReader`, same frames and
+connection) reads `table.table-lobby` in the hall frame: `data-status` ("3" = waits, "4" = being played; "3" stays for a moment after the
+second player sat down), type, time, target, players, score, conditions (`.tooltip-wrapper`: icon class + tooltip), stake, plus the filters
+that are on. The page's filters hide games from its table, so they are missing here too (the tab says so). Sent to `POST /api/agent/hall`
+when it changed or every 4 s, nothing is queued. `HallBoard` (pure, `src/Belote.Live`, memory only, tested) keeps the latest table per
+agent and shows one to every signed-in person: a live one (≤ 12 s old) first, then the fullest. `GET /api/live/hall?since=rev` (asked
+every second; no `table` in the answer = unchanged, `{}` = none yet). Armenian words are translated in `HallTable.tsx` (`WORDS`),
+unknown ones are shown as they are. The tab has its own filters (type, state, stake, target, time, condition, player, «С кем я играл» = the
+opponents of the person's own recordings; client only, localStorage `belote.hall.filters`); only the rows scroll. The table is read only while the hall page with it is in the agent's Chrome.
+
+**Opponent's ID of a recorded game (agent 0.6.5+).** The card table names nobody; the hall does. `HallReader` also sends the popups that
+name a player (`popups`: title, number of buttons, IDs, text; a popup closed before it was sent goes first; read twice a second).
+`OpponentTracker` (pure, `src/Belote.Live`, tested), one per person: an offer (≥ 2 buttons, exactly one ID that is not the person's) seen
+at most 2 min before the person's own game starts names the opponent; so does the person's own row in the hall's table with somebody in it
+(the person joined and waits for the owner), since the hall is gone once the card table opens. If the hall does stay, the row corrects the
+find 8 s after the start. Only with exactly one such row. The row needs the own ID: typed in by each person in the settings popup, tab «Totogaming» (`GET / PUT /api/live/own-id`)
+or learned from the offers (owner of the waiting row the joined player is in; two offers must agree). Unclear = nothing is stored. IDs are kept without the «/1» the site's table adds. `OpponentStore` keeps recording → ID in
+`data/live-opponents.json` (removed with the recording); `opponent` in `GET /api/live` and `/api/live/recordings`, shown in «Партии», the
+replay and on the air. Not for guests and history replays (`LiveStore.OwnGame`: a replay has `step-count`). The popup's markup was read from the
+hall's code (`GAME_OFFER`, a chunk loaded only when somebody joins), not seen on a live page yet (2026-12-22).
+
 **Live mirror (menu «Прямой эфир», agent 0.3.0+).** The agent (`LiveReader`, every 0.5 s while a Blot game frame is open) finds the
 games-provider targets in ITS Chrome (`/json`, one WebSocket per target, `CdpClient` = `Runtime.evaluate`, `Page.getFrameTree`, `Page.createIsolatedWorld`;
 nothing is clicked). **The table is NOT a target of its own**: `blot.skillgames-p2p.bet/game/game/?gameId=…` is an iframe inside the hall

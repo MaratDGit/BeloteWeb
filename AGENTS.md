@@ -52,6 +52,7 @@ src/
     Services/LiveStore.cs        live mirror: the agents' latest snapshots of another site's table, recordings
     Services/IntegrationSettings.cs  admin integration settings (data/integrations.json)
     Services/BotVersionStore.cs  versions of the bot's settings (data/bot-versions.json), one active: new games vs the bot use it
+    Services/OpponentStore.cs    opponents' IDs of the recorded games (data/live-opponents.json)
     Services/LiveHintService.cs  the strong bot's hint for the person's own table on the air (desktop bot, /api/agent/hint)
     Services/TelegramService.cs  Telegram bot: match results, keyword that opens the tunnel
     Services/TunnelService.cs    temporary Cloudflare quick tunnel (public https address for this server)
@@ -67,6 +68,7 @@ src/
     src/GameSettingsForm.tsx     the game settings form (target, combinations, clock, bot) used by the lobby and settings
     src/HistoryPage.tsx          finished matches, opens their review
     src/LivePage.tsx             «Прямой эфир»: live mirror of another site's table, recordings with recognised hands
+    src/HallTable.tsx            «Прямой эфир» → «Столы тото»: Totogaming's table of created games in real time
     src/hintRemark.ts            the strong bot's hint as a line (page smiley and the agent's desktop bot, games «с подсказками»)
     src/HintBot.tsx              the hint smiley at the table: the advice as text and voice, «Почему?»
     src/LiveBot.tsx              «Боты-комментаторы» on the air: two animated smileys (one per player) talk the recognised game (liveCommentary.ts)
@@ -80,6 +82,8 @@ src/
     src/ui.css                   app shell, login, dashboards, settings popup
   Belote.Live/                   PURE recognition of the live mirror: snapshots of the other site's table -> hands, bids, tricks,
                                  checked with the engine (LiveRecognizer; see docs/agents/server-features.md, "Live mirror");
+                                 HallBoard: the latest table of created games of the other site's hall;
+                                 OpponentTracker: the opponent's ID of the person's games, from the hall's popup and table;
                                  LivePosition: the hand going on rebuilt as the person's engine position (hints on the air)
 tests/
   Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, showing, scoring, clocks, solver / infoset

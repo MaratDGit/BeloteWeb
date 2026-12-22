@@ -3,14 +3,15 @@ import { api, type AgentInfo, type GameSettings, type Integrations, type Me } fr
 import { BotTab } from './BotSettings'
 import { GameSettingsForm, MOVE_MAX, MOVE_MIN, RESERVE_MAX, clamp } from './GameSettingsForm'
 
-type Tab = 'game' | 'bot' | 'agent' | 'tunnel' | 'telegram'
+type Tab = 'game' | 'toto' | 'bot' | 'agent' | 'tunnel' | 'telegram'
 
-/** Popup "Настройки": defaults of a new game (everybody); Cloudflare tunnel and Telegram (admin). */
+/** Popup "Настройки": defaults of a new game, the own ID on Totogaming, the agent (everybody); Cloudflare tunnel and Telegram (admin). */
 export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () => void; onSaved: (me: Me) => void }) {
   const [tab, setTab] = useState<Tab>('game')
   const isAdmin = me.role === 'admin'
   const tabs: { id: Tab; label: string }[] = [
     { id: 'game', label: 'Игра' },
+    { id: 'toto', label: 'Totogaming' },
     ...(isAdmin ? [{ id: 'bot' as const, label: 'Бот' }] : []),
     { id: 'agent', label: 'Агент' },
     ...(isAdmin ? [{ id: 'tunnel' as const, label: 'Туннель' }, { id: 'telegram' as const, label: 'Telegram' }] : []),
@@ -41,6 +42,7 @@ export function SettingsModal({ me, onClose, onSaved }: { me: Me; onClose: () =>
           </div>
           <div className="modal-body" role="tabpanel">
             {tab === 'game' && <GameTab me={me} onSaved={onSaved} />}
+            {tab === 'toto' && <TotoTab />}
             {tab === 'bot' && isAdmin && <BotTab />}
             {tab === 'agent' && <AgentTab />}
             {tab === 'tunnel' && isAdmin && <TunnelTab />}
@@ -89,6 +91,60 @@ function GameTab({ me, onSaved }: { me: Me; onSaved: (me: Me) => void }) {
       </div>
       {msg && <div className={msg.ok ? 'form-ok' : 'form-error'}>{msg.text}</div>}
     </div>
+  )
+}
+
+/** The person's own ID on Totogaming: with it the opponent is found also when the person joins somebody's table. */
+function TotoTab() {
+  const [saved, setSaved] = useState<string>()
+  const [value, setValue] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
+  const fail = (e: unknown) => setMsg({ ok: false, text: String((e as Error).message ?? e) })
+
+  useEffect(() => {
+    api
+      .liveOwnId()
+      .then((r) => {
+        setSaved(r.id ?? '')
+        setValue(r.id ?? '')
+      })
+      .catch(fail)
+  }, [])
+
+  async function save() {
+    try {
+      const id = (await api.liveSetOwnId(value)).id ?? ''
+      setSaved(id)
+      setValue(id)
+      setMsg({ ok: true, text: id ? 'Сохранено.' : 'ID убран.' })
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+    >
+      <p className="muted small">
+        По вашему ID сайт находит вас в таблице столов Totogaming и сохраняет в «Партиях» ID соперника, когда вы садитесь за чужой стол. В таблице к ID
+        добавлено «/1», здесь оно не нужно.
+      </p>
+      <label className="field">
+        <span>Мой ID на Totogaming</span>
+        <input value={value} placeholder="например, 100123456" inputMode="numeric" maxLength={20} autoComplete="off" onChange={(e) => setValue(e.target.value)} />
+      </label>
+      <div className="row-buttons">
+        <button className="primary small" disabled={saved === undefined || value.trim() === saved}>
+          Сохранить
+        </button>
+      </div>
+      {msg && <div className={msg.ok ? 'form-ok' : 'form-error'}>{msg.text}</div>}
+    </form>
   )
 }
 

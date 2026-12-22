@@ -33,7 +33,7 @@ public sealed class LiveSession(string id, string user)
     public string? RecordingState => Recording is null ? null : Saved ? "saved" : "live";
 }
 
-public sealed record LiveInfo(string Id, string User, long Rev, DateTimeOffset Updated, bool Live, int Cards, string? Recording, string? RecordingState, string? SavedHow);
+public sealed record LiveInfo(string Id, string User, long Rev, DateTimeOffset Updated, bool Live, int Cards, string? Recording, string? RecordingState, string? SavedHow, string? Opponent = null);
 /// <summary>One thing the recognition could not handle (see <see cref="Belote.Live.LiveIssue"/>); Kind = Problem | UnknownText | UnnamedCard | TrumpUnknown.</summary>
 public sealed record IssueEntry(string Kind, int? Hand, string Text, string Key, DateTimeOffset Time);
 
@@ -43,7 +43,7 @@ public sealed record GameIssues(string Game, string User, DateTimeOffset Checked
 public sealed record RecordingInfo(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames);
 
 /// <summary>A row of the «Партии» list: the recording and what the recognition says about it (<see cref="Belote.Live.LiveGame.Complete"/>).</summary>
-public sealed record RecordingRow(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames, bool Complete, int Hands);
+public sealed record RecordingRow(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames, bool Complete, int Hands, string? Opponent = null);
 
 /// <summary>
 /// The real-time mirror of a game played on another site. The agent reads the game frame in ITS Chrome and posts snapshots
@@ -52,7 +52,7 @@ public sealed record RecordingRow(string Game, string User, DateTimeOffset First
 /// (<c>data/live-cards.json</c>): drawings by fingerprint (sent once) and names given to fingerprints by the admin.
 /// A face-down card carries no fingerprint: the agent never reports what the page might hide behind a card back.
 /// </summary>
-public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
+public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<LiveStore> log)
 {
     private readonly object _lock = new();
     private readonly Dictionary<string, LiveSession> _sessions = [];
@@ -126,6 +126,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
                         s.Recording = name;
                         s.Saved = false;
                         s.SavedHow = null;
+                        opponents.RecordingStarted(userId, name, OwnGame(snapshot), seen);
                     }
                     Append(name, userName, seen, snapshot);
                     // a player surrendered (or the time ran out): the match is over, so it is saved at once
@@ -144,6 +145,12 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
             return need;
         }
     }
+
+    /// <summary>The person plays this game now: not watched as a guest, not a history replay (which has a step counter).</summary>
+    public static bool OwnGame(JsonElement snapshot) =>
+        !(snapshot.TryGetProperty("guest", out var g) && g.ValueKind == JsonValueKind.True) &&
+        snapshot.TryGetProperty("texts", out var texts) && texts.ValueKind == JsonValueKind.Array &&
+        !texts.EnumerateArray().Any(t => t.TryGetProperty("cls", out var c) && c.GetString() == "step-count");
 
     /// <summary>The page shows the bubble of a surrender or of the match time running out: the match is over.</summary>
     public static bool MatchOver(JsonElement snapshot) =>
@@ -232,6 +239,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
             log.LogError(ex, "Cannot move the recording {Name} away", name);
             return false;
         }
+        opponents.Forget(name);
         _frames.Remove(name);
         _recognized.Remove(name);
         _recCache.Remove(name + ".jsonl");
@@ -255,10 +263,10 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         }
     }
 
-    private static LiveInfo Info(LiveSession s, DateTimeOffset now) =>
+    private LiveInfo Info(LiveSession s, DateTimeOffset now) =>
         new(s.Id, s.User, s.Rev, s.Updated, s.Live && now - s.Updated < LiveFor,
             s.Snapshot.ValueKind == JsonValueKind.Object && s.Snapshot.TryGetProperty("cards", out var c) ? c.GetArrayLength() : 0,
-            s.Recording, s.RecordingState, s.Saved ? s.SavedHow : null);
+            s.Recording, s.RecordingState, s.Saved ? s.SavedHow : null, s.Recording is null ? null : opponents.Of(s.Recording));
 
     /// <summary>Recordings being written now and not finished: not listed among the games yet.</summary>
     private HashSet<string> OnAir() => _sessions.Values.Where(s => s.Recording is not null && !s.Saved).Select(s => s.Recording!).ToHashSet();
@@ -341,7 +349,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         Recordings(who).Select(r =>
         {
             var g = Analyze(r.Game);
-            return new RecordingRow(r.Game, r.User, r.First, r.Last, r.Frames, g?.Complete ?? false, g?.Hands.Count ?? 0);
+            return new RecordingRow(r.Game, r.User, r.First, r.Last, r.Frames, g?.Complete ?? false, g?.Hands.Count ?? 0, opponents.Of(r.Game));
         }).ToList();
 
     /// <summary>The recording as <c>{"labels":{...},"frames":[{t,user,snapshot},...]}</c> (raw JSON), or null.</summary>

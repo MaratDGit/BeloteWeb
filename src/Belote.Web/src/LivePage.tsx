@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { PlayingCard } from './PlayingCard'
 import { LiveBots } from './LiveBot'
+import { HallTable } from './HallTable'
 import './liveBot.css' // the bots' faces
 import { api, type LiveFrame, type LiveGameIssues, type LiveHand, type LiveHands, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSide, type LiveSnapshot } from './api'
 
@@ -9,7 +10,7 @@ const SUITS: [string, string][] = [['C', '♣'], ['D', '♦'], ['H', '♥'], ['S
 const prettyCode = (c: string) => c.slice(0, -1) + (SUITS.find(([k]) => k === c.slice(-1))?.[1] ?? '')
 const isRed = (c: string) => c.endsWith('D') || c.endsWith('H')
 
-type Tab = 'live' | 'games' | 'issues'
+type Tab = 'live' | 'hall' | 'games' | 'issues'
 
 type Score = { bottom: LiveScoreSide; top: LiveScoreSide }
 
@@ -82,14 +83,14 @@ function ScoreTable({ frames }: { frames: { t: string; snapshot: LiveSnapshot }[
 }
 
 /**
- * «Прямой эфир» has two tabs. «Прямой эфир» (the default): the table of the game on the air now, read by the desktop agent in its
+ * «Прямой эфир» has tabs. «Столы тото»: the other site's table of created games (HallTable). «Прямой эфир» (the default): the table of the game on the air now, read by the desktop agent in its
  * Chrome and drawn at the same places. «Партии»: the saved games, the list on the left and the selected game replayed on the right.
  * Cards the site has not been told the name of yet are marked: the admin clicks one and says which card it is (once per card).
  */
 /** Asked before the person leaves the page: true = held back (the page asks and calls `leave` if they go on). */
 export type LeaveGuard = (leave: () => void) => boolean
 
-export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; meId: string; setLeaveGuard: (g: LeaveGuard | null) => void }) {
+export function LivePage({ isAdmin, meId, meName, setLeaveGuard }: { isAdmin: boolean; meId: string; meName: string; setLeaveGuard: (g: LeaveGuard | null) => void }) {
   const [tab, setTab] = useState<Tab>('live')
   const [sessions, setSessions] = useState<LiveInfo[]>([])
   const [recordings, setRecordings] = useState<LiveRecording[]>([])
@@ -203,10 +204,13 @@ export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; m
   const onPick = isAdmin ? setPick : undefined
 
   return (
-    <div className={`stack live-page${tab === 'games' ? ' live-full' : ''}`}>
+    <div className={`stack live-page${tab === 'games' ? ' live-full' : tab === 'hall' ? ' live-hall' : ''}`}>
       <div className="bot-choice">
         <button type="button" className={`chip ${tab === 'live' ? 'on' : ''}`} onClick={() => setTab('live')}>
           Прямой эфир{sessions.some((s) => s.live) ? ' ●' : ''}
+        </button>
+        <button type="button" className={`chip ${tab === 'hall' ? 'on' : ''}`} onClick={() => setTab('hall')}>
+          Столы тото
         </button>
         <button type="button" className={`chip ${tab === 'games' ? 'on' : ''}`} onClick={() => setTab('games')}>
           Партии ({recordings.length})
@@ -236,6 +240,11 @@ export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; m
                   ))}
                 </div>
               )}
+              {sessions.find((s) => s.id === liveId)?.opponent && (
+                <div>
+                  Соперник: <b className="live-opponent">{sessions.find((s) => s.id === liveId)?.opponent}</b>
+                </div>
+              )}
               {liveId && (
                 <LiveView
                   key={liveId}
@@ -252,6 +261,8 @@ export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; m
           )}
         </section>
       )}
+
+      {tab === 'hall' && <HallTable recordings={recordings.filter((r) => r.user === meName)} />}
 
       {tab === 'games' && (
         <div className="live-layout">
@@ -288,6 +299,11 @@ export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; m
                     {r.game}
                     {r.complete && <span className="live-complete" title="С первой раздачи до конца матча"> полная</span>}
                   </b>
+                  {r.opponent && (
+                    <span className="small">
+                      Соперник: <b className="live-opponent">{r.opponent}</b>
+                    </span>
+                  )}
                   <span className="muted small">
                     {r.user} · {r.hands} разд. · {new Date(r.first).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {r.frames} кадров
                   </span>
@@ -299,7 +315,7 @@ export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; m
             ))}
           </section>
           {game ? (
-            <Replay key={game} game={game} at={at} labels={labels} onPick={onPick} isAdmin={isAdmin} />
+            <Replay key={game} game={game} opponent={recordings.find((r) => r.game === game)?.opponent} at={at} labels={labels} onPick={onPick} isAdmin={isAdmin} />
           ) : (
             <section className="panel live-empty">
               <div className="muted">Выберите партию слева.</div>
@@ -547,7 +563,7 @@ function LiveView({
 }
 
 /** A saved game replayed frame by frame. */
-function Replay({ game, at, labels, onPick, isAdmin }: { game: string; at?: string; labels: Record<string, string>; onPick?: (fp: string) => void; isAdmin: boolean }) {
+function Replay({ game, opponent, at, labels, onPick, isAdmin }: { game: string; opponent?: string | null; at?: string; labels: Record<string, string>; onPick?: (fp: string) => void; isAdmin: boolean }) {
   const [data, setData] = useState<LiveRecordingData>()
   const [i, setI] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -616,7 +632,14 @@ function Replay({ game, at, labels, onPick, isAdmin }: { game: string; at?: stri
         />
       </div>
       <div className="muted small">
-        партия {game} · кадр {i + 1} / {data.frames.length} · {new Date(frame.t).toLocaleTimeString('ru-RU')}
+        партия {game}
+        {opponent && (
+          <>
+            {' '}
+            · соперник <b className="live-opponent">{opponent}</b>
+          </>
+        )}{' '}
+        · кадр {i + 1} / {data.frames.length} · {new Date(frame.t).toLocaleTimeString('ru-RU')}
       </div>
       <Mirror snap={frame.snapshot} labels={all} onPick={onPick} dim={false} />
       <ScoreTable frames={data.frames} />

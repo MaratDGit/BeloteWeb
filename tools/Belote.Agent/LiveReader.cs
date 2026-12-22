@@ -19,6 +19,7 @@ public sealed class LiveReader(SiteClient site)
     private string _lastSig = "";
     private bool _live;
     private readonly LiveSender _sender = new(site);
+    private readonly HallReader _hall = new(site);
 
     public bool Live => _live;
     /// <summary>A changed table was sent to the site (on the UI thread): the desktop bot asks for the hands at once.</summary>
@@ -127,6 +128,8 @@ public sealed class LiveReader(SiteClient site)
         CdpClient? bestConn = null;
         int? bestCtx = null;
         var bestCards = 0;
+        var hallDue = _hall.Due();
+        string? hall = null;
         foreach (var t in targets)
         {
             try
@@ -155,6 +158,8 @@ public sealed class LiveReader(SiteClient site)
                         _contexts.Remove(key); // the frame navigated: a new world next time
                         continue;
                     }
+                    // the hall's table of created games is on the page around the card table
+                    if (hallDue && hall is null && await c.EvaluateStringAsync(HallReader.Script, TimeSpan.FromSeconds(2), ctx) is { } h && h != "null") hall = h;
                     if (json == "null") continue;
                     var n = Count(json);
                     if (n > bestCards)
@@ -172,6 +177,7 @@ public sealed class LiveReader(SiteClient site)
             }
         }
 
+        if (hall is not null) _hall.Post(hall);
         if (best is null)
         {
             Closed();
