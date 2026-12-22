@@ -118,7 +118,16 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
                 s.Rev++;
                 var name = RecordingName(userName, seen, snapshot);
                 if (s.Discarded is not null && s.Discarded != name) s.Discarded = null;
-                if (s.Discarded != name)
+                if (Replay(snapshot) && RecordedAsPlayed(name))
+                {
+                    // The person watches the replay of a game recorded while it was played: shown, but its recording stays as it is.
+                    finished = s.Saved ? null : s.Recording;
+                    s.Recording = null;
+                    s.Saved = false;
+                    s.SavedHow = null;
+                    opponents.RecordingStarted(userId, name, own: false, seen);
+                }
+                else if (s.Discarded != name)
                 {
                     if (name != s.Recording)
                     {
@@ -150,8 +159,29 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
     /// <summary>The person plays this game now: not watched as a guest, not a history replay (which has a step counter).</summary>
     public static bool OwnGame(JsonElement snapshot) =>
         !(snapshot.TryGetProperty("guest", out var g) && g.ValueKind == JsonValueKind.True) &&
+        snapshot.TryGetProperty("texts", out var texts) && texts.ValueKind == JsonValueKind.Array && !Replay(snapshot);
+
+    /// <summary>A replay from the site's history: it has a step counter.</summary>
+    private static bool Replay(JsonElement snapshot) =>
         snapshot.TryGetProperty("texts", out var texts) && texts.ValueKind == JsonValueKind.Array &&
-        !texts.EnumerateArray().Any(t => t.TryGetProperty("cls", out var c) && c.GetString() == "step-count");
+        texts.EnumerateArray().Any(t => t.TryGetProperty("cls", out var c) && c.GetString() == "step-count");
+
+    /// <summary>There is a recording of this game that begins as a game the person plays.</summary>
+    private bool RecordedAsPlayed(string name)
+    {
+        var path = Path.Combine(_logDir, name + ".jsonl");
+        try
+        {
+            if (!File.Exists(path) || File.ReadLines(path).FirstOrDefault(l => l.Length > 0) is not { } first) return false;
+            using var doc = JsonDocument.Parse(first);
+            return doc.RootElement.TryGetProperty("snapshot", out var snap) && snap.ValueKind == JsonValueKind.Object && OwnGame(snap);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException)
+        {
+            log.LogWarning(ex, "Unreadable recording {Name}", name);
+            return false;
+        }
+    }
 
     /// <summary>The page shows the bubble of a surrender or of the match time running out: the match is over.</summary>
     public static bool MatchOver(JsonElement snapshot) =>
@@ -365,9 +395,17 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
         {
             if (Analyze(r.Game) is not { } g) continue;
             var result = Belote.Live.LiveResults.Of(g);
+            var found = opponents.Find(r.Game);
+            // the site's own history (a win or none) is surer than the hands counted here
+            bool? won = found?.Win is { } paid ? paid > 0 : result?.Winner is { } w ? w == Belote.Live.Side.Bottom : null;
             list.Add(new Games.GameRecord(r.Game, r.Last, g.Target ?? 51, "?", g.Hands.Count,
-                result?.Winner is { } w ? (w == Belote.Live.Side.Bottom ? 0 : 1) : null, [result?.Bottom ?? 0, result?.Top ?? 0], result?.How,
-                [new(who.Username, Games.SeatKinds.Human, who.Id, null), new(opponents.Of(r.Game) ?? "ID не записан", Games.SeatKinds.Human, null, null)]));
+                won is { } x ? (x ? 0 : 1) : null, [result?.Bottom ?? 0, result?.Top ?? 0], result?.How,
+                [new(who.Username, Games.SeatKinds.Human, who.Id, null), new(found?.Id ?? "ID не записан", Games.SeatKinds.Human, null, null)])
+            {
+                Stake = found?.Stake,
+                Win = found?.Win ?? (won is { } y ? (y ? g.Prize : 0) : null),
+                Announced = Belote.Live.LiveCombos.Of(g),
+            });
         }
         return list;
     }

@@ -27,7 +27,7 @@ public class OpponentTrackerTests
     {
         var t = new OpponentTracker();
         t.Hall(Hall(Offer(X), Row("3", Me, X), Row("4", Y, Z)), At(0));
-        Assert.Equal(new FoundOpponent(Id(X), "offer"), t.GameStarted("1", At(10)));
+        Assert.Equal(new FoundOpponent(Id(X), "offer") { Stake = 100 }, t.GameStarted("1", At(10)));
         Assert.Null(t.GameStarted("2", At(60))); // one offer = one game
     }
 
@@ -86,7 +86,7 @@ public class OpponentTrackerTests
         var t = Knowing();
         Assert.Null(t.GameStarted("1", At(0)));
         Assert.Null(t.Hall(Hall(null, Row("4", X, Me)), At(3))); // may still be the previous game's row
-        Assert.Equal(("1", new FoundOpponent(Id(X), "table")), t.Hall(Hall(null, Row("4", X, Me), Row("4", Y, Z)), At(9)));
+        Assert.Equal(("1", new FoundOpponent(Id(X), "table") { Stake = 100 }), t.Hall(Hall(null, Row("4", X, Me), Row("4", Y, Z)), At(9)));
         Assert.Null(t.Hall(Hall(null, Row("4", X, Me)), At(10))); // told once
     }
 
@@ -110,8 +110,25 @@ public class OpponentTrackerTests
     [Fact]
     public void HistoryNamesTheOpponentsOfRecordedGames()
     {
-        var hall = new HallTable(null, null, null, [], [new("49000001", "100000001/1"), new("49000002", "100000002/1"), new("49000003", "100000003/1"), new("../x", "100000004/1"), new("49000005", "-")]);
-        var found = OpponentTracker.FromHistory(hall, g => g != "49000003", g => g == "49000002" ? "100000002" : null);
-        Assert.Equal([("49000001", new FoundOpponent("100000001", "history"))], found);
+        var hall = new HallTable(null, null, null, [], [new("49000001", "100000001/1", "1,000", "1,920", "x4/7680"), new("49000002", "100000002/1"), new("49000003", "100000003/1"), new("../x", "100000004/1"), new("49000005", "-")]);
+        var found = OpponentTracker.FromHistory(hall, g => g != "49000003", g => g == "49000002" ? new FoundOpponent("100000002", "offer") { Stake = 500 } : null);
+        Assert.Equal([("49000001", new FoundOpponent("100000001", "history") { Stake = 1000, Win = 1920, Spin = 7680 })], found);
+
+        var lost = OpponentTracker.FromHistory(new HallTable(null, null, null, [], [new("49000002", "100000002/1", "1,000", "-", "-")]), _ => true,
+            _ => new FoundOpponent("100000002", "offer") { Stake = 500 });
+        Assert.Equal([("49000002", new FoundOpponent("100000002", "history") { Stake = 1000, Win = 0 })], lost);
+    }
+
+    [Fact]
+    public void TheStakeIsReadFromTheOffer()
+    {
+        const string text = "Խաղի առաջարկ | Մրցակցի ID | : | 100000002/1 | Հնարավոր հաղթանակ | : | 2880 | Դրույք | : | 1500 | Մաքս. դրույք | : | 3000";
+        var t = new OpponentTracker();
+        t.Hall(new HallTable(null, null, null, [new HallPopup("", 3, [X], text)]), At(0));
+        t.Hall(new HallTable(null, null, null, [new HallPopup("", 3, [X], "")]), At(1)); // read again without its text: the stake stays
+        Assert.Equal(1500, t.GameStarted("1", At(10))!.Stake);
+        Assert.Equal(1000, OpponentTracker.StakeIn("Խաղի առաջարկ Բլոտ | Օգտատեր: 100000002/1 | Դրույք: 1,000"));
+        Assert.Null(OpponentTracker.StakeIn("Մաքս. դրույք | : | 3000"));
+        Assert.Equal(300, OpponentTracker.Money("300/ 600"));
     }
 }

@@ -40,11 +40,15 @@ public sealed class HallReader(SiteClient site)
     const parts = [], w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
     for (let n; (n = w.nextNode()) && parts.length < 60;) if (n.nodeValue.trim()) parts.push(n.nodeValue.trim());
     const ids = [...new Set(parts.flatMap(p => p.match(/\b(?:\d{6,12}\/\d{1,3}|\d{9,12})\b/g) || []))].slice(0, 6);
-    if (popups.length < 5) popups.push({ title: text(box.querySelector('.popup-title, h5')), buttons: box.querySelectorAll('button').length, ids, text: parts.join(' | ').slice(0, 300) });
+    if (popups.length < 5) popups.push({ title: text(box.querySelector('.popup-title, h5')), buttons: box.querySelectorAll('button').length, ids, text: parts.join(' | ').slice(0, 800) });
   }
+  // stake («Դրույք») and win («Հաղթանակ», «-» = lost) by their headings, the lucky spin («Հաջողակ պտույտ», «x4/7680») after the win
+  const heads2 = [...document.querySelectorAll('table.table-history thead th')].map(h => text(h));
+  const col = (name, otherwise) => { const i = heads2.findIndex(h => h.startsWith(name)); return i < 0 ? otherwise : i; };
+  const stakeAt = col('Դրույք', 3), winAt = col('Հաղթանակ', 4), spinAt = col('Հաջողակ պտույտ', 5);
   const history = [...document.querySelectorAll('table.table-history tbody tr')].slice(0, 200).map(tr => {
     const cells = [...tr.cells].map(c => text(c));
-    return { game: cells.find(c => /^\d{6,12}$/.test(c)), opponent: cells.find(c => /^\d{6,12}\/\d{1,3}$/.test(c)) };
+    return { game: cells.find(c => /^\d{6,12}$/.test(c)), opponent: cells.find(c => /^\d{6,12}\/\d{1,3}$/.test(c)), stake: cells[stakeAt], win: cells[winAt], spin: cells[spinAt] };
   }).filter(h => h.game && h.opponent);
   if (!table && history.length) return JSON.stringify({ history, popups });
   if (!table) return popups.length ? JSON.stringify({ popups }) : 'null';

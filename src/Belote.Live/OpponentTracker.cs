@@ -1,7 +1,20 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
 namespace Belote.Live;
 
 /// <summary>Who played against the person: the ID (the site's table writes «100382776/1», the ID itself is 100382776), and how it was found ("offer" | "table" | "history").</summary>
-public sealed record FoundOpponent(string Id, string How);
+public sealed record FoundOpponent(string Id, string How)
+{
+    /// <summary>The stake of the game; null = not seen.</summary>
+    public decimal? Stake { get; init; }
+
+    /// <summary>What the game paid by the site's history: 0 = lost, null = not known (the history was not seen yet).</summary>
+    public decimal? Win { get; init; }
+
+    /// <summary>The win after the site's lucky spin multiplied it; null = no spin.</summary>
+    public decimal? Spin { get; init; }
+}
 
 /// <summary>
 /// Finds the opponent's ID of one person's games on the other site from what the hall page shows (<see cref="HallTable"/>); the
@@ -11,7 +24,7 @@ public sealed record FoundOpponent(string Id, string How);
 /// the person (<see cref="OwnId"/>) or learned from the popups (the owner of the row the joined player is in).
 /// Unclear cases give nothing: no ID is better than a wrong one. Pure: time is passed in.
 /// </summary>
-public sealed class OpponentTracker
+public sealed partial class OpponentTracker
 {
     /// <summary>A game belongs to an offer seen at most this long before it.</summary>
     public static readonly TimeSpan OfferFor = TimeSpan.FromMinutes(2);
@@ -19,7 +32,7 @@ public sealed class OpponentTracker
     public static readonly TimeSpan TableAfter = TimeSpan.FromSeconds(8);
 
     private readonly Dictionary<string, int> _votes;
-    private (string Id, DateTimeOffset At)? _offer;
+    private (string Id, DateTimeOffset At, decimal? Stake)? _offer;
     private (string Name, DateTimeOffset Start, FoundOpponent? Found)? _game;
 
     /// <param name="votes">what was learned before: possible own ID → in how many offers it owned the table</param>
@@ -46,13 +59,23 @@ public sealed class OpponentTracker
     private static bool Same(string? a, string? b) => a is not null && b is not null && Key(a) == Key(b);
     public static bool IsId(string? s) => s is not null && Key(s) is { Length: >= 6 } k && k.All(char.IsAsciiDigit);
 
+    /// <summary>«1,000» → 1000; of «300/ 600» (the stake and what it may be doubled to) the first; null = no number.</summary>
+    public static decimal? Money(string? s) =>
+        decimal.TryParse((s ?? "").Split('/')[0].Replace(",", "").Replace(" ", "").Replace("\u00a0", ""), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    /// <summary>The stake in the text of an offer: the line «Դրույք: 1000» (its pieces come as «Դրույք | : | 1000»).</summary>
+    public static decimal? StakeIn(string? popup) => StakeLine().Match(popup ?? "") is { Success: true } m ? Money(m.Groups[1].Value) : null;
+
+    [GeneratedRegex(@"(?:^|\|)\s*Դրույք[\s|:]*(\d[\d,.]*)")]
+    private static partial Regex StakeLine();
+
     /// <summary>The person's own game (not watched, not a replay) appeared.</summary>
     public FoundOpponent? GameStarted(string name, DateTimeOffset now, FoundOpponent? known = null)
     {
         if (_game?.Name == name) return _game.Value.Found;
         if (known is null && _offer is { } o && now - o.At <= OfferFor)
         {
-            known = new FoundOpponent(Key(o.Id), "offer");
+            known = new FoundOpponent(Key(o.Id), "offer") { Stake = o.Stake };
             _offer = null; // one offer = one game
         }
         _game = (name, now, known);
@@ -62,20 +85,35 @@ public sealed class OpponentTracker
     public void GameEnded() => _game = null;
 
     /// <summary>
-    /// The opponents the other site's own history names, where they differ from what is saved: it is surer than the popups.
-    /// <paramref name="recorded"/>: is there a recording of this game; <paramref name="saved"/>: the ID saved for it.
+    /// The opponents, stakes and wins the other site's own history names, where they differ from what is saved: it is surer than the
+    /// popups. <paramref name="recorded"/>: is there a recording of this game; <paramref name="saved"/>: what is saved for it.
     /// </summary>
-    public static IReadOnlyList<(string Game, FoundOpponent Opponent)> FromHistory(HallTable hall, Func<string, bool> recorded, Func<string, string?> saved) =>
-        [.. (hall.History ?? [])
-            .Where(h => h.Game is { Length: >= 6 and <= 12 } g && g.All(char.IsAsciiDigit) && h.Opponent is { } o && IsId(o) && saved(g) != Key(o) && recorded(g))
-            .Select(h => (h.Game!, new FoundOpponent(Key(h.Opponent!), "history")))];
+    public static IReadOnlyList<(string Game, FoundOpponent Opponent)> FromHistory(HallTable hall, Func<string, bool> recorded, Func<string, FoundOpponent?> saved)
+    {
+        var list = new List<(string, FoundOpponent)>();
+        foreach (var h in hall.History ?? [])
+        {
+            if (h.Game is not { Length: >= 6 and <= 12 } g || !g.All(char.IsAsciiDigit) || !IsId(h.Opponent)) continue;
+            var old = saved(g);
+            var now = new FoundOpponent(Key(h.Opponent!), "history")
+            {
+                // an older agent names no money: what is saved stays
+                Stake = Money(h.Stake) ?? old?.Stake,
+                Win = h.Win?.Trim() == "-" ? 0 : Money(h.Win) ?? old?.Win,
+                Spin = Money(h.Spin?.Split('/').ElementAtOrDefault(1)) ?? old?.Spin,
+            };
+            if (old is null || now != old with { How = "history" })
+                if (recorded(g)) list.Add((g, now));
+        }
+        return list;
+    }
 
     /// <summary>The hall page as it is now. Returns the opponent of the game going on when it was found or corrected.</summary>
     public (string Game, FoundOpponent Opponent)? Hall(HallTable hall, DateTimeOffset now)
     {
         var rows = hall.Rows ?? [];
         // the person sits at a table with somebody: the opponent of the game about to start (not the row of the game going on)
-        if (OwnRow(rows) is { } seat && (seat.Waiting || !Same(seat.Other, _game?.Found?.Id))) _offer = (seat.Other, now);
+        if (OwnRow(rows) is { } seat && (seat.Waiting || !Same(seat.Other, _game?.Found?.Id))) _offer = (seat.Other, now, seat.Stake);
         foreach (var p in hall.Popups ?? [])
         {
             // an offer is answered yes or no; a message has only its close button
@@ -92,22 +130,23 @@ public sealed class OpponentTracker
                 var owner = Key(mine[0].Player1!);
                 _votes[owner] = _votes.GetValueOrDefault(owner) + 1;
             }
-            _offer = (isNew ? id : _offer!.Value.Id, now);
+            var stake = StakeIn(p.Text) ?? (mine.Count == 1 ? Money(mine[0].Stake) : null);
+            _offer = isNew ? (id, now, stake) : (_offer!.Value.Id, now, stake ?? _offer.Value.Stake);
         }
 
         if (_game is not { } g || now - g.Start < TableAfter || OwnRow(rows) is not { Waiting: false } own || Same(g.Found?.Id, own.Other)) return null;
-        var found = new FoundOpponent(Key(own.Other), "table");
+        var found = new FoundOpponent(Key(own.Other), "table") { Stake = own.Stake };
         _game = g with { Found = found };
         return (g.Name, found);
     }
 
     /// <summary>Who sits with the person, and whether that game has not started yet; null when nobody, or at several tables at once.</summary>
-    private (string Other, bool Waiting)? OwnRow(IReadOnlyList<HallRow> rows)
+    private (string Other, bool Waiting, decimal? Stake)? OwnRow(IReadOnlyList<HallRow> rows)
     {
         if (Me is not { } me) return null;
         var own = rows.Where(r => IsId(r.Player1) && IsId(r.Player2) && (Same(r.Player1, me) || Same(r.Player2, me))).ToList();
         if (own.Count != 1) return null;
         var other = Same(own[0].Player1, me) ? own[0].Player2! : own[0].Player1!;
-        return Same(other, me) ? null : (other, own[0].Status == "3");
+        return Same(other, me) ? null : (other, own[0].Status == "3", Money(own[0].Stake));
     }
 }

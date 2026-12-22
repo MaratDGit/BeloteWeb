@@ -79,14 +79,19 @@ public static class LiveRecognizer
         return new LiveGame(frames.FirstOrDefault(f => f.Game is not null)?.Game, frames.Any(f => f.Guest), frames.Count, result)
         {
             Target = frames.Select(TargetOf).FirstOrDefault(t => t is not null),
+            Prize = frames.Select(PrizeOf).FirstOrDefault(p => p is not null),
             OutOfTime = frames.Count > 0 ? OutOfTime(frames[^1]) : null,
         };
     }
 
     /// <summary>The game's info lists its values in order: time («2m. / 10sec.»), target score, prize.</summary>
+    private static List<string> InfoValues(TableFrame f) => [.. f.Texts.Where(t => t.Class == "value").Select(t => t.Text)];
+
+    private static decimal? PrizeOf(TableFrame f) => InfoValues(f) is { Count: >= 3 } v ? OpponentTracker.Money(v[2]) : null;
+
     private static int? TargetOf(TableFrame f)
     {
-        var values = f.Texts.Where(t => t.Class == "value").Select(t => t.Text).ToList();
+        var values = InfoValues(f);
         return values.Count >= 2 && int.TryParse(values[1], out var n) && n is > 0 and < 2000 ? n : null;
     }
 

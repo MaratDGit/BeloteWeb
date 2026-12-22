@@ -74,6 +74,12 @@ public sealed class OpponentStore(DataPaths paths, ILogger<OpponentStore> log)
         lock (_lock) return Data().Games.GetValueOrDefault(recording)?.Id;
     }
 
+    /// <summary>Everything known about the opponent and the money of a recorded game.</summary>
+    public FoundOpponent? Find(string recording)
+    {
+        lock (_lock) return Data().Games.GetValueOrDefault(recording);
+    }
+
     /// <summary>Another recording began; <paramref name="own"/>: the person plays it (not watched, not a replay).</summary>
     public void RecordingStarted(string userId, string recording, bool own, DateTimeOffset now)
     {
@@ -103,7 +109,7 @@ public sealed class OpponentStore(DataPaths paths, ILogger<OpponentStore> log)
                 Save();
             }
             if (found is { } f) Set(f.Game, f.Opponent);
-            foreach (var (game, opponent) in OpponentTracker.FromHistory(hall, g => File.Exists(Path.Combine(paths.File("live"), g + ".jsonl")), g => Data().Games.GetValueOrDefault(g)?.Id))
+            foreach (var (game, opponent) in OpponentTracker.FromHistory(hall, g => File.Exists(Path.Combine(paths.File("live"), g + ".jsonl")), Data().Games.GetValueOrDefault))
                 Set(game, opponent);
         }
     }

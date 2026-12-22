@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, type Dashboard as Data } from './api'
+import { createPortal } from 'react-dom'
+import { api, type ComboCount, type ComboStat, type Dashboard as Data } from './api'
 import { botStatLabel } from './cards'
 
 const pct = (w: number, g: number) => (g ? Math.round((w / g) * 100) : 0)
@@ -19,6 +20,161 @@ function RateRow({ name, games, wins, extra }: { name: string; games: number; wi
         <div className="bar-fill" style={{ width: `${p}%` }} />
       </div>
     </div>
+  )
+}
+
+const dram = (n: number) => `${n.toLocaleString('en-US')} ֏`
+const signed = (n: number) => `${n > 0 ? '+' : ''}${dram(n)}`
+
+/** Totogaming: win rate and money by stake. */
+function Stakes({ list }: { list: Data['byStake'] }) {
+  const paid = list.filter((s) => s.net != null)
+  const sum = (f: (s: Data['byStake'][number]) => number) => paid.reduce((n, s) => n + f(s), 0)
+  const net = sum((s) => s.net ?? 0)
+  return (
+    <section className="panel rates stakes">
+      <div className="panel-head">
+        <h3>По ставкам</h3>
+        {paid.length > 0 && (
+          <span className="small">
+            поставлено {dram(sum((s) => (s.stake ?? 0) * s.games))} · итог <b className={net < 0 ? 'minus' : 'plus'}>{signed(net)}</b>
+          </span>
+        )}
+      </div>
+      {list.length === 0 ? (
+        <div className="muted">Партий за этот период нет.</div>
+      ) : (
+        list.map((s) => (
+          <RateRow
+            key={s.stake ?? 'none'}
+            name={s.stake == null ? 'ставка не записана' : dram(s.stake)}
+            games={s.games}
+            wins={s.wins}
+            extra={s.net == null ? undefined : `итог ${signed(s.net)}`}
+          />
+        ))
+      )}
+    </section>
+  )
+}
+
+const COMBOS: [keyof ComboCount, string][] = [
+  ['tierce', 'Терц'],
+  ['fifty', '50'],
+  ['hundred', '100'],
+  ['four', '4 карты'],
+  ['belote', 'Блот'],
+]
+const all = (c: ComboCount) => COMBOS.reduce((n, [k]) => n + c[k], 0)
+
+/** Totogaming: how many combinations the person and the opponents announced; the popup has them by opponent. */
+function Combos({ list }: { list: ComboStat[] }) {
+  const [details, setDetails] = useState(false)
+  const sum = (side: 'mine' | 'theirs', k: keyof ComboCount) => list.reduce((n, o) => n + o[side][k], 0)
+  const total = (side: 'mine' | 'theirs') => list.reduce((n, o) => n + all(o[side]), 0)
+  return (
+    <section className="panel rates combos">
+      <div className="panel-head">
+        <h3>Комбинации</h3>
+        {list.length > 0 && (
+          <button type="button" className="chip" onClick={() => setDetails(true)}>
+            По соперникам
+          </button>
+        )}
+      </div>
+      {list.length === 0 ? (
+        <div className="muted">Партий за этот период нет.</div>
+      ) : (
+        <table className="combo-table">
+          <thead>
+            <tr>
+              <th />
+              <th>Я</th>
+              <th>Соперники</th>
+            </tr>
+          </thead>
+          <tbody>
+            {COMBOS.map(([k, name]) => (
+              <tr key={k}>
+                <td>{name}</td>
+                <td className="me">{sum('mine', k)}</td>
+                <td className="opp">{sum('theirs', k)}</td>
+              </tr>
+            ))}
+            <tr className="sum">
+              <td>Всего</td>
+              <td className="me">{total('mine')}</td>
+              <td className="opp">{total('theirs')}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+      {details && <CombosModal list={list} onClose={() => setDetails(false)} />}
+    </section>
+  )
+}
+
+function CombosModal({ list, onClose }: { list: ComboStat[]; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  // out of the card: it scrolls on its own
+  return createPortal(
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal combo-modal" role="dialog" aria-modal="true" aria-label="Комбинации по соперникам">
+        <div className="modal-head">
+          <h2>Комбинации по соперникам</h2>
+          <button type="button" className="ghost" onClick={onClose} aria-label="Закрыть">
+            ✕
+          </button>
+        </div>
+        <div className="muted small combo-note">
+          В каждой клетке: <b className="me">я</b> : <b className="opp">соперник</b>. Считаются объявленные комбинации.
+        </div>
+        <div className="combo-scroll">
+          <table className="combo-table">
+            <thead>
+              <tr>
+                <th>Соперник</th>
+                <th>Партий</th>
+                <th>Раздач</th>
+                {COMBOS.map(([k, name]) => (
+                  <th key={k}>{name}</th>
+                ))}
+                <th>Всего</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((o) => (
+                <tr key={o.opponent}>
+                  <td>
+                    <b>{o.opponent}</b>
+                  </td>
+                  <td>{o.games}</td>
+                  <td>{o.hands}</td>
+                  {COMBOS.map(([k]) => (
+                    <Pair key={k} mine={o.mine[k]} theirs={o.theirs[k]} />
+                  ))}
+                  <Pair mine={all(o.mine)} theirs={all(o.theirs)} />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+function Pair({ mine, theirs }: { mine: number; theirs: number }) {
+  if (mine === 0 && theirs === 0) return <td className="muted">–</td>
+  return (
+    <td>
+      <b className="me">{mine}</b> : <b className="opp">{theirs}</b>
+    </td>
   )
 }
 
@@ -127,6 +283,7 @@ export function DashboardPage() {
     return (
       <div className="dash-grid">
         <div className="dash-side">
+          {!toto && (
           <section className="panel">
             <h3>Последние партии</h3>
             <div className="recent">
@@ -145,10 +302,8 @@ export function DashboardPage() {
                 </div>
               ))}
             </div>
-            {toto && d.recent.length > 0 && (
-              <p className="muted small">Totogaming закрывает стол раньше, чем покажет итог, поэтому последнюю раздачу сайт считает сам: счёт может отличаться на 1–2 очка.</p>
-            )}
           </section>
+          )}
           <section className="panel">
             <h3>{toto ? 'По соперникам (ID)' : 'Против людей'}</h3>
             {d.byOpponent.length === 0 ? (
@@ -217,6 +372,9 @@ export function DashboardPage() {
           ))}
         </section>
         )}
+
+        {toto && <Stakes list={d.byStake ?? []} />}
+        {toto && <Combos list={d.announced ?? []} />}
 
         <section className="panel wide-panel">
           <h3>

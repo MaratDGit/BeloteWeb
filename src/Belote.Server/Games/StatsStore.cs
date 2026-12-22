@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Belote.Live;
 using Belote.Server.Auth;
 
 namespace Belote.Server.Games;
@@ -10,7 +12,14 @@ public sealed record GameRecordSeat(string? Name, string? Kind, string? UserId, 
 /// <see cref="Hints"/>: played with the strong bot's hints (counted apart against the bots: «Сильный бот (с подсказками)»).
 /// </summary>
 public sealed record GameRecord(string Code, DateTimeOffset FinishedAt, int TargetScore, string Combos, int Hands, int? Winner,
-    int[] Scores, string? EndReason, GameRecordSeat[] Seats, bool Hints = false);
+    int[] Scores, string? EndReason, GameRecordSeat[] Seats, bool Hints = false)
+{
+    // Money of a match on the other site (never stored here): stake, win (0 = lost).
+    [JsonIgnore] public decimal? Stake { get; init; }
+    [JsonIgnore] public decimal? Win { get; init; }
+    /// <summary>Combinations announced in it: by the person (seat 0) and by the opponent.</summary>
+    [JsonIgnore] public (ComboCount Mine, ComboCount Theirs)? Announced { get; init; }
+}
 
 public sealed record Tally(int Games, int Wins)
 {
@@ -18,6 +27,10 @@ public sealed record Tally(int Games, int Wins)
 }
 
 public sealed record BotStat(string Bot, int Games, int Wins, double AvgScoreDiff);
+/// <summary>The matches of one stake (null = not recorded). <see cref="Net"/>: wins minus stakes; null = a win is not known.</summary>
+public sealed record StakeStat(decimal? Stake, int Games, int Wins, decimal? Net);
+/// <summary>Combinations announced in the matches against one opponent.</summary>
+public sealed record ComboStat(string Opponent, int Games, int Hands, ComboCount Mine, ComboCount Theirs);
 public sealed record DayStat(string Day, int Games, int Wins);
 public sealed record NamedTally(string Name, int Games, int Wins);
 public sealed record RecentGame(DateTimeOffset FinishedAt, string Opponent, int[] Scores, bool? Won, int TargetScore, int Hands);
@@ -29,6 +42,12 @@ public sealed record Dashboard(
 {
     /// <summary>Matches of the period left out of everything above: how they ended is not known (recordings of the other site).</summary>
     public int Undecided { get; init; }
+
+    /// <summary>By stake, the smallest first (the other site only).</summary>
+    public IReadOnlyList<StakeStat> ByStake { get; init; } = [];
+
+    /// <summary>Announced combinations by opponent, the most played first (the other site only).</summary>
+    public IReadOnlyList<ComboStat> Announced { get; init; } = [];
 }
 
 public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
@@ -130,9 +149,22 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
 
     /// <summary>The dashboard over the person's matches on the other site: only those whose result is known count.</summary>
     public static Dashboard BuildOther(IReadOnlyList<GameRecord> matches, string userId, DateTime? from, DateTime? to) =>
-        Build([.. matches.Where(g => g.Winner is not null).OrderByDescending(g => g.FinishedAt)], userId, from, to, false) with
+        Build([.. matches.Where(g => g.Winner is not null).OrderByDescending(g => g.FinishedAt)], userId, from, to, false, maxOpponents: 100) with
         {
             Undecided = matches.Count(g => g.Winner is null && InPeriod(g, from, to)),
+            Announced = [.. matches.Where(g => g.Winner is not null && InPeriod(g, from, to) && g.Announced is not null)
+                .OrderByDescending(g => g.FinishedAt).GroupBy(g => g.Seats[1].Name ?? "?")
+                .Select(o => new ComboStat(o.Key, o.Count(), o.Sum(g => g.Hands),
+                    o.Select(g => g.Announced!.Value.Mine).Aggregate((a, b) => a + b), o.Select(g => g.Announced!.Value.Theirs).Aggregate((a, b) => a + b)))
+                .OrderByDescending(o => o.Games)],
+            ByStake = [.. matches.Where(g => g.Winner is not null && InPeriod(g, from, to)).GroupBy(g => g.Stake)
+                .OrderBy(s => s.Key ?? decimal.MaxValue)
+                .Select(s =>
+                {
+                    var known = s.Key is not null && s.All(g => g.Win is not null);
+                    return new StakeStat(s.Key, s.Count(), s.Count(g => g.Winner == 0),
+                        known ? s.Sum(g => g.Win - g.Stake) : null);
+                })],
         };
 
     private static bool InPeriod(GameRecord g, DateTime? from, DateTime? to)
@@ -141,7 +173,7 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
         return (from is null || d >= from.Value.Date) && (to is null || d <= to.Value.Date);
     }
 
-    private static Dashboard Build(IReadOnlyList<GameRecord> all, string userId, DateTime? from, DateTime? to, bool botsOnly)
+    private static Dashboard Build(IReadOnlyList<GameRecord> all, string userId, DateTime? from, DateTime? to, bool botsOnly, int maxOpponents = 8)
     {
         IReadOnlyList<GameRecord> games = [.. all.Where(g =>
         {
@@ -182,7 +214,7 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
 
         var humans = games.Where(g => g.Seats[1 - Me(g)].Kind != SeatKinds.Bot)
             .GroupBy(g => g.Seats[1 - Me(g)].Name ?? "игрок")
-            .Select(grp => new NamedTally(grp.Key, grp.Count(), grp.Count(g => Won(g) == true))).OrderByDescending(t => t.Games).Take(8).ToList();
+            .Select(grp => new NamedTally(grp.Key, grp.Count(), grp.Count(g => Won(g) == true))).OrderByDescending(t => t.Games).Take(maxOpponents).ToList();
 
         // Chart days: the chosen period, without a start from the first game (at least the last 14 days); at most the last
         // 31 days of it (the client says so when games fall outside the chart).

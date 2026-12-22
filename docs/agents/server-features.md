@@ -217,9 +217,17 @@ every second; no `table` in the answer = unchanged, `{}` = none yet). Armenian w
 unknown ones are shown as they are. The tab has its own filters (type, state, stake, target, time, condition, player, «С кем я играл» = the
 opponents of the person's own recordings; client only, localStorage `belote.hall.filters`); only the rows scroll. The table is read only while the hall page with it is in the agent's Chrome.
 
+**Replays of recorded games.** A replay (step counter `step-count`) of a game whose recording begins as the person's own game is shown on the air
+but never recorded (`LiveStore.Update`): it used to be appended to that recording (49004944: extra hands, the next day's date).
+
 **Opponents from the other site's history (agent 0.6.6+).** Its history page is a `table-lobby` too (class `table-history`, other columns; agent
 0.6.5 showed it as created games). `HallReader` sends it apart as `history: [{game, opponent}]`; `OpponentTracker.FromHistory` fills or corrects the
 opponent of every recording with that game ID. So opening «history» there completes the old games.
+Agent 0.6.7+ also sends stake («Դրույք»), win («Հաղթանակ», «-» = lost) and lucky spin («Հաջողակ պտույտ», `x4/7680` = the win multiplied); before the game the
+stake comes from the offer popup's line «Դրույք: 1000» (`OpponentTracker.StakeIn`) or the own row. The history's win decides who won on the dashboard; card
+«По ставкам» (`Dashboard.ByStake`) counts net = win − stake (the spin is saved, not shown: owner's wish).
+Card «Комбинации» (`Dashboard.Announced`, `LiveCombos`) counts what both sides announced in the bubbles, by opponent in its popup; on the 12 games of
+2026-12-22 it agreed with the known cards except runs of 5 said as «50» and fours (those games play without 100 and 4 cards) and small ones left unsaid.
 
 **Opponent's ID of a recorded game (agent 0.6.5+).** The card table names nobody; the hall does. `HallReader` also sends the popups that
 name a player (`popups`: title, number of buttons, IDs, text; a popup closed before it was sent goes first; read twice a second).

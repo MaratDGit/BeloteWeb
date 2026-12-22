@@ -63,6 +63,9 @@ public sealed record LiveGame(string? Game, bool Guest, int Frames, IReadOnlyLis
     /// <summary>The score the match goes to, as the game's info says (null: not seen).</summary>
     public int? Target { get; init; }
 
+    /// <summary>What the winner gets, as the game's info says (null: not seen).</summary>
+    public decimal? Prize { get; init; }
+
     /// <summary>The only side whose match clock shows 00:00 in the last frame.</summary>
     public Side? OutOfTime { get; init; }
 

@@ -13,8 +13,9 @@ public sealed record HallRow(string? Status, string? Type, string? Time, string?
 /// <summary>A popup over the hall that names a player: its title, how many buttons it has, the IDs in it, its text.</summary>
 public sealed record HallPopup(string? Title, int Buttons, IReadOnlyList<string>? Ids, string? Text);
 
-/// <summary>A game of the person's own history on the other site: its ID and the opponent's («101053791/1»).</summary>
-public sealed record HallPast(string? Game, string? Opponent);
+/// <summary>A game of the person's own history on the other site: its ID, the opponent's («101053791/1»), the stake («1,000»), the win («1,920», «-» =
+/// lost) and what the lucky spin made of the win («x4/7680», «-» = none).</summary>
+public sealed record HallPast(string? Game, string? Opponent, string? Stake = null, string? Win = null, string? Spin = null);
 
 /// <param name="Tables">the page's own number of tables</param>
 /// <param name="Filters">the switches that are on in the page: they hide games from its table</param>

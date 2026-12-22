@@ -398,6 +398,23 @@ export interface NamedTally {
   games: number
   wins: number
 }
+export interface ComboCount {
+  tierce: number
+  fifty: number
+  hundred: number
+  four: number
+  belote: number
+}
+
+/** Totogaming: the combinations announced in the games against one opponent */
+export interface ComboStat {
+  opponent: string
+  games: number
+  hands: number
+  mine: ComboCount
+  theirs: ComboCount
+}
+
 export interface Dashboard {
   total: Tally
   avgHands: number
@@ -411,6 +428,9 @@ export interface Dashboard {
   recent: { finishedAt: string; opponent: string; scores: number[]; won?: boolean; targetScore: number; hands: number }[]
   /** Totogaming only: recorded matches whose result is not known (not counted anywhere above) */
   undecided: number
+  /** Totogaming only; net = wins − stakes; null = not known */
+  byStake: { stake?: number | null; games: number; wins: number; net?: number | null }[]
+  announced: ComboStat[]
 }
 
 export const api = {
