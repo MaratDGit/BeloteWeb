@@ -203,7 +203,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// has one left (<see cref="GaveNineUnderJack"/>): imagined deals where it does count <see cref="NineTrust"/>. Arena key
     /// <c>nineinf=0|1</c>, arena mode <c>nine</c>.
     /// </summary>
-    public bool NineInference { get; init; }
+    public bool NineInference { get; init; } = true;
 
     /// <summary>
     /// How often a player with another trump gives the 9 under the jack all the same: people did 4 times out of 163 in the

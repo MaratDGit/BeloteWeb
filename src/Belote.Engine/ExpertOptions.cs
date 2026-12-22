@@ -32,7 +32,7 @@ public sealed record ExpertOptions
     public bool RunInference { get; init; } = true;
     public bool DeclarationInference { get; init; } = true;
     public bool KindInference { get; init; } = true;
-    public bool NineInference { get; init; }
+    public bool NineInference { get; init; } = true;
     public bool PlayInference { get; init; }
     public double DiscardTemperature { get; init; } = 4.0;
     public bool QuietDeclarations { get; init; } = true;

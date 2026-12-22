@@ -25,6 +25,13 @@
    nothing the map excludes, a lone tierce / fifty is exactly that long); the cards common to all sets are certainly the opponent's (one possible
    combination = its cards are known before the first lead), and imagined deals start from one of the sets (`SampleOpponent`). Nothing fits → ignored.
    Exact against bots (`KindInferenceTests`); arena (3000 pairs) vs `kindinf=0`: +0.12 ± 0.17 (z = +1.4), no measurable effect between bots.
+   The 9 under the jack (`NineInference`, arena `nineinf=0|1`, default on, fact `hardly-trumps`): I led the jack of trump and the opponent gave the 9 →
+   deals where it still has a trump count `NineTrust` 0.03 (redrawn, not only weighted). Not a hard fact: in 254 stored games people did it 33 times, once
+   with a trump known from Belote and 4 of the other 32 times with another trump (ace or 10). Dropped as soon as a trump of its turns up. **Arena mode
+   `nine`** (only hands where it happens, the rest played with A and with B as the leader; 8000 pairs, `play=100,bid=40`, seed 60000001, run 51094205765),
+   gain per situation vs `nineinf=0`: default bot **+0.32 ± 0.08**, version 1 of the site +0.10 ± 0.06, K022 +0.11 ± 0.05 (those two have `PlayInference`, which
+   already told a part of it). Ordinary hands (4000 pairs): +0.16 ± 0.15 and +0.14 ± 0.15, no harm (too large for such a rare case: mostly noise). Bots
+   give the 9 only when it is their last trump, so against people the gain is somewhat smaller.
    Card map (`CardMap`, the validation layer before every move): from 1.–2. every one of the 24 cards gets a place —
    mine, played, out of play (the offered card nobody took), certainly the opponent's, certainly in the stock, unknown —
    closed by counting (the opponent's certain cards fill its hand → the rest is in the stock; just enough possible cards →
