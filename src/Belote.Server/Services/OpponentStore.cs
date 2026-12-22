@@ -103,6 +103,8 @@ public sealed class OpponentStore(DataPaths paths, ILogger<OpponentStore> log)
                 Save();
             }
             if (found is { } f) Set(f.Game, f.Opponent);
+            foreach (var (game, opponent) in OpponentTracker.FromHistory(hall, g => File.Exists(Path.Combine(paths.File("live"), g + ".jsonl")), g => Data().Games.GetValueOrDefault(g)?.Id))
+                Set(game, opponent);
         }
     }
 

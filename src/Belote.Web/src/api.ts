@@ -409,6 +409,8 @@ export interface Dashboard {
   byOpponent: NamedTally[]
   days: { day: string; games: number; wins: number }[]
   recent: { finishedAt: string; opponent: string; scores: number[]; won?: boolean; targetScore: number; hands: number }[]
+  /** Totogaming only: recorded matches whose result is not known (not counted anywhere above) */
+  undecided: number
 }
 
 export const api = {
@@ -425,8 +427,9 @@ export const api = {
   login: (username: string, password: string) => request<Me>('POST', '/api/auth/login', { username, password }),
   logout: () => request<unknown>('POST', '/api/auth/logout'),
   saveSettings: (s: UserGameSettings) => request<UserGameSettings>('PUT', '/api/me/settings', s),
-  dashboard: (from?: string, to?: string, botsOnly?: boolean) => {
+  dashboard: (from?: string, to?: string, botsOnly?: boolean, toto?: boolean) => {
     const q = new URLSearchParams()
+    if (toto) q.set('site', 'toto')
     if (botsOnly) q.set('botsOnly', 'true')
     if (from) q.set('from', from)
     if (to) q.set('to', to)

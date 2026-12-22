@@ -25,7 +25,11 @@ public sealed record RecentGame(DateTimeOffset FinishedAt, string Opponent, int[
 public sealed record Dashboard(
     Tally Total, double AvgHands, int WinStreak, int BestStreak,
     IReadOnlyList<BotStat> ByBot, IReadOnlyList<NamedTally> ByTarget, IReadOnlyList<NamedTally> ByCombos,
-    IReadOnlyList<NamedTally> ByOpponent, IReadOnlyList<DayStat> Days, IReadOnlyList<RecentGame> Recent);
+    IReadOnlyList<NamedTally> ByOpponent, IReadOnlyList<DayStat> Days, IReadOnlyList<RecentGame> Recent)
+{
+    /// <summary>Matches of the period left out of everything above: how they ended is not known (recordings of the other site).</summary>
+    public int Undecided { get; init; }
+}
 
 public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
 {
@@ -121,13 +125,28 @@ public sealed class StatsStore(DataPaths paths, ILogger<StatsStore> log)
     };
 
     /// <summary>The dashboard of one user, optionally only for matches finished in [from, to] (local dates, inclusive).</summary>
-    public Dashboard Build(string userId, DateTime? from = null, DateTime? to = null, bool botsOnly = false)
+    public Dashboard Build(string userId, DateTime? from = null, DateTime? to = null, bool botsOnly = false) =>
+        Build(OfUser(userId), userId, from, to, botsOnly);
+
+    /// <summary>The dashboard over the person's matches on the other site: only those whose result is known count.</summary>
+    public static Dashboard BuildOther(IReadOnlyList<GameRecord> matches, string userId, DateTime? from, DateTime? to) =>
+        Build([.. matches.Where(g => g.Winner is not null).OrderByDescending(g => g.FinishedAt)], userId, from, to, false) with
+        {
+            Undecided = matches.Count(g => g.Winner is null && InPeriod(g, from, to)),
+        };
+
+    private static bool InPeriod(GameRecord g, DateTime? from, DateTime? to)
     {
-        IReadOnlyList<GameRecord> games = [.. OfUser(userId).Where(g =>
+        var d = g.FinishedAt.ToLocalTime().Date;
+        return (from is null || d >= from.Value.Date) && (to is null || d <= to.Value.Date);
+    }
+
+    private static Dashboard Build(IReadOnlyList<GameRecord> all, string userId, DateTime? from, DateTime? to, bool botsOnly)
+    {
+        IReadOnlyList<GameRecord> games = [.. all.Where(g =>
         {
             if (botsOnly && !g.Seats.Any(s => s.Kind == SeatKinds.Bot)) return false;
-            var d = g.FinishedAt.ToLocalTime().Date;
-            return (from is null || d >= from.Value.Date) && (to is null || d <= to.Value.Date);
+            return InPeriod(g, from, to);
         })]; // newest first
         int Me(GameRecord g) => g.Seats[0].UserId == userId ? 0 : 1;
         bool? Won(GameRecord g) => g.Winner is { } w ? w == Me(g) : null;

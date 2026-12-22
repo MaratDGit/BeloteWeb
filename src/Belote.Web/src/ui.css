@@ -1723,3 +1723,4 @@ body:has(.modal-backdrop) {
   .hall-panel > * { flex: none; }
   .hall-panel .games-table-wrap { flex: 0 1 auto; min-height: 180px; max-height: none; }
 }
+.dash > .chips { display: flex; flex-wrap: wrap; gap: 8px; }

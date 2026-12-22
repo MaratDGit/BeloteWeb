@@ -106,4 +106,12 @@ public class OpponentTrackerTests
         t.GameStarted("1", At(0));
         Assert.Null(t.Hall(Hall(null, Row("4", X, Me), Row("4", Me, Y)), At(20)));
     }
+
+    [Fact]
+    public void HistoryNamesTheOpponentsOfRecordedGames()
+    {
+        var hall = new HallTable(null, null, null, [], [new("49000001", "100000001/1"), new("49000002", "100000002/1"), new("49000003", "100000003/1"), new("../x", "100000004/1"), new("49000005", "-")]);
+        var found = OpponentTracker.FromHistory(hall, g => g != "49000003", g => g == "49000002" ? "100000002" : null);
+        Assert.Equal([("49000001", new FoundOpponent("100000001", "history"))], found);
+    }
 }

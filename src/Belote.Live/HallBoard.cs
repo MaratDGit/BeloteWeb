@@ -13,11 +13,16 @@ public sealed record HallRow(string? Status, string? Type, string? Time, string?
 /// <summary>A popup over the hall that names a player: its title, how many buttons it has, the IDs in it, its text.</summary>
 public sealed record HallPopup(string? Title, int Buttons, IReadOnlyList<string>? Ids, string? Text);
 
+/// <summary>A game of the person's own history on the other site: its ID and the opponent's («101053791/1»).</summary>
+public sealed record HallPast(string? Game, string? Opponent);
+
 /// <param name="Tables">the page's own number of tables</param>
 /// <param name="Filters">the switches that are on in the page: they hide games from its table</param>
 /// <param name="Rows">null: the table is not on the page (only a popup)</param>
 /// <param name="Popups">for <see cref="OpponentTracker"/> only, never shown to others</param>
-public sealed record HallTable(int? Tables, IReadOnlyList<string>? Filters, IReadOnlyList<HallRow>? Rows, IReadOnlyList<HallPopup>? Popups = null);
+/// <param name="History">the person's history page (agent 0.6.6+), for the opponents' IDs; never shown to others</param>
+public sealed record HallTable(int? Tables, IReadOnlyList<string>? Filters, IReadOnlyList<HallRow>? Rows, IReadOnlyList<HallPopup>? Popups = null,
+    IReadOnlyList<HallPast>? History = null);
 
 /// <param name="Live">the table came within <see cref="HallBoard.LiveFor"/></param>
 /// <param name="Table">null when nothing changed since the revision the caller has</param>

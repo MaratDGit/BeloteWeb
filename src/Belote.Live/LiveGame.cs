@@ -60,6 +60,12 @@ public sealed record LiveHand(
 /// <summary>A recording of the other site turned into hands. <see cref="Guest"/>: watched as a guest (both hands face-down).</summary>
 public sealed record LiveGame(string? Game, bool Guest, int Frames, IReadOnlyList<LiveHand> Hands)
 {
+    /// <summary>The score the match goes to, as the game's info says (null: not seen).</summary>
+    public int? Target { get; init; }
+
+    /// <summary>The only side whose match clock shows 00:00 in the last frame.</summary>
+    public Side? OutOfTime { get; init; }
+
     public int Consistent => Hands.Count(h => h.Problems.Count == 0);
 
     /// <summary>

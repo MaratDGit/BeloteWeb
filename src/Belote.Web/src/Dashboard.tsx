@@ -46,7 +46,12 @@ const PRESETS: Preset[] = [
   },
 ]
 
+type Site = 'ours' | 'toto'
+const SITE_KEY = 'belote.dash.site'
+
 export function DashboardPage() {
+  const [site, setSite] = useState<Site>(() => (localStorage.getItem(SITE_KEY) === 'toto' ? 'toto' : 'ours'))
+  const toto = site === 'toto'
   const [d, setD] = useState<Data>()
   const [error, setError] = useState<string>()
   const [preset, setPreset] = useState('all')
@@ -55,8 +60,27 @@ export function DashboardPage() {
   const [botsOnly, setBotsOnly] = useState(false)
 
   useEffect(() => {
-    api.dashboard(from || undefined, to || undefined, botsOnly).then(setD).catch((e) => setError(String(e.message ?? e)))
-  }, [from, to, botsOnly])
+    // a late answer of the other tab or period must not replace the chosen one
+    let current = true
+    api
+      .dashboard(from || undefined, to || undefined, !toto && botsOnly, toto)
+      .then((x) => {
+        if (!current) return
+        setD(x)
+        setError(undefined)
+      })
+      .catch((e) => current && setError(String(e.message ?? e)))
+    return () => {
+      current = false
+    }
+  }, [from, to, botsOnly, toto])
+
+  const open = (s: Site) => {
+    if (s === site) return
+    localStorage.setItem(SITE_KEY, s)
+    setD(undefined)
+    setSite(s)
+  }
 
   const pick = (p: Preset) => {
     const [f, t] = p.range()
@@ -64,76 +88,43 @@ export function DashboardPage() {
     setFrom(f)
     setTo(t)
   }
-  const filtered = from !== '' || to !== '' || botsOnly
+  const filtered = from !== '' || to !== '' || (!toto && botsOnly)
 
-  if (error) return <div className="form-error">{error}</div>
-  if (!d) return <div className="muted">Загрузка…</div>
-  if (d.total.games === 0 && !filtered)
+  const body = () => {
+    if (error) return <div className="form-error">{error}</div>
+    if (!d) return <div className="muted">Загрузка…</div>
+    if (d.total.games === 0 && !filtered)
+      return toto ? (
+        <div className="panel empty-state">
+          <h3>Пока нет ваших партий на Totogaming</h3>
+          <p className="muted">Играйте там с включённым агентом: каждая ваша партия запишется и попадёт сюда. Чужие партии и повторы не считаются.</p>
+          {d.undecided > 0 && <p className="muted">Записей без ясного исхода: {d.undecided}.</p>}
+        </div>
+      ) : (
+        <div className="panel empty-state">
+          <h3>Пока нет сыгранных партий</h3>
+          <p className="muted">Сыграйте партию до конца — здесь появятся дашборды по ботам и по вашим играм.</p>
+          <a className="primary" href="#/games">
+            К играм
+          </a>
+        </div>
+      )
+
+    const rate = pct(d.total.wins, d.total.games)
+    const maxDay = Math.max(1, ...d.days.map((x) => x.games))
+    // The chart's title follows the filter; the server shows at most 31 days, so say so when games are left out.
+    const ddmm = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}`
+    const period = !filtered
+      ? 'всё время'
+      : preset === 'custom'
+        ? from && to
+          ? from === to ? ddmm(from) : `${ddmm(from)} – ${ddmm(to)}`
+          : from ? `с ${ddmm(from)}` : `по ${ddmm(to)}`
+        : (PRESETS.find((p) => p.id === preset)?.label ?? '').toLowerCase()
+    const shown = d.days.reduce((n, x) => n + x.games, 0)
+    const cut = shown < d.total.games && d.days.length > 0 ? ` (на графике последние ${d.days.length} дн.)` : ''
+
     return (
-      <div className="panel empty-state">
-        <h3>Пока нет сыгранных партий</h3>
-        <p className="muted">Сыграйте партию до конца — здесь появятся дашборды по ботам и по вашим играм.</p>
-        <a className="primary" href="#/games">
-          К играм
-        </a>
-      </div>
-    )
-
-  const rate = pct(d.total.wins, d.total.games)
-  const maxDay = Math.max(1, ...d.days.map((x) => x.games))
-  // The chart's title follows the filter; the server shows at most 31 days, so say so when games are left out.
-  const ddmm = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}`
-  const period = !filtered
-    ? 'всё время'
-    : preset === 'custom'
-      ? from && to
-        ? from === to ? ddmm(from) : `${ddmm(from)} – ${ddmm(to)}`
-        : from ? `с ${ddmm(from)}` : `по ${ddmm(to)}`
-      : (PRESETS.find((p) => p.id === preset)?.label ?? '').toLowerCase()
-  const shown = d.days.reduce((n, x) => n + x.games, 0)
-  const cut = shown < d.total.games && d.days.length > 0 ? ` (на графике последние ${d.days.length} дн.)` : ''
-
-  return (
-    <div className="dash">
-      <div className="panel filters">
-        <div className="chips">
-          {PRESETS.map((p) => (
-            <button key={p.id} type="button" className={`chip${preset === p.id ? ' on' : ''}`} onClick={() => pick(p)}>
-              {p.label}
-            </button>
-          ))}
-          <button type="button" className={`chip${botsOnly ? ' on' : ''}`} onClick={() => setBotsOnly(!botsOnly)}>
-            Только с ботами
-          </button>
-        </div>
-        <div className="range">
-          <label>
-            <span className="muted small">с</span>
-            <input
-              type="date"
-              value={from}
-              max={to || undefined}
-              onChange={(e) => {
-                setPreset('custom')
-                setFrom(e.target.value)
-              }}
-            />
-          </label>
-          <label>
-            <span className="muted small">по</span>
-            <input
-              type="date"
-              value={to}
-              min={from || undefined}
-              onChange={(e) => {
-                setPreset('custom')
-                setTo(e.target.value)
-              }}
-            />
-          </label>
-        </div>
-      </div>
-
       <div className="dash-grid">
         <div className="dash-side">
           <section className="panel">
@@ -154,11 +145,14 @@ export function DashboardPage() {
                 </div>
               ))}
             </div>
+            {toto && d.recent.length > 0 && (
+              <p className="muted small">Totogaming закрывает стол раньше, чем покажет итог, поэтому последнюю раздачу сайт считает сам: счёт может отличаться на 1–2 очка.</p>
+            )}
           </section>
           <section className="panel">
-            <h3>Против людей</h3>
+            <h3>{toto ? 'По соперникам (ID)' : 'Против людей'}</h3>
             {d.byOpponent.length === 0 ? (
-              <div className="muted">Партий с людьми ещё не было.</div>
+              <div className="muted">{toto ? 'Партий за этот период нет.' : 'Партий с людьми ещё не было.'}</div>
             ) : (
               d.byOpponent.map((t) => <RateRow key={t.name} name={t.name} games={t.games} wins={t.wins} />)
             )}
@@ -169,7 +163,7 @@ export function DashboardPage() {
         <section className="panel">
           <div className="panel-head">
             <h3>Победы</h3>
-            <span className="muted small">партий: {d.total.games}</span>
+            <span className="muted small">партий: {d.total.games}{d.undecided > 0 ? ` · исход неизвестен: ${d.undecided}` : ''}</span>
           </div>
           <div className="ring-wrap">
             <div className="win-ring" style={{ ['--p' as string]: `${rate}%` }}>
@@ -189,6 +183,7 @@ export function DashboardPage() {
           </div>
         </section>
 
+        {!toto && (
         <section className="panel rates">
           <h3>По ботам</h3>
           {d.byBot.length === 0 ? (
@@ -205,6 +200,7 @@ export function DashboardPage() {
             ))
           )}
         </section>
+        )}
 
         <section className="panel rates">
           <h3>По играм: счёт</h3>
@@ -213,12 +209,14 @@ export function DashboardPage() {
           ))}
         </section>
 
+        {!toto && (
         <section className="panel rates">
           <h3>По играм: комбинации</h3>
           {d.byCombos.map((t) => (
             <RateRow key={t.name} name={t.name} games={t.games} wins={t.wins} />
           ))}
         </section>
+        )}
 
         <section className="panel wide-panel">
           <h3>
@@ -247,6 +245,59 @@ export function DashboardPage() {
           </div>
         </section>
       </div>
+    )
+  }
+
+  return (
+    <div className="dash">
+      <div className="panel filters">
+        <div className="chips">
+          {PRESETS.map((p) => (
+            <button key={p.id} type="button" className={`chip${preset === p.id ? ' on' : ''}`} onClick={() => pick(p)}>
+              {p.label}
+            </button>
+          ))}
+          {!toto && (
+          <button type="button" className={`chip${botsOnly ? ' on' : ''}`} onClick={() => setBotsOnly(!botsOnly)}>
+            Только с ботами
+          </button>
+          )}
+        </div>
+        <div className="range">
+          <label>
+            <span className="muted small">с</span>
+            <input
+              type="date"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => {
+                setPreset('custom')
+                setFrom(e.target.value)
+              }}
+            />
+          </label>
+          <label>
+            <span className="muted small">по</span>
+            <input
+              type="date"
+              value={to}
+              min={from || undefined}
+              onChange={(e) => {
+                setPreset('custom')
+                setTo(e.target.value)
+              }}
+            />
+          </label>
+        </div>
+      </div>
+      <div className="chips">
+        {(['ours', 'toto'] as Site[]).map((x) => (
+          <button key={x} type="button" className={`chip${site === x ? ' on' : ''}`} onClick={() => open(x)}>
+            {x === 'toto' ? 'Totogaming' : 'Наши игры'}
+          </button>
+        ))}
+      </div>
+      {body()}
     </div>
   )
 }

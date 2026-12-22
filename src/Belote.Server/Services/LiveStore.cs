@@ -40,7 +40,8 @@ public sealed record IssueEntry(string Kind, int? Hand, string Text, string Key,
 /// <summary>What was not recognised in one recording, as of its last check.</summary>
 public sealed record GameIssues(string Game, string User, DateTimeOffset Checked, int Hands, IReadOnlyList<IssueEntry> Issues);
 
-public sealed record RecordingInfo(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames);
+/// <summary><see cref="Own"/>: begins as a game the person plays (<see cref="LiveStore.OwnGame"/>).</summary>
+public sealed record RecordingInfo(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames, bool Own);
 
 /// <summary>A row of the «Партии» list: the recording and what the recognition says about it (<see cref="Belote.Live.LiveGame.Complete"/>).</summary>
 public sealed record RecordingRow(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames, bool Complete, int Hands, string? Opponent = null);
@@ -333,7 +334,8 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
                         using var b = JsonDocument.Parse(last!);
                         c = (f.Length, f.LastWriteTimeUtc, new RecordingInfo(Path.GetFileNameWithoutExtension(f.Name),
                             a.RootElement.TryGetProperty("user", out var u) ? u.GetString() ?? "" : "",
-                            a.RootElement.GetProperty("t").GetDateTimeOffset(), b.RootElement.GetProperty("t").GetDateTimeOffset(), count));
+                            a.RootElement.GetProperty("t").GetDateTimeOffset(), b.RootElement.GetProperty("t").GetDateTimeOffset(), count,
+                            a.RootElement.TryGetProperty("snapshot", out var snap) && snap.ValueKind == JsonValueKind.Object && OwnGame(snap)));
                         _recCache[key] = c;
                     }
                     if ((who.Role == Roles.Admin || c.Info.User == who.Username) && !onAir.Contains(c.Info.Game)) list.Add(c.Info);
@@ -351,6 +353,24 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
             var g = Analyze(r.Game);
             return new RecordingRow(r.Game, r.User, r.First, r.Last, r.Frames, g?.Complete ?? false, g?.Hands.Count ?? 0, opponents.Of(r.Game));
         }).ToList();
+
+    /// <summary>
+    /// The matches the person played on the other site, as records for the dashboard (own recordings only, also for the admin;
+    /// watched games, replays and the game on the air are left out). Winner null = the recording does not show how it ended.
+    /// </summary>
+    public IReadOnlyList<Games.GameRecord> OwnMatches(AuthUser who)
+    {
+        var list = new List<Games.GameRecord>();
+        foreach (var r in Recordings(who).Where(r => r.Own && r.User == who.Username))
+        {
+            if (Analyze(r.Game) is not { } g) continue;
+            var result = Belote.Live.LiveResults.Of(g);
+            list.Add(new Games.GameRecord(r.Game, r.Last, g.Target ?? 51, "?", g.Hands.Count,
+                result?.Winner is { } w ? (w == Belote.Live.Side.Bottom ? 0 : 1) : null, [result?.Bottom ?? 0, result?.Top ?? 0], result?.How,
+                [new(who.Username, Games.SeatKinds.Human, who.Id, null), new(opponents.Of(r.Game) ?? "ID не записан", Games.SeatKinds.Human, null, null)]));
+        }
+        return list;
+    }
 
     /// <summary>The recording as <c>{"labels":{...},"frames":[{t,user,snapshot},...]}</c> (raw JSON), or null.</summary>
     public string? RecordingJson(AuthUser who, string game)
@@ -407,7 +427,7 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
             catch (JsonException) { }
         lock (_lock)
         {
-            if (_recognized.Count > 50) _recognized.Clear();
+            if (_recognized.Count > 1000) _recognized.Clear();
             _recognized[game] = (length, version, result);
             FileIssues(game, user, result, issues);
             LearnTrumpSigns(game, result);

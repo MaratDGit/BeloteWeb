@@ -63,7 +63,7 @@ src/
     src/PlayingCard.tsx          card face / back, pure CSS
     src/App.tsx                  app shell: sign-in check, menu (mobile too), page switch, settings popup, open game
     src/LoginPage.tsx            sign-in
-    src/Dashboard.tsx            personal dashboard (results vs bots / people)
+    src/Dashboard.tsx            personal dashboard (results vs bots / people; tab «Totogaming»: the person's own recorded games there)
     src/LobbyPage.tsx            "Игры": table of open games + create game / play vs bot
     src/GameSettingsForm.tsx     the game settings form (target, combinations, clock, bot) used by the lobby and settings
     src/HistoryPage.tsx          finished matches, opens their review
@@ -83,6 +83,7 @@ src/
   Belote.Live/                   PURE recognition of the live mirror: snapshots of the other site's table -> hands, bids, tricks,
                                  checked with the engine (LiveRecognizer; see docs/agents/server-features.md, "Live mirror");
                                  HallBoard: the latest table of created games of the other site's hall;
+                                 LiveResults: how a recorded match ended (counts the last hand, the page never shows it);
                                  OpponentTracker: the opponent's ID of the person's games, from the hall's popup and table;
                                  LivePosition: the hand going on rebuilt as the person's engine position (hints on the air)
 tests/

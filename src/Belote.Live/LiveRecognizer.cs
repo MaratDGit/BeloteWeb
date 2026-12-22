@@ -76,7 +76,24 @@ public static class LiveRecognizer
             prevDealt = dealt;
         }
         var result = hands.Select((b, i) => b.Build(i + 1, i + 1 < hands.Count ? hands[i + 1].ScoreBefore : frames.LastOrDefault()?.Score, cut: i + 1 == hands.Count)).ToList();
-        return new LiveGame(frames.FirstOrDefault(f => f.Game is not null)?.Game, frames.Any(f => f.Guest), frames.Count, result);
+        return new LiveGame(frames.FirstOrDefault(f => f.Game is not null)?.Game, frames.Any(f => f.Guest), frames.Count, result)
+        {
+            Target = frames.Select(TargetOf).FirstOrDefault(t => t is not null),
+            OutOfTime = frames.Count > 0 ? OutOfTime(frames[^1]) : null,
+        };
+    }
+
+    /// <summary>The game's info lists its values in order: time («2m. / 10sec.»), target score, prize.</summary>
+    private static int? TargetOf(TableFrame f)
+    {
+        var values = f.Texts.Where(t => t.Class == "value").Select(t => t.Text).ToList();
+        return values.Count >= 2 && int.TryParse(values[1], out var n) && n is > 0 and < 2000 ? n : null;
+    }
+
+    private static Side? OutOfTime(TableFrame f)
+    {
+        var zero = f.Texts.Where(t => t.Class == "timer_gameTime_text" && t.Text == "00:00").Select(t => t.Y < f.Height / 2 ? Side.Top : Side.Bottom).Distinct().ToList();
+        return zero.Count == 1 ? zero[0] : null;
     }
 
     private sealed class TrickBuilder

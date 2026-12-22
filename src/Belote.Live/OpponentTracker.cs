@@ -1,6 +1,6 @@
 namespace Belote.Live;
 
-/// <summary>Who played against the person: the ID (the site's table writes «100382776/1», the ID itself is 100382776), and how it was found ("offer" | "table").</summary>
+/// <summary>Who played against the person: the ID (the site's table writes «100382776/1», the ID itself is 100382776), and how it was found ("offer" | "table" | "history").</summary>
 public sealed record FoundOpponent(string Id, string How);
 
 /// <summary>
@@ -60,6 +60,15 @@ public sealed class OpponentTracker
     }
 
     public void GameEnded() => _game = null;
+
+    /// <summary>
+    /// The opponents the other site's own history names, where they differ from what is saved: it is surer than the popups.
+    /// <paramref name="recorded"/>: is there a recording of this game; <paramref name="saved"/>: the ID saved for it.
+    /// </summary>
+    public static IReadOnlyList<(string Game, FoundOpponent Opponent)> FromHistory(HallTable hall, Func<string, bool> recorded, Func<string, string?> saved) =>
+        [.. (hall.History ?? [])
+            .Where(h => h.Game is { Length: >= 6 and <= 12 } g && g.All(char.IsAsciiDigit) && h.Opponent is { } o && IsId(o) && saved(g) != Key(o) && recorded(g))
+            .Select(h => (h.Game!, new FoundOpponent(Key(h.Opponent!), "history")))];
 
     /// <summary>The hall page as it is now. Returns the opponent of the game going on when it was found or corrected.</summary>
     public (string Game, FoundOpponent Opponent)? Hall(HallTable hall, DateTimeOffset now)

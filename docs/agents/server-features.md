@@ -159,6 +159,8 @@ opponent model (open task 3): `GET /api/history/decisions?kind=human&games=50&fo
 `forced` (only one legal action; left out unless `forced=true`). `kind` is `human`, `agent` or `bot`. First data: 4 games of
 one player against the expert = 192 free decisions (154 plays, 16 bidding, 13 declarations, 9 shows).
 
+**Dashboard tabs** «Наши игры» / «Totogaming» (`GET /api/me/dashboard?site=toto`): the second one counts only the matches the signed-in person played there (`LiveStore.OwnMatches`: own recordings, also for the admin; no guest tables, replays or the game on the air). The page leaves the table before the final score, so `LiveResults` counts the last hand by the rules (checked on the recordings: 122 of 129 hands equal the page's score); a surrender or a match clock at 00:00 decides too. A recording without a clear end is not counted, only listed as `undecided`.
+
 ## Accounts, dashboards, settings (web shell)
 
 - **Login.** The web client starts at a login page; the left menu (Дашборд / Игры / История / Настройки) follows. At the
@@ -214,6 +216,10 @@ agent and shows one to every signed-in person: a live one (≤ 12 s old) first, 
 every second; no `table` in the answer = unchanged, `{}` = none yet). Armenian words are translated in `HallTable.tsx` (`WORDS`),
 unknown ones are shown as they are. The tab has its own filters (type, state, stake, target, time, condition, player, «С кем я играл» = the
 opponents of the person's own recordings; client only, localStorage `belote.hall.filters`); only the rows scroll. The table is read only while the hall page with it is in the agent's Chrome.
+
+**Opponents from the other site's history (agent 0.6.6+).** Its history page is a `table-lobby` too (class `table-history`, other columns; agent
+0.6.5 showed it as created games). `HallReader` sends it apart as `history: [{game, opponent}]`; `OpponentTracker.FromHistory` fills or corrects the
+opponent of every recording with that game ID. So opening «history» there completes the old games.
 
 **Opponent's ID of a recorded game (agent 0.6.5+).** The card table names nobody; the hall does. `HallReader` also sends the popups that
 name a player (`popups`: title, number of buttons, IDs, text; a popup closed before it was sent goes first; read twice a second).

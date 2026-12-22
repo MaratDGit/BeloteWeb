@@ -70,11 +70,12 @@ public static class AuthEndpoints
         me.MapGet("/settings", (HttpContext http, UserStore users) => users.GetSettings(Current(http)!.Id));
         me.MapPut("/settings", (UserGameSettings s, HttpContext http, UserStore users) =>
             users.SetSettings(Current(http)!.Id, s) is { } e ? Results.BadRequest(new { error = e }) : Results.Ok(users.GetSettings(Current(http)!.Id)));
-        me.MapGet("/dashboard", (string? from, string? to, bool? botsOnly, HttpContext http, StatsStore stats) =>
+        me.MapGet("/dashboard", (string? from, string? to, bool? botsOnly, string? site, HttpContext http, StatsStore stats, LiveStore live) =>
         {
             var u = Current(http)!;
             DateTime? Day(string? v) => DateTime.TryParseExact(v, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
             // Everybody (the admin too) sees only their own games.
+            if (site == "toto") return Results.Ok(StatsStore.BuildOther(live.OwnMatches(u), u.Id, Day(from), Day(to)));
             return Results.Ok(stats.Build(u.Id, Day(from), Day(to), botsOnly == true));
         });
 

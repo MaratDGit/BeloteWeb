@@ -5,7 +5,8 @@ namespace Belote.Agent;
 /// <summary>
 /// The table of created games in the hall of the other site (who waits, who plays, score, stake): read twice a second by
 /// <see cref="LiveReader"/> in the same frames as the card table, and sent here when it changed (or every few seconds, so the
-/// site knows it is alive). Only the newest table matters: nothing is queued, except a popup that names a player (who joined the
+/// site knows it is alive). The person's own history of games on that page
+/// gives the opponents' IDs of the past games. Only the newest table matters: nothing is queued, except a popup that names a player (who joined the
 /// person's table: the opponent of the next game), which is kept until the site took it. Read only: nothing is clicked in the page.
 /// </summary>
 public sealed class HallReader(SiteClient site)
@@ -29,7 +30,8 @@ public sealed class HallReader(SiteClient site)
     /// </summary>
     public const string Script = """
 (() => {
-  const table = document.querySelector('table.table-lobby');
+  // the person's history of games is a table-lobby too: other columns, so it is read apart
+  const table = document.querySelector('table.table-lobby:not(.table-history)');
   const text = (e, n = 60) => e ? e.textContent.replace(/\s+/g, ' ').trim().slice(0, n) : '';
   // popups (the one that says who wants to play names a player): text by text node, so a number next to the ID does not stick to it
   const heads = [...document.querySelectorAll('.popup-header')].map(h => h.parentElement);
@@ -40,6 +42,11 @@ public sealed class HallReader(SiteClient site)
     const ids = [...new Set(parts.flatMap(p => p.match(/\b(?:\d{6,12}\/\d{1,3}|\d{9,12})\b/g) || []))].slice(0, 6);
     if (popups.length < 5) popups.push({ title: text(box.querySelector('.popup-title, h5')), buttons: box.querySelectorAll('button').length, ids, text: parts.join(' | ').slice(0, 300) });
   }
+  const history = [...document.querySelectorAll('table.table-history tbody tr')].slice(0, 200).map(tr => {
+    const cells = [...tr.cells].map(c => text(c));
+    return { game: cells.find(c => /^\d{6,12}$/.test(c)), opponent: cells.find(c => /^\d{6,12}\/\d{1,3}$/.test(c)) };
+  }).filter(h => h.game && h.opponent);
+  if (!table && history.length) return JSON.stringify({ history, popups });
   if (!table) return popups.length ? JSON.stringify({ popups }) : 'null';
   const rows = [];
   for (const tr of table.querySelectorAll('tbody tr')) {
