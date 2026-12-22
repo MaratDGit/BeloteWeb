@@ -36,15 +36,34 @@ public static class ChromeLauncher
     }
 
     /// <param name="config">Our site and this computer's key. When this call starts Chrome, its window opens in split view (our
-    /// site on the left, a new tab on the right for the card site) and the desktop bot appears. Null: Chrome opens as it is.</param>
+    /// site on the left, a new tab on the right for the card site) and the desktop bot appears; when it already runs, its split
+    /// window comes to the front, or a new one opens. Null: Chrome opens as it is.</param>
     /// <returns>An error text, or null when Chrome was started.</returns>
     public static string? Open(AgentConfig? config = null)
     {
         var chrome = FindChrome();
         if (chrome is null) return "Chrome не найден. Установите Google Chrome.";
         Directory.CreateDirectory(Profile);
+        if (config is not null && DebugPortOpen())
+        {
+            // The agent's Chrome already runs (also in the background, without a window): started again it would only open one more
+            // ordinary window. The helper extension shows the split window there is, or opens a new one.
+            AllowSetForegroundWindow(-1); // the person has just clicked our menu: Chrome may come to the front
+            _ = Task.Run(async () =>
+            {
+                if (!await SetUpAsync(config, "beloteShow")) Start(chrome);
+            });
+            return null;
+        }
         PinSplitViewButton();
-        var running = DebugPortOpen();
+        Start(chrome);
+        if (config is not null) _ = Task.Run(() => SetUpAsync(config, "beloteSplit"));
+        return null;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int processId);
+
+    private static void Start(string chrome) =>
         Process.Start(new ProcessStartInfo(chrome)
         {
             UseShellExecute = false,
@@ -56,10 +75,6 @@ public static class ChromeLauncher
                 "--enable-unsafe-extension-debugging",
             },
         });
-        // A Chrome already running on this profile just opens another window (the flags above are ignored): leave it as is.
-        if (config is not null && !running) _ = Task.Run(() => SetUpAsync(config));
-        return null;
-    }
 
     /// <summary>
     /// At the agent's start (also right after a self-update): a Chrome of the agent that is already open gets the helper
@@ -67,8 +82,10 @@ public static class ChromeLauncher
     /// </summary>
     public static void RefreshExtension(AgentConfig config)
     {
-        if (DebugPortOpen()) _ = Task.Run(() => SetUpAsync(config, split: false));
+        if (DebugPortOpen()) _ = Task.Run(() => SetUpAsync(config, null));
     }
+
+    private static readonly SemaphoreSlim SetUpLock = new(1, 1);
 
     private static bool DebugPortOpen()
     {
@@ -89,8 +106,11 @@ public static class ChromeLauncher
     /// protocol; only extensions can make one (<c>chrome.tabs.create({ splitWithTabId })</c>, Chrome 155+). Never fails the
     /// launch: on any problem Chrome simply stays an ordinary window.
     /// </summary>
-    private static async Task SetUpAsync(AgentConfig config, bool split = true)
+    /// <param name="function">The extension's function to call: beloteSplit (Chrome just started), beloteShow (it was running), null: none.</param>
+    /// <returns>True when all was done.</returns>
+    private static async Task<bool> SetUpAsync(AgentConfig config, string? function)
     {
+        await SetUpLock.WaitAsync(); // a second click waits, then finds the window of the first
         var url = config.Server.TrimEnd('/') + "/";
         try
         {
@@ -111,51 +131,75 @@ public static class ChromeLauncher
             if (browserWs is null)
             {
                 Log.Write("chrome: split view skipped, no debugging port");
-                return;
+                return false;
             }
 
             var timeout = TimeSpan.FromSeconds(5);
             using var cdp = await CdpClient.ConnectAsync(browserWs, CancellationToken.None);
             var (extensionDir, workerFile) = WriteHelperExtension();
-            if (await cdp.CallAsync("Extensions.loadUnpacked", new { path = extensionDir }, timeout) is not { } loaded
-                || loaded.GetProperty("id").GetString() is not { } extensionId)
+            async Task<List<string>> Workers()
             {
-                Log.Write("chrome: helper extension not loaded (no split view)");
-                return;
-            }
-            if (!split)
-            {
-                Log.Write("chrome: helper extension reloaded into the open Chrome");
-                return;
-            }
-
-            string? worker = null;
-            for (var i = 0; i < 40 && worker is null; i++)
-            {
+                var ids = new List<string>();
                 if (await cdp.CallAsync("Target.getTargets", new { }, timeout) is { } targets)
                     foreach (var t in targets.GetProperty("targetInfos").EnumerateArray())
-                        if (t.GetProperty("type").GetString() == "service_worker" && t.GetProperty("url").GetString() is { } u && u.Contains(extensionId) && u.EndsWith("/" + workerFile))
-                            worker = t.GetProperty("targetId").GetString();
-                if (worker is null) await Task.Delay(250);
+                        if (t.GetProperty("type").GetString() == "service_worker" && t.GetProperty("url").GetString() is { } u && u.StartsWith("chrome-extension://") && u.EndsWith("/" + workerFile))
+                            ids.Add(t.GetProperty("targetId").GetString()!);
+                return ids;
             }
-            if (worker is null
-                || await cdp.CallAsync("Target.attachToTarget", new { targetId = worker, flatten = true }, timeout) is not { } attached
-                || attached.GetProperty("sessionId").GetString() is not { } session)
+            var before = await Workers();
+            if (await cdp.CallAsync("Extensions.loadUnpacked", new { path = extensionDir }, timeout) is not { } loaded
+                || !loaded.TryGetProperty("id", out _))
+            {
+                Log.Write("chrome: helper extension not loaded (no split view)");
+                return false;
+            }
+            if (function is null)
+            {
+                Log.Write("chrome: helper extension reloaded into the open Chrome");
+                return true;
+            }
+
+            // Loading stops the worker that ran before and starts a new one, whose script is there a moment later: wait for a
+            // worker that knows the function (one from before the loading only when no other comes for 3 s).
+            string? session = null;
+            for (var i = 0; i < 60 && session is null; i++)
+            {
+                foreach (var id in await Workers())
+                {
+                    if (before.Contains(id) && i < 20) continue;
+                    if (await cdp.CallAsync("Target.attachToTarget", new { targetId = id, flatten = true }, timeout) is not { } attached
+                        || attached.GetProperty("sessionId").GetString() is not { } candidate) continue;
+                    var ready = await cdp.CallAsync("Runtime.evaluate", new { expression = $"typeof {function}", returnByValue = true }, TimeSpan.FromSeconds(2), candidate);
+                    if (ready is { } q && q.TryGetProperty("result", out var type) && type.TryGetProperty("value", out var name) && name.ToString() == "function")
+                    {
+                        session = candidate;
+                        break;
+                    }
+                }
+                if (session is null) await Task.Delay(150);
+            }
+            if (session is null)
             {
                 Log.Write("chrome: split view skipped, helper extension did not start");
-                return;
+                return false;
             }
 
             var res = await cdp.CallAsync("Runtime.evaluate",
-                new { expression = $"beloteSplit({JsonSerializer.Serialize(url)})", awaitPromise = true, returnByValue = true },
+                new { expression = $"{function}({JsonSerializer.Serialize(url)})", awaitPromise = true, returnByValue = true },
                 TimeSpan.FromSeconds(15), session);
             var outcome = res is { } r && r.TryGetProperty("result", out var v) && v.TryGetProperty("value", out var s) ? s.ToString()
                 : res is { } rr && rr.TryGetProperty("exceptionDetails", out var x) ? "error: " + x.ToString()[..Math.Min(300, x.ToString().Length)] : "error";
             Log.Write($"chrome: split view {outcome}");
+            return !outcome.StartsWith("error");
         }
         catch (Exception e)
         {
             Log.Write($"chrome: split view failed: {e.Message}");
+            return false;
+        }
+        finally
+        {
+            SetUpLock.Release();
         }
     }
 
@@ -186,6 +230,22 @@ public static class ChromeLauncher
               const site = blank ? await chrome.tabs.update(tab.id, { url }) : await chrome.tabs.create({ url, windowId: tab.windowId });
               await chrome.tabs.create({ splitWithTabId: site.id, index: site.index + 1, windowId: site.windowId });
               return 'opened';
+            }
+
+            // Called when Chrome was running already: the split window with our site comes to the front; without one, a new
+            // window opens in split view. The person's other windows and tabs stay as they are.
+            async function beloteShow(url) {
+              const split = (await chrome.tabs.query({})).filter(t => t.splitViewId !== undefined && t.splitViewId !== -1);
+              const ours = split.find(t => (t.pendingUrl || t.url || '').startsWith(url));
+              if (ours) {
+                if (!split.some(t => t.active && t.splitViewId === ours.splitViewId)) await chrome.tabs.update(ours.id, { active: true });
+                await chrome.windows.update(ours.windowId, { focused: true });
+                return 'shown';
+              }
+              const w = await chrome.windows.create({ url, focused: true, state: 'maximized' });
+              const [site] = await chrome.tabs.query({ windowId: w.id });
+              await chrome.tabs.create({ splitWithTabId: site.id, index: site.index + 1, windowId: w.id });
+              return 'opened in a new window';
             }
             """;
         // Chrome kept running an old sw.js although the file was rewritten (seen 2026-12-21: the split-only script of December 18

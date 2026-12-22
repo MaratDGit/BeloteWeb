@@ -43,10 +43,10 @@ public sealed record CardsInfo(string Game, string? Trump, int OpponentCount, IR
 /// <summary>
 /// The window of the desktop bot with the cards known to be the opponent's and in the stock: opened and closed with the bot's
 /// cards button only (closed at first; the choice is kept), fading and sliding. It stands above or below the bot's own picture,
-/// never over the hint, follows it, and lets every click through to Chrome. It asks the site by itself and only while open, so
+/// never over the hint, and follows it, or where the person put it; it lets every click through to Chrome. It asks the site by itself and only while open, so
 /// the hints do not depend on it.
 /// </summary>
-public sealed class CardsWindow : Form
+public sealed class CardsWindow : SideWindow
 {
     private const int OpenMs = 240;
     private const long KeepMs = 3000;
@@ -63,7 +63,8 @@ public sealed class CardsWindow : Form
     /// <summary>0 = closed, 1 = open</summary>
     private double _shownPart;
     private long _animAt;
-    private Rectangle _bot, _body, _chrome;
+    private Rectangle _bot, _body, _avoid;
+    private WindowOffset? _place;
     private float _scale = 1;
     private Bitmap? _picture;
     private (Point At, byte Alpha) _pushed;
@@ -71,26 +72,9 @@ public sealed class CardsWindow : Form
     public CardsWindow(SiteClient site, Form botWindow)
     {
         _site = site;
-        // owned: Windows keeps it above the bot's window and moves both between the layers (always on top or not)
-        Owner = _botWindow = botWindow;
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
+        _botWindow = botWindow;
         Text = "Belote bot cards";
         _anim.Tick += (_, _) => Step();
-    }
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            const int transparent = 0x20, toolWindow = 0x80, layered = 0x80000, noActivate = 0x08000000;
-            var cp = base.CreateParams;
-            cp.ExStyle |= layered | transparent | toolWindow | noActivate;
-            return cp;
-        }
     }
 
     // ---- what is known
@@ -158,11 +142,13 @@ public sealed class CardsWindow : Form
 
     // ---- on the screen
 
-    /// <summary>The bot was drawn (many times a second): <paramref name="bot"/> = its whole picture, <paramref name="body"/> = face and buttons.</summary>
-    public void Follow(bool open, Rectangle bot, Rectangle body, Rectangle chrome, float scale)
+    /// <summary>The bot was drawn (many times a second): <paramref name="bot"/> = its whole picture, <paramref name="body"/> = face and buttons,
+    /// <paramref name="avoid"/> = the hint when it stands elsewhere, <paramref name="place"/> = the person's place for this window.</summary>
+    public void Follow(bool open, Rectangle bot, Rectangle body, Rectangle avoid, Rectangle chrome, float scale, WindowOffset? place, bool movable)
     {
-        if (scale != _scale) _dirty = true;
-        (_bot, _body, _chrome, _scale) = (bot, body, chrome, scale);
+        if (scale != _scale || movable != Movable) _dirty = true;
+        (_bot, _body, _avoid, Chrome, _scale, _place) = (bot, body, avoid, chrome, scale, place);
+        Movable = movable;
         if (open != _open)
         {
             _open = open;
@@ -208,11 +194,13 @@ public sealed class CardsWindow : Form
         if (redraw)
         {
             _picture?.Dispose();
-            _picture = Draw(_info, _note, _scale);
+            // something to look at while the window gets its place
+            _picture = Movable && _info is null ? Draw(Example, null, _scale, true) : Draw(_info, _note, _scale, Movable);
             _dirty = false;
         }
         var eased = 1 - Math.Pow(1 - _shownPart, 3);
-        var (at, from) = Place(_bot, _body, _chrome, _picture!.Size, (int)(6 * _scale));
+        var (at, from) = _place is { } p ? (p.At(_body, _avoid, Chrome, _picture!.Size, _scale), new Point(0, 1)) : Place(_bot, _body, _avoid, Chrome, _picture!.Size, (int)(6 * _scale));
+        Area = new Rectangle(at, _picture.Size);
         // it comes out of the bot's side
         var slide = (int)((1 - eased) * 18 * _scale);
         at.Offset(from.X * slide, from.Y * slide);
@@ -222,24 +210,27 @@ public sealed class CardsWindow : Form
         DesktopBotWindow.Push(Handle, _picture, next.at, next.Item2);
         if (_visible) return;
         _visible = true;
-        DesktopBotWindow.SameLayer(Handle, _botWindow.Handle);
-        DesktopBotWindow.ShowWindow(Handle, 4); // without taking the focus
+        ComeUp(_botWindow.Handle);
     }
 
     /// <summary>
     /// Where the window stands: above the bot, else below, else beside it (away from the bubble), whichever fits into Chrome's
-    /// window; when none does, on the roomier side of above and below. Never over the bot's picture. Also the way to the bot.
+    /// window and is clear of <paramref name="avoid"/>; when none does, on the roomier side of above and below. Never over the bot's
+    /// picture. Also the way to the bot.
     /// </summary>
-    internal static (Point At, Point ToBot) Place(Rectangle bot, Rectangle body, Rectangle chrome, Size size, int gap)
+    internal static (Point At, Point ToBot) Place(Rectangle bot, Rectangle body, Rectangle avoid, Rectangle chrome, Size size, int gap)
     {
         var x = Math.Clamp(body.X + body.Width / 2 - size.Width / 2, chrome.Left, Math.Max(chrome.Left, chrome.Right - size.Width));
         var above = new Point(x, bot.Top - gap - size.Height);
         var below = new Point(x, bot.Bottom + gap);
-        if (above.Y >= chrome.Top) return (above, new Point(0, 1));
-        if (below.Y + size.Height <= chrome.Bottom) return (below, new Point(0, -1));
+        bool Clear(Point p) => !avoid.IntersectsWith(new Rectangle(p, size));
+        if (above.Y >= chrome.Top && Clear(above)) return (above, new Point(0, 1));
+        if (below.Y + size.Height <= chrome.Bottom && Clear(below)) return (below, new Point(0, -1));
         var y = Math.Clamp(bot.Top, chrome.Top, Math.Max(chrome.Top, chrome.Bottom - size.Height));
-        if (bot.Left - gap - size.Width >= chrome.Left) return (new Point(bot.Left - gap - size.Width, y), new Point(1, 0));
-        if (bot.Right + gap + size.Width <= chrome.Right) return (new Point(bot.Right + gap, y), new Point(-1, 0));
+        var left = new Point(bot.Left - gap - size.Width, y);
+        var right = new Point(bot.Right + gap, y);
+        if (left.X >= chrome.Left && Clear(left)) return (left, new Point(1, 0));
+        if (right.X + size.Width <= chrome.Right && Clear(right)) return (right, new Point(-1, 0));
         return bot.Top - chrome.Top >= chrome.Bottom - bot.Bottom ? (above, new Point(0, 1)) : (below, new Point(0, -1));
     }
 
@@ -249,7 +240,16 @@ public sealed class CardsWindow : Form
 
     private static string Rank(string card) => card[..^1] switch { "J" => "В", "Q" => "Д", "K" => "К", "A" => "Т", var r => r };
 
-    internal static Bitmap Draw(CardsInfo? info, string? note, float s)
+    private static readonly CardsInfo Example = new("", "H", 6, ["JH", "AH", "10S"], ["KC", "9D"], ["QH", "AS", "KS", "QC", "AD", "10D", "JD"]);
+
+    /// <summary>The size of the window with the example in it.</summary>
+    internal static Size ExampleSize(float s)
+    {
+        using var b = Draw(Example, null, s, true);
+        return b.Size;
+    }
+
+    internal static Bitmap Draw(CardsInfo? info, string? note, float s, bool movable = false)
     {
         var width = (int)(236 * s);
         int pad = (int)(11 * s), margin = (int)(4 * s);
@@ -267,6 +267,7 @@ public sealed class CardsWindow : Form
             using var back = new SolidBrush(Color.FromArgb(240, 0xff, 0xfd, 0xf3));
             using (var p = DesktopBotWindow.Round(new Rectangle(margin, margin + (int)(2 * s), width, height), (int)(12 * s))) g.FillPath(shadow, p);
             using (var p = DesktopBotWindow.Round(new Rectangle(margin, margin, width, height), (int)(12 * s))) g.FillPath(back, p);
+            if (movable) Frame(g, new Rectangle(margin, margin, width, height), s);
             g.TranslateTransform(margin, margin);
             Content(g, true);
         }

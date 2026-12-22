@@ -114,6 +114,18 @@ certain ones, "3 из 6"), «Пока неизвестно»; trump with a gold 
 picture, never over the hint, lets clicks through to Chrome, hides with the small bot. Data: `GET /api/agent/cards` = `{playing, game,
 phase, trump, opponentCount, cards}` (`ExpertBot.LiveCardMap`: the game of `/hint`, on the opponent's move too; no `phase` = the
 table cannot be read now, the window keeps the old cards for 3 s). Asked only while the window is open, apart from the hints.
+**Places of the windows (agent 0.6.1, 2026-12-22, the person's wish).** Tray menu «Расположение окон…» (`DesktopBotWindow.Arrange`): the
+hint and the cards (shown even when closed) get a dashed frame and are dragged with the mouse, the bot too; the buttons under the face:
+✓ save, ↻ back beside the bot, ✕ cancel; nothing is saved before ✓. **The windows go with the bot (agent 0.6.2):**
+dragging the bot, also outside the arranging, takes both along at the set distances. `bot.json`: `hintOffset`, `cardsOffset`
+(`WindowOffset`: from the bot to the window's nearest corner; null = beside the bot, as before; `hintPlace` / `cardsPlace` of 0.6.1
+are converted once). At Chrome's edge a window stops, or goes to the bot's other side rather than over it; the offset stays. A placed hint is a window of its own (`HintWindow`), else
+the bubble is a part of the bot's picture. Order on the screen: hint, cards, bot (`DesktopBotWindow.Order`; hidden windows between
+them do not count, and the three share a hidden WinForms owner, hence `SWP_NOOWNERZORDER`).
+**A voice that failed is tried again (agent 0.6.3, 2026-12-22).** Windows could once not make the sound of a hint («Not enough memory
+resources», cause unknown; the agent itself does not leak), and the hint stayed text only. `DesktopBot.SayAsync` now tries three more
+times (after 0.1, 0.3 and 0.7 s) while the hint is still the current one and the voice is on; `agent.log` says «speech made at try N».
+A said or dropped sound is closed at once (`FreeSound`, `Drop`).
 **Nothing made up reaches the bot (2026-12-22).** The rebuilt position holds a partly made-up hand of the opponent, and its
 declarations were taken from that hand: false "certain" cards in 22 of 342 positions of the real recordings, in the hints too. Now
 the hint and the cards use `LivePosition.View`: a declaration of the opponent is seen in full only when its cards were really seen or
@@ -177,7 +189,7 @@ one player against the expert = 192 free decisions (154 plays, 16 bidding, 13 de
 
 **Desktop agent** (`tools/Belote.Agent`, WinForms tray program, `net10.0-windows`; its job is to recognise the whole process of a Belote
 game on card sites, for now only Totogaming). Menu of the tray icon (right click): «Открыть Chrome» (Chrome with the agent's OWN
-profile `%APPDATA%\BeloteAgent\chrome-profile` and the local debugging port 9222; a freshly started Chrome opens in split view: our site on the left, a new tab on the right where the person goes to the card site himself. Split view can only be made by an extension (`chrome.tabs.create({ splitWithTabId })`, Chrome 155+), so the agent writes a tiny helper extension to `%APPDATA%\BeloteAgent\chrome-helper`, loads it over the debugging port (`Extensions.loadUnpacked`, needs `--enable-unsafe-extension-debugging`) and calls it; on any failure Chrome stays an ordinary window. The split view button is pinned to the toolbar once: `browser.pin_split_tab_button` in the profile), «Версия X», «Обновить»,
+profile `%APPDATA%\BeloteAgent\chrome-profile` and the local debugging port 9222; a freshly started Chrome opens in split view: our site on the left, a new tab on the right where the person goes to the card site himself. Split view can only be made by an extension (`chrome.tabs.create({ splitWithTabId })`, Chrome 155+), so the agent writes a tiny helper extension to `%APPDATA%\BeloteAgent\chrome-helper`, loads it over the debugging port (`Extensions.loadUnpacked`, needs `--enable-unsafe-extension-debugging`) and calls it; on any failure Chrome stays an ordinary window. When the agent's Chrome already runs, «Открыть Chrome» brings its split window to the front or opens a new split one (`beloteShow`, agent 0.6.2; before, it opened one more ordinary window). After `loadUnpacked` the agent waits for the new worker to know the function: the script is there a moment later than the worker. The split view button is pinned to the toolbar once: `browser.pin_split_tab_button` in the profile), «Версия X», «Обновить»,
 «Выход», plus a status line «Сайт: …». Every 2 s the agent reads `http://127.0.0.1:9222/json` (tabs and frames of ITS Chrome) and `SiteDetect` (pure, tested, only hosts are looked at) recognises a known site: Totogaming = host `*.totogaming.am`; the Blot game = a frame of `*.skillgames-p2p.bet` with `gameKindId=15`. A change shows a balloon, the status line, the tooltip and a line in `%APPDATA%\BeloteAgent\agent.log`. New sites: add to `SiteDetect.Sites`. Single instance (mutex). **Not done yet: the game recognition itself** (next step: attach to that Chrome over the debugging
 Moves, bids and tricks are not turned into structure yet: the live mirror below records the raw table.
 - Distribution: settings popup → tab «Агент» (everybody) shows the published version and `GET /api/me/agent/download`, a zip with

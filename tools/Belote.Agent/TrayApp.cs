@@ -63,6 +63,12 @@ public sealed class TrayApp : ApplicationContext
         }
         var botItem = new ToolStripMenuItem("Бот-подсказчик") { Checked = _bot?.Settings.Enabled ?? false, Enabled = _bot is not null, CheckOnClick = true };
         botItem.CheckedChanged += (_, _) => _bot?.Update(s => s.Enabled = botItem.Checked);
+        var placeItem = new ToolStripMenuItem("Расположение окон…") { Enabled = _bot is not null };
+        placeItem.Click += (_, _) =>
+        {
+            if (_botWindow?.Arrange() == false)
+                Say(_bot!.Settings.Enabled ? "Откройте Chrome через агента: окна бота показываются над ним." : "Сначала включите «Бот-подсказчик».");
+        };
         var exit = new ToolStripMenuItem("Выход");
         exit.Click += (_, _) =>
         {
@@ -71,7 +77,7 @@ public sealed class TrayApp : ApplicationContext
         };
 
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange([chrome, botItem, _siteItem, _versionItem, _updateItem, new ToolStripSeparator(), exit]);
+        menu.Items.AddRange([chrome, botItem, placeItem, _siteItem, _versionItem, _updateItem, new ToolStripSeparator(), exit]);
 
         _tray = new NotifyIcon { Icon = MakeIcon(), Text = $"Belote Agent {Version}", ContextMenuStrip = menu, Visible = true };
         _tray.DoubleClick += (_, _) => chrome.PerformClick();

@@ -23,6 +23,14 @@ public sealed class DesktopBotSettings
     public double X { get; set; } = 0.97;
     public double Y { get; set; } = 0.9;
 
+    /// <summary>where the person put the hint and the cards window, seen from the bot (tray menu «Расположение окон…»); null = beside it</summary>
+    public WindowOffset? HintOffset { get; set; }
+    public WindowOffset? CardsOffset { get; set; }
+
+    /// <summary>the same as agent 0.6.1 saved it; turned into the offsets at the first drawing</summary>
+    public WindowPlace? HintPlace { get; set; }
+    public WindowPlace? CardsPlace { get; set; }
+
     private static string File => Path.Combine(AgentConfig.Folder, "bot.json");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -103,6 +111,7 @@ public sealed class DesktopBot : IDisposable
     public DesktopBot(SiteClient site)
     {
         _site = site;
+        _make = MakeSound;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         try
         {
@@ -308,8 +317,23 @@ public sealed class DesktopBot : IDisposable
     {
         if (_player is null) return;
         _player.Pause();
-        _player.Source = null;
+        FreeSound();
     }
+
+    /// <summary>the sound being played: Windows keeps its memory until it is closed</summary>
+    private (MediaSource Source, SpeechSynthesisStream Stream)? _sound;
+
+    private void FreeSound()
+    {
+        if (_player is not null) _player.Source = null;
+        if (_sound is not { } s) return;
+        _sound = null;
+        s.Source.Dispose();
+        s.Stream.Dispose();
+    }
+
+    /// <summary>Closes a voice made in advance that will not be said.</summary>
+    private static async Task Drop(Task<SpeechSynthesisStream?> made) => (await made)?.Dispose();
 
     private readonly object _jsLock = new();
     private long _slowestJs;
@@ -359,7 +383,8 @@ public sealed class DesktopBot : IDisposable
     /// </summary>
     private void Prepare()
     {
-        foreach (var gone in _ready.Keys.Where(k => !_queue.Any(q => q.Key == k)).ToList()) _ready.Remove(gone);
+        foreach (var gone in _ready.Keys.Where(k => !_queue.Any(q => q.Key == k)).ToList())
+            if (_ready.Remove(gone, out var dropped)) _ = Drop(dropped.Item2);
         if (!Settings.Voice || _voice is null) return;
         var bottom = _queue.Where(q => q.Side == "bottom" && q.Speech.Length > 0).ToList();
         for (var i = 0; i < bottom.Count; i++)
@@ -371,17 +396,25 @@ public sealed class DesktopBot : IDisposable
         }
     }
 
+    /// <summary>Makes the sound (a test puts a failing one here).</summary>
+    private Func<string, double, Task<SpeechSynthesisStream>> _make;
+
+    private async Task<SpeechSynthesisStream> MakeSound(string text, double rate)
+    {
+        // one synthesizer per line: lines are made side by side, each with its own rate
+        using var synth = new SpeechSynthesizer();
+        synth.Voice = _voice;
+        synth.Options.SpeakingRate = Math.Clamp(rate, 0.5, 6.0);
+        synth.Options.AudioPitch = 0.95;
+        return await synth.SynthesizeTextToStreamAsync(text);
+    }
+
     /// <summary>The line's voice as a sound stream; null when Windows could not make it.</summary>
     private async Task<SpeechSynthesisStream?> Synthesize(string text, double rate)
     {
         try
         {
-            // one synthesizer per line: lines are made side by side, each with its own rate
-            using var synth = new SpeechSynthesizer();
-            synth.Voice = _voice;
-            synth.Options.SpeakingRate = Math.Clamp(rate, 0.5, 6.0);
-            synth.Options.AudioPitch = 0.95;
-            return await synth.SynthesizeTextToStreamAsync(text);
+            return await _make(text, rate);
         }
         catch (Exception e)
         {
@@ -440,7 +473,7 @@ public sealed class DesktopBot : IDisposable
             // the voice made in advance when there is one (its rate may be a step slower than now: not worth making it again)
             var (rate, stream) = _ready.Remove(r.Key, out var made) ? made : (RateFor(r, behind), Synthesize(r.Speech, RateFor(r, behind)));
             Prepare();
-            _ = SayAsync(stream, my, Done, () => After(ReadTime(r, behind) - (int)(Environment.TickCount64 - shown), my, Done));
+            _ = SayAsync(stream, r.Speech, rate, my, Done, () => After(ReadTime(r, behind) - (int)(Environment.TickCount64 - shown), my, Done));
             // the end may never come: go on after a generous estimate
             After((int)(r.Speech.Length * 110 / rate + 2500), my, Done);
         }
@@ -453,12 +486,27 @@ public sealed class DesktopBot : IDisposable
         Pump();
     }
 
-    private async Task SayAsync(Task<SpeechSynthesisStream?> made, int my, Action done, Action notSpoken)
+    /// <summary>Pauses before another try when Windows could not make the sound (seen: «not enough memory», gone a moment later).</summary>
+    private static readonly int[] TryAgainAfter = [100, 300, 700];
+
+    private async Task SayAsync(Task<SpeechSynthesisStream?> made, string text, double rate, int my, Action done, Action notSpoken)
     {
         try
         {
             var stream = await made;
-            if (my != _token || !Settings.Voice) return;
+            for (var i = 0; stream is null && i < TryAgainAfter.Length; i++)
+            {
+                await Task.Delay(TryAgainAfter[i]);
+                // the position is gone, or the voice was turned off meanwhile
+                if (my != _token || !Settings.Voice) return;
+                stream = await Synthesize(text, rate);
+                if (stream is not null) Log.Write($"bot: speech made at try {i + 2}");
+            }
+            if (my != _token || !Settings.Voice)
+            {
+                stream?.Dispose();
+                return;
+            }
             if (stream is null)
             {
                 notSpoken();
@@ -470,9 +518,11 @@ public sealed class DesktopBot : IDisposable
                 _player.MediaEnded += (_, _) => _ui.Post(_ => _ended?.Invoke(), null);
                 _player.MediaFailed += (_, _) => _ui.Post(_ => _failed?.Invoke(), null);
             }
-            _ended = () => { if (my == _token) done(); };
+            _ended = () => { if (my == _token) { FreeSound(); done(); } };
             _failed = () => { if (my == _token) notSpoken(); };
-            _player.Source = MediaSource.CreateFromStream(stream, stream.ContentType);
+            FreeSound();
+            _sound = (MediaSource.CreateFromStream(stream, stream.ContentType), stream);
+            _player.Source = _sound.Value.Source;
             _player.Play();
         }
         catch (Exception e)
@@ -508,6 +558,7 @@ public sealed class DesktopBot : IDisposable
 
     public void Dispose()
     {
+        FreeSound();
         _player?.Dispose();
         _js?.Dispose();
     }

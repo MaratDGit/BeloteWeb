@@ -27,6 +27,7 @@ public sealed class DesktopBotWindow : Form
     private Rectangle _chromeRect;
     private bool _finding;
     private bool _shown;
+    private bool _chromeActive;
     // Windows tells at once when another window becomes active or a window of Chrome moves (the timer is the fallback)
     private readonly WinEventProc _onEvent;
     private IntPtr _fgHook, _moveHook;
@@ -35,7 +36,20 @@ public sealed class DesktopBotWindow : Form
     private Point _face;
     private bool _bubbleLeft;
     private Rectangle _faceBox, _textBtn, _voiceBtn, _cardsBtn, _smallBtn;
+    private Rectangle _doneBtn, _resetBtn, _cancelBtn;
     private readonly CardsWindow _cards;
+    private readonly HintWindow _hint;
+
+    /// <summary>The places being chosen (<see cref="Arrange"/>): nothing is saved before the person confirms.</summary>
+    private sealed class Draft
+    {
+        public double X, Y;
+        public WindowOffset? Hint, Cards;
+        public bool WasSmall;
+    }
+
+    private Draft? _draft;
+    private const string ArrangeText = "Здесь будет подсказка.\nПеретащите меня, карты и бота.\n✓ сохранить   ✕ отмена\n↻ вернуть к боту";
     private Point? _dragFrom;
     private Point _dragFace;
     private bool _dragged;
@@ -50,10 +64,18 @@ public sealed class DesktopBotWindow : Form
     private int BodyH => _bot.Settings.Collapsed ? FaceH : FaceH + (int)(30 * S);
     private int BodyW => _bot.Settings.Collapsed ? FaceW : Math.Max(FaceW, (int)(112 * S));
 
+    /// <summary>the face and the buttons on the screen</summary>
+    private Rectangle Body => new(_face, new Size(BodyW, BodyH));
+
     public DesktopBotWindow(DesktopBot bot)
     {
         _bot = bot;
         _cards = new CardsWindow(bot.Site, this);
+        _hint = new HintWindow(this);
+        _cards.CameUp += () => Stack(_chromeActive, false);
+        _hint.CameUp += () => Stack(_chromeActive, false);
+        _cards.Dragged += r => { if (_draft is { } d) { d.Cards = WindowOffset.Of(r, Body, S); Render(); } };
+        _hint.Dragged += r => { if (_draft is { } d) { d.Hint = WindowOffset.Of(r, Body, S); Render(); } };
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
@@ -115,6 +137,7 @@ public sealed class DesktopBotWindow : Form
     {
         if (!_bot.Settings.Enabled)
         {
+            EndArrange(save: false);
             Hide2();
             return;
         }
@@ -170,25 +193,65 @@ public sealed class DesktopBotWindow : Form
     /// </summary>
     private void Stack(bool chromeActive, bool ownActive)
     {
-        const uint flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        _chromeActive = chromeActive;
         if (chromeActive)
         {
-            SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, flags);
+            Order(HWND_TOPMOST);
             return;
         }
         if (ownActive) return;
-        var topmost = (GetWindowLong(Handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        var above = GetWindow(_chrome, GW_HWNDPREV);
-        if (above == Handle && !topmost) return; // already right above Chrome
+        var above = Above(_chrome);
+        // already right above Chrome, in order
+        if (above == Handle && !OnTop(Handle) && InOrder(out _)) return;
+        while (above != IntPtr.Zero && (above == Handle || above == _cards.Handle || above == _hint.Handle)) above = Above(above);
         // "after" a window = just below it; after the window above Chrome = just above Chrome. Chrome at the top of the normal
         // windows (only always-on-top ones above it): the top of the normal windows, which also takes the always-on-top away.
-        var after = above == IntPtr.Zero || above == Handle || (GetWindowLong(above, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 ? HWND_NOTOPMOST : above;
-        SetWindowPos(Handle, after, 0, 0, 0, 0, flags);
+        var after = above == IntPtr.Zero || OnTop(above) ? HWND_NOTOPMOST : above;
+        Order(after);
+    }
+
+    private static bool OnTop(IntPtr handle) => (GetWindowLong(handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+
+    /// <summary>
+    /// The bot's windows one above another: the bot, the cards, the hint, so the cards never cover the hint, wherever the person put
+    /// them. All three go to the same spot (just below <paramref name="after"/>, or the top of a layer) from the lowest up, in one
+    /// step. (Putting one "after" the other does not do: below the last always-on-top window Windows takes that layer away.)
+    /// </summary>
+    private void Order(IntPtr after)
+    {
+        // (WinForms gives the three one hidden owner: without NOOWNERZORDER moving one moves the others)
+        const uint flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        if (after == HWND_TOPMOST && OnTop(Handle) && InOrder(out var highest) && Above(highest) == IntPtr.Zero) return;
+        var batch = BeginDeferWindowPos(3);
+        foreach (var h in new[] { Handle, _cards.Handle, _hint.Handle })
+            if (batch != IntPtr.Zero) batch = DeferWindowPos(batch, h, after, 0, 0, 0, 0, flags);
+        if (batch != IntPtr.Zero) EndDeferWindowPos(batch);
+    }
+
+    /// <summary>The shown ones of the three stand right one above another; <paramref name="highest"/> = the uppermost of them.</summary>
+    private bool InOrder(out IntPtr highest)
+    {
+        highest = Handle;
+        foreach (var h in new[] { _cards.Handle, _hint.Handle })
+        {
+            if (!IsWindowVisible(h)) continue;
+            if (Above(highest) != h) return false;
+            highest = h;
+        }
+        return true;
+    }
+
+    /// <summary>The next window on the screen above this one (hidden ones, of which Windows keeps many, do not count).</summary>
+    private static IntPtr Above(IntPtr window)
+    {
+        do window = GetWindow(window, GW_HWNDPREV);
+        while (window != IntPtr.Zero && !IsWindowVisible(window));
+        return window;
     }
 
     /// <summary>Puts a window about to be shown on top of the screen, or not, as <paramref name="like"/> is.</summary>
     internal static void SameLayer(IntPtr handle, IntPtr like) =>
-        SetWindowPos(handle, (GetWindowLong(like, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(handle, OnTop(like) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 
     private void Hide2()
     {
@@ -196,6 +259,7 @@ public sealed class DesktopBotWindow : Form
         _shown = false;
         ShowWindow(Handle, SW_HIDE);
         _cards.HideNow();
+        _hint.HideNow();
     }
 
     private static bool Alive(int pid)
@@ -274,7 +338,7 @@ public sealed class DesktopBotWindow : Form
     {
         var roomX = Math.Max(0, _chromeRect.Width - BodyW);
         var roomY = Math.Max(0, _chromeRect.Height - BodyH);
-        _face = new Point(_chromeRect.Left + (int)(Math.Clamp(_bot.Settings.X, 0, 1) * roomX), _chromeRect.Top + (int)(Math.Clamp(_bot.Settings.Y, 0, 1) * roomY));
+        _face = new Point(_chromeRect.Left + (int)(Math.Clamp(_draft?.X ?? _bot.Settings.X, 0, 1) * roomX), _chromeRect.Top + (int)(Math.Clamp(_draft?.Y ?? _bot.Settings.Y, 0, 1) * roomY));
     }
 
     private Point Clamp(Point p) => new(
@@ -285,11 +349,48 @@ public sealed class DesktopBotWindow : Form
     {
         var roomX = Math.Max(1, _chromeRect.Width - BodyW);
         var roomY = Math.Max(1, _chromeRect.Height - BodyH);
-        _bot.Update(s =>
-        {
-            s.X = Math.Clamp((_face.X - _chromeRect.Left) / (double)roomX, 0, 1);
-            s.Y = Math.Clamp((_face.Y - _chromeRect.Top) / (double)roomY, 0, 1);
-        });
+        var x = Math.Clamp((_face.X - _chromeRect.Left) / (double)roomX, 0, 1);
+        var y = Math.Clamp((_face.Y - _chromeRect.Top) / (double)roomY, 0, 1);
+        if (_draft is { } d) (d.X, d.Y) = (x, y);
+        else _bot.Update(s => (s.X, s.Y) = (x, y));
+    }
+
+    /// <summary>
+    /// The person arranges the windows (tray menu): the hint, the cards and the bot are dragged with the mouse, the buttons under
+    /// the face save, put the windows back beside the bot, or cancel. False: the bot is not on the screen now.
+    /// </summary>
+    public bool Arrange()
+    {
+        if (!_shown) return false;
+        if (_draft is not null) return true;
+        var small = _bot.Settings.Collapsed;
+        if (small) SetSmall(false);
+        FromOldPlaces();
+        var s = _bot.Settings;
+        _draft = new Draft { X = s.X, Y = s.Y, Hint = s.HintOffset, Cards = s.CardsOffset, WasSmall = small };
+        Render();
+        return true;
+    }
+
+    /// <summary>The places agent 0.6.1 saved (in Chrome's window) become distances from the bot, with the sizes the person saw then.</summary>
+    private void FromOldPlaces()
+    {
+        var s = _bot.Settings;
+        if ((s.HintPlace is null && s.CardsPlace is null) || s.Collapsed || _dragFrom is not null) return;
+        WindowOffset? Offset(WindowPlace? p, Size size) => p is null ? null : WindowOffset.Of(new Rectangle(p.At(_chromeRect, size), size), Body, S);
+        var hint = s.HintOffset ?? Offset(s.HintPlace, HintWindow.WindowSize(ArrangeText, S));
+        var cards = s.CardsOffset ?? Offset(s.CardsPlace, CardsWindow.ExampleSize(S));
+        _bot.Update(x => (x.HintOffset, x.CardsOffset, x.HintPlace, x.CardsPlace) = (hint, cards, null, null));
+    }
+
+    private void EndArrange(bool save)
+    {
+        if (_draft is not { } d) return;
+        _draft = null;
+        if (save) _bot.Update(s => (s.X, s.Y, s.HintOffset, s.CardsOffset) = (d.X, d.Y, d.Hint, d.Cards));
+        PlaceFromSettings();
+        if (d.WasSmall) SetSmall(true);
+        Render();
     }
 
     // ---- mouse
@@ -328,6 +429,17 @@ public sealed class DesktopBotWindow : Form
             return;
         }
         if (_bot.Settings.Collapsed) return;
+        if (_draft is { } d)
+        {
+            if (_doneBtn.Contains(e.Location)) EndArrange(save: true);
+            else if (_cancelBtn.Contains(e.Location)) EndArrange(save: false);
+            else if (_resetBtn.Contains(e.Location))
+            {
+                (d.Hint, d.Cards) = (null, null);
+                Render();
+            }
+            return;
+        }
         if (_textBtn.Contains(e.Location)) _bot.Update(s => s.Text = !s.Text);
         else if (_voiceBtn.Contains(e.Location)) _bot.SetVoice(!_bot.Settings.Voice);
         else if (_cardsBtn.Contains(e.Location)) _bot.Update(s => s.Cards = !s.Cards);
@@ -357,35 +469,42 @@ public sealed class DesktopBotWindow : Form
         return null;
     }
 
-    /// <summary>Draws the bot into a transparent bitmap and puts it on the screen (UpdateLayeredWindow).</summary>
+    /// <summary>Draws the bot into a transparent bitmap and puts it on the screen (UpdateLayeredWindow); the hint and the cards follow.</summary>
     private void Render()
     {
         if (_chromeRect.IsEmpty) return;
-        using var bmp = Draw(out var at);
+        FromOldPlaces();
+        var small = _bot.Settings.Collapsed;
+        var arranging = _draft is not null;
+        var hintPlace = _draft is { } d ? d.Hint : _bot.Settings.HintOffset;
+        var cardsPlace = _draft is { } d2 ? d2.Cards : _bot.Settings.CardsOffset;
+        var text = arranging ? ArrangeText : _bot.Settings.Text && !small ? _bot.LineText : null;
+        // the bubble is a part of the bot's picture, unless it has a place of its own
+        var attached = !arranging && hintPlace is null;
+        // the bubble goes to the side of the Chrome window with more room
+        _bubbleLeft = _face.X + BodyW / 2 > _chromeRect.Left + _chromeRect.Width / 2;
+        var alpha = arranging || _bot.Speaking ? 255 : _bot.Sleepy ? 200 : 235;
+        using var bmp = Draw(attached ? text : null, alpha, out var at);
         // the mouse handlers work in window coordinates
         Push(Handle, bmp, at);
-        // the cards stand clear of this whole picture (face, buttons and the hint's bubble)
-        if (_shown) _cards.Follow(_bot.Settings.Cards && !_bot.Settings.Collapsed, new Rectangle(at, bmp.Size), new Rectangle(_face, new Size(BodyW, BodyH)), _chromeRect, S);
+        if (!_shown) return;
+        var beside = Point.Empty;
+        if (!attached && text is not null)
+            beside = new Point(_bubbleLeft ? _face.X - (int)(10 * S) - HintWindow.Measure(text, S).Width : _face.X + BodyW + (int)(10 * S), _face.Y + (int)(14 * S));
+        var hint = _hint.Follow(attached ? null : text, hintPlace, beside, Body, _chromeRect, S, alpha, arranging);
+        // the cards stand clear of the whole picture (face, buttons, the bubble beside them) and of a hint elsewhere
+        var picture = new Rectangle(at, bmp.Size);
+        if (hintPlace is null && !hint.IsEmpty) picture = Rectangle.Union(picture, hint);
+        _cards.Follow(arranging || (_bot.Settings.Cards && !small), picture, Body,
+            hintPlace is null ? Rectangle.Empty : hint, _chromeRect, S, cardsPlace, arranging);
     }
 
-    private Bitmap Draw(out Point at)
+    private Bitmap Draw(string? text, int alpha, out Point at)
     {
         var s = S;
         var small = _bot.Settings.Collapsed;
-        var text = _bot.Settings.Text && !small ? _bot.LineText : null;
-        using var font = new Font("Segoe UI", 10.5f, GraphicsUnit.Point);
-        var maxW = (int)(260 * s);
-        var pad = new Size((int)(12 * s), (int)(8 * s));
-        Size bubble = Size.Empty;
-        if (text is not null)
-        {
-            using var g0 = Graphics.FromHwnd(IntPtr.Zero);
-            var m = g0.MeasureString(text, font, maxW - pad.Width * 2);
-            bubble = new Size((int)Math.Ceiling(m.Width) + pad.Width * 2, (int)Math.Ceiling(m.Height) + pad.Height * 2);
-        }
+        var bubble = text is null ? Size.Empty : HintWindow.Measure(text, s);
         var gap = (int)(10 * s);
-        // the bubble goes to the side of the Chrome window with more room
-        _bubbleLeft = _face.X + BodyW / 2 > _chromeRect.Left + _chromeRect.Width / 2;
         var w = BodyW + (text is null ? 0 : gap + bubble.Width) + (int)(8 * s);
         var h = Math.Max(BodyH, bubble.Height + (int)(20 * s)) + (int)(16 * s);
         var bodyX = text is not null && _bubbleLeft ? bubble.Width + gap : 0;
@@ -408,32 +527,26 @@ public sealed class DesktopBotWindow : Form
                 var cy = face.Bottom + (int)(4 * s) + r;
                 var cx = bodyX + BodyW / 2;
                 var step = 2 * r + (int)(2 * s);
-                Rectangle Place(int i) => new(cx - 2 * step + (int)s + i * step, cy - r, 2 * r, 2 * r);
-                (_textBtn, _voiceBtn, _cardsBtn, _smallBtn) = (Place(0), Place(1), Place(2), Place(3));
-                Button(g, _textBtn, "\uE8BD", _bot.Settings.Text, strike: !_bot.Settings.Text);
-                Button(g, _voiceBtn, _bot.Settings.Voice ? "\uE767" : "\uE74F", _bot.Settings.Voice, strike: false);
-                Button(g, _cardsBtn, "", _bot.Settings.Cards, strike: false);
-                CardsIcon(g, _cardsBtn, _bot.Settings.Cards);
-                Button(g, _smallBtn, "\uE921", false, strike: false);
+                Rectangle Place(int i, int of) => new(cx - of * step / 2 + (int)s + i * step, cy - r, 2 * r, 2 * r);
+                if (_draft is not null)
+                {
+                    (_doneBtn, _resetBtn, _cancelBtn) = (Place(0, 3), Place(1, 3), Place(2, 3));
+                    Button(g, _doneBtn, "\uE73E", true, strike: false);
+                    Button(g, _resetBtn, "\uE72C", false, strike: false);
+                    Button(g, _cancelBtn, "\uE711", false, strike: false);
+                }
+                else
+                {
+                    (_textBtn, _voiceBtn, _cardsBtn, _smallBtn) = (Place(0, 4), Place(1, 4), Place(2, 4), Place(3, 4));
+                    Button(g, _textBtn, "\uE8BD", _bot.Settings.Text, strike: !_bot.Settings.Text);
+                    Button(g, _voiceBtn, _bot.Settings.Voice ? "\uE767" : "\uE74F", _bot.Settings.Voice, strike: false);
+                    Button(g, _cardsBtn, "", _bot.Settings.Cards, strike: false);
+                    CardsIcon(g, _cardsBtn, _bot.Settings.Cards);
+                    Button(g, _smallBtn, "\uE921", false, strike: false);
+                }
             }
             if (text is not null)
-            {
-                var by = bodyY + (int)(14 * s);
-                var bx = _bubbleLeft ? 0 : bodyX + BodyW + gap;
-                var rect = new Rectangle(bx, by, bubble.Width, bubble.Height);
-                var alpha = _bot.Speaking ? 255 : _bot.Sleepy ? 200 : 235;
-                using var shadow = new SolidBrush(Color.FromArgb(alpha / 4, 0, 0, 0));
-                using var back = new SolidBrush(Color.FromArgb(alpha, 0xff, 0xfd, 0xf3));
-                using (var path = Round(new Rectangle(rect.X, rect.Y + (int)(2 * s), rect.Width, rect.Height), (int)(12 * s))) g.FillPath(shadow, path);
-                using (var path = Round(rect, (int)(12 * s))) g.FillPath(back, path);
-                var ay = rect.Top + Math.Min(rect.Height / 2, (int)(22 * s));
-                var a = (int)(7 * s);
-                g.FillPolygon(back, _bubbleLeft
-                    ? new Point[] { new Point(rect.Right - 1, ay - a), new Point(rect.Right + a, ay), new Point(rect.Right - 1, ay + a) }
-                    : new Point[] { new Point(rect.Left + 1, ay - a), new Point(rect.Left - a, ay), new Point(rect.Left + 1, ay + a) });
-                using var ink = new SolidBrush(Color.FromArgb(alpha, 0x2b, 0x24, 0x10));
-                g.DrawString(text, font, ink, new RectangleF(rect.X + pad.Width, rect.Y + pad.Height, rect.Width - pad.Width * 2, rect.Height - pad.Height * 2));
-            }
+                HintWindow.DrawBubble(g, new Rectangle(new Point(_bubbleLeft ? 0 : bodyX + BodyW + gap, bodyY + (int)(14 * s)), bubble), text, s, alpha, tailRight: _bubbleLeft);
         }
         return bmp;
     }
@@ -683,6 +796,7 @@ public sealed class DesktopBotWindow : Form
             _frame.Dispose();
             _track.Dispose();
             _poll.Dispose();
+            _hint.Dispose();
             _cards.Dispose();
             _http.Dispose();
         }
@@ -694,11 +808,14 @@ public sealed class DesktopBotWindow : Form
     private const int WS_EX_TOPMOST = 0x8,
         WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
     private const int SW_HIDE = 0, SW_SHOWNOACTIVATE = 4, ULW_ALPHA = 2;
-    private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10;
+    private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
     private static readonly IntPtr HWND_TOPMOST = new(-1), HWND_NOTOPMOST = new(-2);
     private const int GWL_EXSTYLE = -20;
     private const uint GW_HWNDPREV = 3;
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+    [DllImport("user32.dll")] private static extern IntPtr BeginDeferWindowPos(int count);
+    [DllImport("user32.dll")] private static extern IntPtr DeferWindowPos(IntPtr batch, IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern bool EndDeferWindowPos(IntPtr batch);
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
     [StructLayout(LayoutKind.Sequential)] private struct POINT(int x, int y) { public int X = x, Y = y; }
