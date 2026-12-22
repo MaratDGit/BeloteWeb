@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { api, type GameSettings, type Me, type OpenGame, type SeatTicket } from './api'
 import { comboLabel, settingsText, timerText } from './cards'
+import { Icon } from './Icon'
 import { GameSettingsForm, MOVE_MAX, MOVE_MIN, RESERVE_MAX, clamp } from './GameSettingsForm'
 
 /** "Игры": waiting games to join, and the form to create one (starts from the user's defaults from the settings popup). */
-export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) => void }) {
+export function LobbyPage({ me, onEnter, onHistory }: { me: Me; onEnter: (t: SeatTicket) => void; onHistory: () => void }) {
   const [open, setOpen] = useState<OpenGame[]>([])
   const [bots, setBots] = useState<string[]>([])
   const [settings, setSettings] = useState<GameSettings>(me.settings)
@@ -62,6 +63,10 @@ export function LobbyPage({ me, onEnter }: { me: Me; onEnter: (t: SeatTicket) =>
   return (
     <div className="lobby-col">
       <div className="lobby-actions">
+        <button className="secondary lobby-history" onClick={onHistory}>
+          <Icon name="history" />
+          История
+        </button>
         <button className="secondary" onClick={() => show('open')}>
           Создать игру
         </button>

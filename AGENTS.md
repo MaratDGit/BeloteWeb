@@ -66,7 +66,7 @@ src/
     src/Dashboard.tsx            personal dashboard (results vs bots / people; tab «Totogaming»: the person's own recorded games there)
     src/LobbyPage.tsx            "Игры": table of open games + create game / play vs bot
     src/GameSettingsForm.tsx     the game settings form (target, combinations, clock, bot) used by the lobby and settings
-    src/HistoryPage.tsx          finished matches, opens their review
+    src/HistoryPage.tsx          finished matches, opens their review (button «История» on the «Игры» page)
     src/LivePage.tsx             «Прямой эфир»: live mirror of another site's table, recordings with recognised hands
     src/HallTable.tsx            «Прямой эфир» → «Столы тото»: Totogaming's table of created games in real time
     src/hintRemark.ts            the strong bot's hint as a line (page smiley and the agent's desktop bot, games «с подсказками»)
