@@ -14,7 +14,7 @@ public class LivePositionTests(ITestOutputHelper output)
     [Fact]
     public void RebuildsWhatThePersonSees()
     {
-        int checkedPositions = 0, missing = 0;
+        int checkedPositions = 0, missing = 0, showHints = 0;
         var why = new Dictionary<string, int>();
         for (var seed = 1UL; seed <= 40; seed++)
         {
@@ -37,9 +37,8 @@ public class LivePositionTests(ITestOutputHelper output)
                     continue;
                 }
                 checkedPositions++;
-                // the page shows the declarations by itself: the rebuilt position has them shown already
-                if (BeloteGame.LegalActions(truth, LivePosition.Bottom).Any(a => a.Type == ActionTypes.Show))
-                    truth = BeloteGame.Apply(truth, LivePosition.Bottom, ActionTypes.Show);
+                // the person shows by itself: until it said its declaration again, showing is still to do (the bot tells it to)
+                if (BeloteGame.LegalActions(truth, LivePosition.Bottom).Any(a => a.Type == ActionTypes.Show)) showHints++;
                 var want = PlayerView.For(truth, LivePosition.Bottom);
                 var got = PlayerView.For(r.State, LivePosition.Bottom);
                 var at = $"seed {seed}, frame {n}";
@@ -56,13 +55,14 @@ public class LivePositionTests(ITestOutputHelper output)
                 Assert.Equal(want.Tricks.Select(t => (t.Leader, string.Join(" ", t.Cards), t.Winner)), got.Tricks.Select(t => (t.Leader, string.Join(" ", t.Cards), t.Winner)));
                 Assert.Equal(want.BeloteSeat, got.BeloteSeat);
                 Assert.True(want.Declarations[1].Select(c => c.Kind).SequenceEqual(got.Declarations[1].Select(c => c.Kind)), $"{at}: {string.Join(",", want.Declarations[1].Select(c => c.Kind))} vs {string.Join(",", got.Declarations[1].Select(c => c.Kind))} calls {string.Join(" | ", hand.Calls.Select(c => c.Side + ":" + c.Text))}\n{LiveRecognizerTests.Describe(hand)}");
-                Assert.Equal(want.LegalActions.Select(a => a.Id).Order(), got.LegalActions.Select(a => a.Id).Order());
+                Assert.True(want.LegalActions.Select(a => a.Id).Order().SequenceEqual(got.LegalActions.Select(a => a.Id).Order()), $"{at}: {string.Join(",", want.LegalActions.Select(a => a.Id))} vs {string.Join(",", got.LegalActions.Select(a => a.Id))} calls {string.Join(" | ", hand.Calls.Select(c => c.Side + ":" + c.Text))} tricks {want.Tricks.Count}");
                 // the strong bot's hint from the rebuilt view is a move the person really has
                 if (checkedPositions % 25 == 0)
                     Assert.Contains(Bots.Create("expert", seed).Decide(got).ActionId, want.LegalActions.Select(a => a.Id));
             }
         }
-        output.WriteLine($"checked {checkedPositions}, without a position {missing}: " + string.Join("; ", why.Select(kv => $"{kv.Key} ×{kv.Value}")));
+        Assert.True(showHints > 0, "no position where the person is to show");
+        output.WriteLine($"checked {checkedPositions} (to show {showHints}), without a position {missing}: " + string.Join("; ", why.Select(kv => $"{kv.Key} ×{kv.Value}")));
         Assert.True(checkedPositions > 100, $"only {checkedPositions} positions");
     }
 
@@ -123,7 +123,7 @@ public class LivePositionTests(ITestOutputHelper output)
     {
         var t = DateTimeOffset.UnixEpoch;
         LiveCall Call(Side side, string text) => new(side, text, t);
-        var (kinds, high) = LivePosition.Declared([
+        var (kinds, high, shown) = LivePosition.Declared([
             Call(Side.Bottom, "Թերզ"), Call(Side.Top, "Թերզ"), Call(Side.Top, "K Ղոզով"), Call(Side.Bottom, "Իմը ցածր է"),
             Call(Side.Top, "Թերզ"), Call(Side.Top, "Բլոտ"),
         ]);
@@ -131,7 +131,9 @@ public class LivePositionTests(ITestOutputHelper output)
         Assert.Equal([CombinationKind.Tierce], kinds[LivePosition.Top]);
         Assert.Equal((Rank.King, true), high[LivePosition.Top]);
         Assert.Null(high[LivePosition.Bottom]);
-        var (two, _) = LivePosition.Declared([Call(Side.Top, "Երկու թերզ"), Call(Side.Top, "Երկու թերզ")]);
+        Assert.True(shown[LivePosition.Top]);
+        Assert.False(shown[LivePosition.Bottom]);
+        var (two, _, _) = LivePosition.Declared([Call(Side.Top, "Երկու թերզ"), Call(Side.Top, "Երկու թերզ")]);
         Assert.Equal([CombinationKind.Tierce, CombinationKind.Tierce], two[LivePosition.Top]);
     }
 

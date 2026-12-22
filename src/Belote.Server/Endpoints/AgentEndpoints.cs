@@ -6,7 +6,9 @@ using Belote.Server.Services;
 namespace Belote.Server.Endpoints;
 
 public sealed record AgentPing(string? Machine, string? Version);
-public sealed record AgentLiveRequest(System.Text.Json.JsonElement Snapshot);
+/// <param name="AgeMs">how long ago the agent read the table (agent 0.5.6+; an age, so the computers' clocks do not matter)</param>
+/// <param name="Late">the table has changed since: a snapshot that waited while the site was away</param>
+public sealed record AgentLiveRequest(System.Text.Json.JsonElement Snapshot, long? AgeMs = null, bool Late = false);
 public sealed record AgentSpritesRequest(Dictionary<string, string>? Sprites);
 public sealed record LabelRequest(string? Fp, string? Code);
 public sealed record FinishRequest(bool Save);
@@ -70,9 +72,9 @@ public static class AgentEndpoints
             var t = (AgentToken)http.Items[Item]!;
             if (req.Snapshot.ValueKind != JsonValueKind.Object || !req.Snapshot.TryGetProperty("sig", out _))
                 return Results.BadRequest(new { error = "Bad snapshot." });
-            var need = live.Update(t.UserId, t.UserName, req.Snapshot, time.GetUtcNow());
+            var need = live.Update(t.UserId, t.UserName, req.Snapshot, time.GetUtcNow(), TimeSpan.FromMilliseconds(Math.Clamp(req.AgeMs ?? 0, 0, 86_400_000)), req.Late);
             // the person's desktop bot runs: its hint for this table starts now, before the agent asks for it
-            if (live.DesktopBotOn(t.UserId, time.GetUtcNow()))
+            if (!req.Late && live.DesktopBotOn(t.UserId, time.GetUtcNow()))
                 hints.Prime(t.UserId, () => LiveHint(t, live, hints, users, time.GetUtcNow()));
             return Results.Ok(new { need });
         });
@@ -105,7 +107,8 @@ public static class AgentEndpoints
         // When there is none, the hint is for the person's game on the other site, on the air (LiveHintService): the latest
         // recognised hand rebuilt as the person sees it (own cards, what was said and played), so again nothing more; the rules
         // are the person's own default game settings here (target, combinations, «бой»).
-        agent.MapGet("/hint", async (HttpContext http, GameManager games, LiveStore live, LiveHintService liveHints, Auth.UserStore users, TimeProvider time) =>
+        // wait=false: while the bot thinks, answer { thinking: true } at once (the desktop bot takes the old hint back, then waits).
+        agent.MapGet("/hint", async (bool? wait, HttpContext http, GameManager games, LiveStore live, LiveHintService liveHints, Auth.UserStore users, TimeProvider time) =>
         {
             var t = (AgentToken)http.Items[Item]!;
             var mine = games.All
@@ -120,6 +123,7 @@ public static class AgentEndpoints
                 // the bot is still thinking: wait for it (up to 6 s; the agent gives up after 8) rather than answer «not yet» and be asked again a second later
                 if (lh is { Hint: null, Pending: { } pending })
                 {
+                    if (wait == false) return Results.Ok(new { playing = true, live = true, game = lh.Game, thinking = true });
                     await Task.WhenAny(pending, Task.Delay(6000, http.RequestAborted));
                     lh = LiveHint(t, live, liveHints, users, time.GetUtcNow());
                 }

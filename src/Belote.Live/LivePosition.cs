@@ -61,7 +61,7 @@ public static class LivePosition
     /// What each side declared in the first trick, and the high card it named. The page says a declaration again when it is
     /// shown (the second trick: «Թերզ» … «Թերզ»), so a repeated text of the same side is the showing, not another combination.
     /// </summary>
-    public static (List<CombinationKind>[] Kinds, (Rank Rank, bool InTrump)?[] High) Declared(IEnumerable<LiveCall> calls)
+    public static (List<CombinationKind>[] Kinds, (Rank Rank, bool InTrump)?[] High, bool[] Shown) Declared(IEnumerable<LiveCall> calls)
     {
         var kinds = new[] { new List<CombinationKind>(), new List<CombinationKind>() };
         var high = new (Rank, bool)?[2];
@@ -79,7 +79,7 @@ public static class LivePosition
             }
             else if (HighCard(c.Text) is { } hc) high[seat] ??= hc;
         }
-        return (kinds, high);
+        return (kinds, high, shown);
     }
 
     /// <summary>The latest position of <paramref name="hand"/> (the hand going on now, the last one of a recording on the air).</summary>
@@ -125,7 +125,7 @@ public static class LivePosition
         if (topPlayed.Count > 9) return No("слишком много карт соперника");
 
         // Declarations in the bubbles, per side; Belote of the opponent.
-        var (declared, high) = Declared(hand.Calls);
+        var (declared, high, shownSaid) = Declared(hand.Calls);
         var topBelote = hand.Calls.Any(c => c.Side == Side.Top && c.Text is LiveRecognizer.Belote or LiveRecognizer.Rebelote);
         Suit? trump = biddingOver ? (round1 ? up.Suit : hand.Trump) : null;
         // The opponent's combination as far as it is known: the cards it showed, the high card it named.
@@ -184,7 +184,7 @@ public static class LivePosition
                 }
 
                 var r = Replay(hand, rules, elder, dealer, up, six, nine, top, pool, contractor, tookCard, trump, tricks, declared, strict,
-                    [Prefer(null, high[Bottom], trump), Prefer(topShown, high[Top], trump)]);
+                    [Prefer(null, high[Bottom], trump), Prefer(topShown, high[Top], trump)], shownSaid[Bottom]);
                 if (r.State is not null) return r;
                 lastWhy = r.Why;
             }
@@ -196,7 +196,7 @@ public static class LivePosition
     /// <summary>Deals the made-up deal and applies the recognised bids, declarations and cards.</summary>
     private static Result Replay(LiveHand hand, RuleSet rules, int elder, int dealer, Card up, IReadOnlyList<Card> six, IReadOnlyList<Card>? nine,
         List<Card> top, List<Card> pool, int contractor, bool tookCard, Suit? trump, List<(Card[] Cards, bool OrderSure)> tricks,
-        List<CombinationKind>[] declared, bool strict, Func<CombinationInfo, int>[] prefer)
+        List<CombinationKind>[] declared, bool strict, Func<CombinationInfo, int>[] prefer, bool personShowed)
     {
         var biddingOver = contractor >= 0;
         // The opponent's first 6 (never the upcard) and the cards it gets after bidding.
@@ -264,8 +264,10 @@ public static class LivePosition
                 }
             }
             if (state.Phase == MatchPhase.MatchOver || state.Hand.Number != hand.Number) return No("раздача окончена");
-            // The person to act: what was already said before the card (declarations, showing) is applied first.
-            if (state.ToAct == Bottom && state.Phase == MatchPhase.Playing) state = BeforeCard(state, Bottom, pending[Bottom], strict: false, prefer[Bottom]);
+            // The person to act: what was already said before the card is applied first: the declarations, and the showing only
+            // when the person said it already (on that site the person shows by itself: the bot is to tell it to).
+            if (state.ToAct == Bottom && state.Phase == MatchPhase.Playing)
+                state = BeforeCard(state, Bottom, pending[Bottom], strict: false, prefer[Bottom], show: personShowed);
             return new Result(state, null);
         }
         catch (RuleViolationException e)
@@ -282,9 +284,10 @@ public static class LivePosition
 
     /// <summary>
     /// Before a card of <paramref name="seat"/>: its declarations of the first trick (the strongest of each kind said) and the
-    /// showing in the second trick (the page shows them by itself). <paramref name="strict"/>: a declaration that does not fit fails.
+    /// showing in the second trick (<paramref name="show"/>; a card already played after it means it was shown, a missed bubble
+    /// is likelier than a combination not shown). <paramref name="strict"/>: a declaration that does not fit fails.
     /// </summary>
-    private static MatchState BeforeCard(MatchState state, int seat, List<CombinationKind> pending, bool strict, Func<CombinationInfo, int> prefer)
+    private static MatchState BeforeCard(MatchState state, int seat, List<CombinationKind> pending, bool strict, Func<CombinationInfo, int> prefer, bool show = true)
     {
         if (state.Hand.Tricks.Length == 0)
             while (pending.Count > 0)
@@ -302,7 +305,7 @@ public static class LivePosition
                 state = BeloteGame.Apply(state, seat, best.Id);
             }
         else pending.Clear();
-        if (BeloteGame.LegalActions(state, seat).Any(a => a.Type == ActionTypes.Show)) state = BeloteGame.Apply(state, seat, ActionTypes.Show);
+        if (show && BeloteGame.LegalActions(state, seat).Any(a => a.Type == ActionTypes.Show)) state = BeloteGame.Apply(state, seat, ActionTypes.Show);
         return state;
     }
 

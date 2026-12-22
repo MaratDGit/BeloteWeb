@@ -87,7 +87,12 @@ public sealed class TrayApp : ApplicationContext
         _liveTimer = new System.Windows.Forms.Timer { Interval = 250 };
         _liveTimer.Tick += async (_, _) =>
         {
-            if (_live is null || _liveBusy || _site0 is not { GameOpen: true }) return;
+            if (_live is null || _liveBusy) return;
+            if (_site0 is not { GameOpen: true })
+            {
+                _live.Idle();
+                return;
+            }
             _liveBusy = true;
             try { await _live.TickAsync(); }
             catch (Exception ex) { Log.Write("live tick: " + ex.GetType().Name); }
@@ -161,6 +166,8 @@ public sealed class TrayApp : ApplicationContext
                 if (manual) Say($"Установлена последняя версия ({Version}).");
                 return;
             }
+            // a restart would lose the tables that still wait for the site: they go first, the update comes at the next check
+            if (!manual && _live is { Waiting: > 1 }) return;
             Say($"Обновление до версии {latest.Version}…");
             var exe = Environment.ProcessPath!;
             var next = exe + ".new";

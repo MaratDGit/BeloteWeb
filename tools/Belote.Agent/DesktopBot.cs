@@ -167,6 +167,7 @@ public sealed class DesktopBot : IDisposable
         {
             if (!Offline) Log.Write("bot: site: " + e.Message);
             Offline = true;
+            NoHint();
             Raise();
         }
         finally
@@ -179,7 +180,7 @@ public sealed class DesktopBot : IDisposable
 
     /// <summary>
     /// The strong bot's hint for the person's game with hints on the site: said as soon as it is there, ahead of the commentary;
-    /// a hint of a position that is gone (the person moved) is dropped from the queue.
+    /// a hint of a position that is gone (the person moved) is taken back: from the queue, the bubble and the voice.
     /// </summary>
     private async Task PollHintAsync()
     {
@@ -187,12 +188,20 @@ public sealed class DesktopBot : IDisposable
         string json;
         try
         {
-            json = await _site.HintAsync();
+            json = await _site.HintAsync(wait: false);
+            if (Thinking(json))
+            {
+                // another position already, its hint is being worked out: the old one goes now, not when the new one is ready
+                _goneAt = null;
+                TakeBack(null);
+                json = await _site.HintAsync(wait: true);
+            }
         }
         catch (HttpRequestException)
         {
             // a site without hints (older build): only the commentary
             _playingHere = false;
+            NoHint();
             return;
         }
         using var doc = JsonDocument.Parse(json);
@@ -205,15 +214,99 @@ public sealed class DesktopBot : IDisposable
                 return text == "null" ? null : JsonSerializer.Deserialize<Remark>(text, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             }
         });
-        _queue.RemoveAll(q => q.Key.StartsWith("hint-") && q.Key != line?.Key);
-        if (line is null || !_hintsSaid.Add(line.Key)) return;
-        if (_hintsSaid.Count > 200) _hintsSaid.Clear();
+        if (line is null)
+        {
+            NoHint();
+            return;
+        }
+        _goneAt = null;
+        TakeBack(line.Key);
+        if (_hintsSaid.Contains(line.Key))
+        {
+            // said already, but its bubble was taken back (the table was unreadable for a moment): shown again, not said again
+            if (LineKey == line.Key || _busy || _queue.Any(q => q.Key == line.Key)) return;
+            LineKey = line.Key;
+            LineText = line.Text;
+            Mood = line.Mood;
+            _idle = false;
+            Raise();
+            return;
+        }
+        _hintsSaid.Add(line.Key);
+        // only the oldest is forgotten: the hint being shown must stay known, or it would be said again
+        if (_hintsSaid.Count > 200) _hintsSaid.RemoveAt(0);
         _queue.Insert(0, line);
         Pump();
         Prepare();
     }
 
-    private readonly HashSet<string> _hintsSaid = [];
+    private readonly List<string> _hintsSaid = [];
+
+    private const int GoneAfter = 400;
+    /// <summary>since when the site has had no hint while one is shown or waits</summary>
+    private long? _goneAt;
+
+    private static bool IsHint(string? key) => key?.StartsWith("hint-", StringComparison.Ordinal) == true;
+
+    private static bool Thinking(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("thinking", out var t) && t.ValueKind == JsonValueKind.True;
+    }
+
+    /// <summary>
+    /// The site has no hint now (the opponent's move, the game is over, the site is away). A card in flight can make the table
+    /// unreadable for a moment, so the hint is taken back only when there is still none <see cref="GoneAfter"/> ms later.
+    /// </summary>
+    private void NoHint()
+    {
+        if (!IsHint(LineKey) && !_queue.Any(q => IsHint(q.Key))) return;
+        var now = Environment.TickCount64;
+        if (_goneAt is not { } since)
+        {
+            _goneAt = now;
+            _ = AskAgain();
+        }
+        else if (now - since >= GoneAfter)
+        {
+            _goneAt = null;
+            TakeBack(null);
+        }
+
+        async Task AskAgain()
+        {
+            await Task.Delay(GoneAfter + 30);
+            await PollAsync();
+        }
+    }
+
+    /// <summary>
+    /// Takes back every hint but <paramref name="keep"/>: waiting ones, the bubble and the voice in the middle of a word. A hint
+    /// not said to its end is forgotten, so it is said when its position turns out to be still there.
+    /// </summary>
+    private void TakeBack(string? keep)
+    {
+        foreach (var q in _queue.Where(q => IsHint(q.Key) && q.Key != keep).ToList())
+        {
+            _queue.Remove(q);
+            _hintsSaid.Remove(q.Key);
+        }
+        if (!IsHint(LineKey) || LineKey == keep) return;
+        if (_busy) _hintsSaid.Remove(LineKey!);
+        _token++;
+        _busy = false;
+        LineKey = null;
+        LineText = null;
+        StopVoice();
+        Pump();
+    }
+
+    private void StopVoice()
+    {
+        if (_player is null) return;
+        _player.Pause();
+        _player.Source = null;
+    }
 
     private readonly object _jsLock = new();
     private long _slowestJs;
@@ -396,8 +489,7 @@ public sealed class DesktopBot : IDisposable
         Settings.Save();
         if (!on && _player is not null)
         {
-            _player.Pause();
-            _player.Source = null;
+            StopVoice();
             _ended?.Invoke();
         }
         Prepare();

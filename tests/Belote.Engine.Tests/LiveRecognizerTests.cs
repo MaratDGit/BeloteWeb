@@ -136,6 +136,7 @@ public class LiveRecognizerTests(ITestOutputHelper output)
         var time = DateTimeOffset.UnixEpoch;
         HandState last = state.Hand;
         (string Text, Live.Side Side)? bubble = ("Ղոզի ընտրություն...", SideOf(state.Hand.Elder));
+        var bubbleAge = 0; // the page keeps a bubble over the next move and drops it after (a repeated text is then a new bubble)
 
         void Draw(HandState h, bool showBoard, Trick? beat, bool showOpen)
         {
@@ -186,6 +187,7 @@ public class LiveRecognizerTests(ITestOutputHelper output)
             }
             last = state.Hand;
             var said = state.Hand.Events.Length > before.Events.Length ? state.Hand.Events[^1] : null;
+            if (said is null && bubble is not null && ++bubbleAge >= 2) bubble = null;
             if (said is not null) // (showing says the first declaration again, as the page does: «Թերզ» … «Թերզ»)
             {
                 var text = said.Type switch
@@ -205,6 +207,7 @@ public class LiveRecognizerTests(ITestOutputHelper output)
                     _ => "Թերզ",
                 };
                 bubble = (text, SideOf(said.Seat));
+                bubbleAge = 0;
             }
             var trickDone = state.Hand.Tricks.Length > before.Tricks.Length;
             if (trickDone)

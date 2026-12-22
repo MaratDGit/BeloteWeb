@@ -13,6 +13,10 @@ public sealed class LiveSession(string id, string user)
     public bool Live { get; set; }
     public JsonElement Snapshot { get; set; }
     public string Signature { get; set; } = "";
+    /// <summary>When the latest snapshot was read by the agent (the recording's times never go back).</summary>
+    public DateTimeOffset Seen { get; set; }
+    /// <summary>The latest snapshot waited at the agent and newer ones follow: recorded, but not the table as it is now.</summary>
+    public bool CatchingUp { get; set; }
     /// <summary>The recording the latest snapshot went to (<c>data/live/&lt;name&gt;.jsonl</c>): the game being played now.</summary>
     public string? Recording { get; set; }
     /// <summary>
@@ -90,8 +94,10 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
             .Select(x => x.TryGetProperty("fp", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null)
             .Where(f => !string.IsNullOrEmpty(f)).Distinct());
 
+    /// <param name="age">how long ago the agent read the table</param>
+    /// <param name="late">the table has changed since (it waited at the agent while the site was away): only for the recording</param>
     /// <returns>The fingerprints whose drawing the site does not have yet (the agent then sends them).</returns>
-    public IReadOnlyList<string> Update(string userId, string userName, JsonElement snapshot, DateTimeOffset now)
+    public IReadOnlyList<string> Update(string userId, string userName, JsonElement snapshot, DateTimeOffset now, TimeSpan age = default, bool late = false)
     {
         lock (_lock)
         {
@@ -99,13 +105,17 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
             var sig = snapshot.GetProperty("sig").GetString() ?? "";
             s.Updated = now;
             s.Live = true;
+            s.CatchingUp = late;
+            var seen = now - age;
+            if (seen < s.Seen) seen = s.Seen;
+            s.Seen = seen;
             string? finished = null;
             if (sig != s.Signature)
             {
                 s.Signature = sig;
                 s.Snapshot = snapshot.Clone();
                 s.Rev++;
-                var name = RecordingName(userName, now, snapshot);
+                var name = RecordingName(userName, seen, snapshot);
                 if (s.Discarded is not null && s.Discarded != name) s.Discarded = null;
                 if (s.Discarded != name)
                 {
@@ -117,7 +127,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
                         s.Saved = false;
                         s.SavedHow = null;
                     }
-                    Append(name, userName, now, snapshot);
+                    Append(name, userName, seen, snapshot);
                     // a player surrendered (or the time ran out): the match is over, so it is saved at once
                     if (!s.Saved && MatchOver(snapshot))
                     {
@@ -559,7 +569,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
         lock (_lock) return _desktopBot.TryGetValue(userId, out var t) && now - t < DesktopBotFor;
     }
 
-    /// <summary>The person's own session: whether it is on the air and the game it records now (null: none).</summary>
+    /// <summary>The person's own session: whether it is on the air (its table as it is now, not a late one) and the game it records now (null: none).</summary>
     public (bool Live, string? Recording) Own(string userId, DateTimeOffset now)
     {
         lock (_lock)
@@ -567,7 +577,7 @@ public sealed class LiveStore(DataPaths paths, ILogger<LiveStore> log)
             ExpireLocked(now);
             if (!_sessions.TryGetValue(userId, out var s)) return (false, null);
             var info = Info(s, now);
-            return (info.Live, s.Recording);
+            return (info.Live && !s.CatchingUp, s.Recording);
         }
     }
 

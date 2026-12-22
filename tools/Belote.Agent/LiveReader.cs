@@ -5,7 +5,8 @@ namespace Belote.Agent;
 /// <summary>
 /// Reads the card table of the game in the agent's Chrome and posts it to the site (the real-time mirror). Every tick:
 /// find the frames of the games provider (from Chrome's tab list), run <see cref="SnapshotScript"/> in each, take the one that
-/// shows cards, and send its snapshot when it changed (and every few seconds otherwise, so the site knows it is alive).
+/// shows cards, and give its snapshot to <see cref="LiveSender"/> when it changed (which sends it, keeps it while the site is
+/// away, and repeats the last one every few seconds, so the site knows it is alive).
 /// The snapshot is the cards (a fingerprint of the drawn corner symbols, position, face-down or not) and the visible texts;
 /// a face-down card is reported without any fingerprint. The drawing of a card is sent once, when the site asks for it.
 /// Nothing is clicked or changed in the page.
@@ -16,13 +17,18 @@ public sealed class LiveReader(SiteClient site)
     private readonly Dictionary<string, CdpClient> _conns = [];
     private readonly Dictionary<string, int> _contexts = []; // "target/frame" -> execution context of our isolated world
     private string _lastSig = "";
-    private DateTime _lastPost = DateTime.MinValue;
     private bool _live;
-    private int _errors;
+    private readonly LiveSender _sender = new(site);
 
     public bool Live => _live;
     /// <summary>A changed table was sent to the site (on the UI thread): the desktop bot asks for the hands at once.</summary>
-    public event Action? Sent;
+    public event Action? Sent
+    {
+        add => _sender.Sent += value;
+        remove => _sender.Sent -= value;
+    }
+    /// <summary>Changed tables the site does not have yet (the link is lost or slow).</summary>
+    public int Waiting => _sender.Waiting;
 
     /// <summary>The page script: the snapshot as a JSON string, or "null" when no card is on the page.</summary>
     public const string SnapshotScript = """
@@ -106,6 +112,7 @@ public sealed class LiveReader(SiteClient site)
 
     public async Task TickAsync()
     {
+        _sender.Pump();
         var targets = await FrameTargetsAsync();
         if (targets is null) return;
 
@@ -167,39 +174,45 @@ public sealed class LiveReader(SiteClient site)
 
         if (best is null)
         {
-            if (_live)
-            {
-                _live = false;
-                _lastSig = "";
-                try { await site.LiveEndAsync(); } catch { /* the site is away */ }
-                Log.Write("live: table closed");
-            }
+            Closed();
             return;
         }
 
         using var doc = JsonDocument.Parse(best);
         var sig = doc.RootElement.GetProperty("sig").GetString() ?? "";
-        if (sig == _lastSig && DateTime.UtcNow - _lastPost < TimeSpan.FromSeconds(4)) return;
-        try
+        if (!_live) Log.Write($"live: table seen, {bestCards} cards");
+        _live = true;
+        if (sig != _lastSig)
         {
-            var need = await site.LiveAsync(best);
-            var changed = sig != _lastSig;
             _lastSig = sig;
-            _lastPost = DateTime.UtcNow;
-            if (!_live) Log.Write($"live: table seen, {bestCards} cards");
-            _live = true;
-            _errors = 0;
-            if (changed) Sent?.Invoke();
-            if (need.Count > 0 && bestConn is not null)
+            _sender.Add(best);
+        }
+        // the drawings are read here, not by the sender: a CDP connection takes one request at a time
+        if (_sender.TakeNeeded() is { Count: > 0 } need && bestConn is not null)
+        {
+            var sprites = await bestConn.EvaluateStringAsync(SpriteScript(need), TimeSpan.FromSeconds(3), bestCtx);
+            if (sprites is { Length: > 2 })
             {
-                var sprites = await bestConn.EvaluateStringAsync(SpriteScript(need), TimeSpan.FromSeconds(3), bestCtx);
-                if (sprites is { Length: > 2 }) await site.SpritesAsync(sprites);
+                try { await site.SpritesAsync(sprites); }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { /* the site asks again */ }
             }
         }
-        catch (Exception ex)
-        {
-            if (_errors++ % 30 == 0) Log.Write("live: cannot send (" + ex.GetType().Name + ")");
-        }
+    }
+
+    /// <summary>No game frame is open: the table is closed, but snapshots may still wait for the site.</summary>
+    public void Idle()
+    {
+        Closed();
+        _sender.Pump();
+    }
+
+    private void Closed()
+    {
+        if (!_live) return;
+        _live = false;
+        _lastSig = "";
+        _sender.Close();
+        Log.Write("live: table closed");
     }
 
     private static int Count(string json)

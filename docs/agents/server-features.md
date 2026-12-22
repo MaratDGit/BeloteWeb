@@ -67,6 +67,13 @@ legal actions included, and the bot's hint is a real move), `LocalRecordingPosit
 1318 moments, 1139 positions, the rest legitimately without one). Checked end to end on a throwaway server copy: a replayed
 recording posted as an agent gave 58 hints over 7 hands, all legal moves. Note: every recording on the air so far was watched as
 a guest, so hints while the person plays live themselves are checked with history replays only.
+**Showing is the person's move (2026-12-21).** On that site the person shows its declarations itself: in the second trick,
+before its card, it says the declaration again (recording 48986432, hand 1: «50» at step 5, the card, the opponent's card, «50»
+again at step 8, then its card). So the rebuilt position applies the person's showing only once that repeated bubble was seen
+(`LivePosition.Declared` → `Shown`); until then `show` is a legal action and the strong bot's hint says «Покажите комбинации».
+(Past tricks are still replayed with the showing: a missed bubble is likelier than a combination not shown.) The page keeps a
+bubble over the next move and drops it after, so the repeat is a new bubble; the simulation in the tests now does the same.
+Real recordings: the hint «show» comes in both hands where the person showed (49002578 #2, 48986432 #1).
 **No waiting between polls (2026-12-21).** The hint starts when a changed table arrives (`POST /api/agent/live` →
 `LiveHintService.Prime`, one run per person, a table that comes meanwhile runs once more; only while the person's desktop bot
 runs), and `GET /api/agent/hint` waits for a hint still being worked out (up to 6 s, the agent gives up after 8) instead of
@@ -88,6 +95,15 @@ forced moves too: aloud just the action («Берите.», «Пас.», «Ко�
 `shortReason`: bid «Рука сильная: брать выгоднее, чем пас. Есть комбинации.», declaration «Это +70 очков.», card: the trump
 rule, else a fact about the opponent («У соперника нет червей.») and «Заметно / Чуть лучше других ходов.», «Другого хода нет.»).
 The page's hint smiley uses the same line. Tray menu item renamed «Бот-подсказчик».
+**An old hint goes at once (agent 0.5.6, 2026-12-22).** When its position is gone the hint is taken back from the queue, the bubble
+and the voice (`DesktopBot.TakeBack`). The agent asks `GET /api/agent/hint?wait=false` first: while the bot thinks the site answers
+`{playing, game, thinking: true}` at once, the old hint goes, then the agent asks again and waits. No hint at all counts only after
+400 ms (a card in flight makes the table unreadable for a moment). The same position again shows its hint without saying it (it is
+said again only when it was cut off). The last 200 keys are remembered, the oldest forgotten first, so none is repeated.
+**Nothing is lost while the site is away (agent 0.5.6).** `LiveReader` only reads; `LiveSender` keeps every changed snapshot (memory,
+at most 5000) until the site took it and sends them in order: `POST /api/agent/live {snapshot, ageMs, late}`. `ageMs` = how long ago
+it was read (the recording gets the real time; clocks need not agree), `late` = the table has changed since: recorded, but no hint
+and not "on the air" for the desktop bot (`LiveSession.CatchingUp`). An older site ignores both fields.
 **The trump of round 2 (agent 0.5.4, read since 2026-12-21):** no text of the page names it, so the agent also sends `marks`
 in every snapshot: elements whose class speaks of trump / suit and pictures in the bubbles' box (class + parent class, place,
 picture file name or a hash of a data URL, svg fingerprint `fp`; the svg is stored like a card's drawing,

@@ -35,16 +35,9 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    +9.44). So the sampled evaluator is NOT biased enough to lose to a model trained on real play: replacing it gains no
    strength (only speed); what is left to the hindsight is hidden information. Not worth plugging into `Bid` for strength.
 
-2. Live mirror: queue of unsent snapshots in the desktop agent (`LiveReader`). Now, when the agent cannot reach the site
-   (`site.LiveAsync` throws), the snapshots of that time are lost: only the current state is sent after the link returns, so the
-   recording has a gap (moves missing, tricks guessed from the last-trick zone, `Problems` in the recognition, the game may not be
-   «полная»). Wanted: keep every CHANGED snapshot that failed to send (not the 4 s heartbeats), bounded (a few thousand), send them in
-   order before the live ones; ideally persist to a file so an agent restart / power cut does not lose them. Needs: the agent sends the
-   real time of each snapshot (the server stamps `t` on receipt today, so queued frames would all land in one second in the player),
-   so `/api/agent/live` must accept an optional `t`; frames of a game the server already finished by `FinishAfter` (a minute without
-   frames) just go on in the same recording (already so). Worth it mainly when the server is remote / behind the Cloudflare tunnel; with a
-   local server an outage between agent and site is unlikely (decide with the owner, 2026-12-20). After the change: raise the agent
-   `<Version>` and run `scripts/publish-agent.ps1`.
+2. Live mirror: the desktop agent's queue of unsent snapshots (`LiveSender`, agent 0.5.6, done 2026-12-22) is in memory only: an
+   agent restart / power cut while the site is away still loses what waited. A file would need the site to tell which frames it
+   already has (frames sent twice out of order look like a rewind to the recognition). Little use with a local server.
 
 Settled (no longer open): Belote stays with its announcer, but a losing contractor's Belote goes to the opponent (owner, 2026-12-16; the old answer was "stays", flag `ContractorLosesBelote = false`); "бой" only in the second round;
 a sequence tie goes to the one declared earlier (the player on move); equal hand totals win for the contractor (owner 2026-12-19, `TieGoesToContractor`; before: a tie lost); Belote only with the first of K+Q; Belote and a
