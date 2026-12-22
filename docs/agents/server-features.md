@@ -100,10 +100,26 @@ and the voice (`DesktopBot.TakeBack`). The agent asks `GET /api/agent/hint?wait=
 `{playing, game, thinking: true}` at once, the old hint goes, then the agent asks again and waits. No hint at all counts only after
 400 ms (a card in flight makes the table unreadable for a moment). The same position again shows its hint without saying it (it is
 said again only when it was cut off). The last 200 keys are remembered, the oldest forgotten first, so none is repeated.
-**Nothing is lost while the site is away (agent 0.5.6).** `LiveReader` only reads; `LiveSender` keeps every changed snapshot (memory,
-at most 5000) until the site took it and sends them in order: `POST /api/agent/live {snapshot, ageMs, late}`. `ageMs` = how long ago
+**Nothing is lost while the site is away (agent 0.5.6).** `LiveReader` only reads; `LiveSender` keeps every changed snapshot (at most
+5000) until the site took it and sends them in order: `POST /api/agent/live {snapshot, ageMs, late}`. `ageMs` = how long ago
 it was read (the recording gets the real time; clocks need not agree), `late` = the table has changed since: recorded, but no hint
 and not "on the air" for the desktop bot (`LiveSession.CatchingUp`). An older site ignores both fields.
+While the site is away, and when the agent closes, the queue is also on the disk (agent 0.5.7, `PendingFile`: `pending.log` in the
+agent's folder, a journal of "+time TAB snapshot" and "-" = the first one was taken), so a closed agent or a power cut loses nothing
+that was read: the next start sends the rest, from where it stopped, at the real times. The file is deleted when all is sent; an
+unfinished last line is ignored; when the disk fails the queue goes on in memory.
+**The cards window (agent 0.6.0, 2026-12-22, the person's wish).** A fourth button under the bot's face opens and closes a window
+(`CardsWindow`; closed at first, the choice kept in `bot.json` as `cards`) with the unseen cards: «У соперника» and «В колоде» (only
+certain ones, "3 из 6"), «Пока неизвестно»; trump with a gold edge. It fades and slides (240 ms), stands above or below the bot's
+picture, never over the hint, lets clicks through to Chrome, hides with the small bot. Data: `GET /api/agent/cards` = `{playing, game,
+phase, trump, opponentCount, cards}` (`ExpertBot.LiveCardMap`: the game of `/hint`, on the opponent's move too; no `phase` = the
+table cannot be read now, the window keeps the old cards for 3 s). Asked only while the window is open, apart from the hints.
+**Nothing made up reaches the bot (2026-12-22).** The rebuilt position holds a partly made-up hand of the opponent, and its
+declarations were taken from that hand: false "certain" cards in 22 of 342 positions of the real recordings, in the hints too. Now
+the hint and the cards use `LivePosition.View`: a declaration of the opponent is seen in full only when its cards were really seen or
+named exactly, else only its kind; one heard but not fitting the position is there as its kind (no "it kept silent" conclusion). And
+a combination with the offered card the opponent took is found (it was lost before). After: 0 wrong with the rules of those games
+(«Сто» must be set as on the other site: with it on, a 50 out of a longer run is misread). Test: `NothingMadeUpIsTakenForSure`.
 **The trump of round 2 (agent 0.5.4, read since 2026-12-21):** no text of the page names it, so the agent also sends `marks`
 in every snapshot: elements whose class speaks of trump / suit and pictures in the bubbles' box (class + parent class, place,
 picture file name or a hash of a data URL, svg fingerprint `fp`; the svg is stored like a card's drawing,

@@ -199,6 +199,9 @@ public sealed class LiveReader(SiteClient site)
         }
     }
 
+    /// <summary>The agent is closing.</summary>
+    public void Save() => _sender.Save();
+
     /// <summary>No game frame is open: the table is closed, but snapshots may still wait for the site.</summary>
     public void Idle()
     {

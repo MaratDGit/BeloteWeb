@@ -64,13 +64,15 @@ public sealed record CombinationInfo(string Id, string Kind, string? Suit, strin
     /// What the opponent knows of a combination that was only announced by its kind ("Терц", "Пятьдесят"): no suit, no
     /// high card (the id is just the kind), the length / value of the kind's minimum.
     /// </summary>
-    public static CombinationInfo Mask(Combination c) => new(
-        c.Kind.ToString().ToLowerInvariant(),
-        c.Kind.ToString(),
+    public static CombinationInfo Mask(Combination c) => Mask(c.Kind);
+
+    public static CombinationInfo Mask(CombinationKind kind) => new(
+        kind.ToString().ToLowerInvariant(),
+        kind.ToString(),
         null,
         "",
-        c.Kind switch { CombinationKind.Tierce => 3, CombinationKind.Fifty => 4, CombinationKind.Hundred => 5, _ => 4 },
-        c.Kind switch { CombinationKind.Tierce => 20, CombinationKind.Fifty => 50, _ => 100 },
+        kind switch { CombinationKind.Tierce => 3, CombinationKind.Fifty => 4, CombinationKind.Hundred => 5, _ => 4 },
+        kind switch { CombinationKind.Tierce => 20, CombinationKind.Fifty => 50, _ => 100 },
         null,
         Hidden: true);
 

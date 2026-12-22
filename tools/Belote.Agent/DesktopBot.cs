@@ -17,6 +17,8 @@ public sealed class DesktopBotSettings
     public bool Text { get; set; } = true;
     public bool Voice { get; set; }
     public bool Collapsed { get; set; }
+    /// <summary>the window with the opponent's and the stock's cards is open (it stays as the person left it)</summary>
+    public bool Cards { get; set; }
     /// <summary>where the face stands in the Chrome window: fractions of the free room (0 = left / top, 1 = right / bottom)</summary>
     public double X { get; set; } = 0.97;
     public double Y { get; set; } = 0.9;
@@ -64,6 +66,7 @@ public sealed class DesktopBot : IDisposable
     private const int IdleAfter = 9000;
 
     private readonly SiteClient _site;
+    public SiteClient Site => _site;
     private readonly Engine? _js;
     private readonly Jint.Native.JsValue? _commentary;
     public DesktopBotSettings Settings { get; } = DesktopBotSettings.Load();

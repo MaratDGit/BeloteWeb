@@ -40,7 +40,7 @@ public class LivePositionTests(ITestOutputHelper output)
                 // the person shows by itself: until it said its declaration again, showing is still to do (the bot tells it to)
                 if (BeloteGame.LegalActions(truth, LivePosition.Bottom).Any(a => a.Type == ActionTypes.Show)) showHints++;
                 var want = PlayerView.For(truth, LivePosition.Bottom);
-                var got = PlayerView.For(r.State, LivePosition.Bottom);
+                var got = LivePosition.View(hand, r.State);
                 var at = $"seed {seed}, frame {n}";
                 Assert.True(r.PersonToAct, at);
                 Assert.Equal(want.Phase, got.Phase);
@@ -64,6 +64,43 @@ public class LivePositionTests(ITestOutputHelper output)
         Assert.True(showHints > 0, "no position where the person is to show");
         output.WriteLine($"checked {checkedPositions} (to show {showHints}), without a position {missing}: " + string.Join("; ", why.Select(kv => $"{kv.Key} ×{kv.Value}")));
         Assert.True(checkedPositions > 100, $"only {checkedPositions} positions");
+    }
+
+    /// <summary>
+    /// The opponent's hand in a rebuilt position is partly made up: none of those cards may reach the person's view as a fact.
+    /// Every card the strong bot is sure of (the card map: hints, the desktop bot's cards window) is where it really is, on the
+    /// opponent's move too, and no declaration that was said is missing (also with the offered card in it).
+    /// </summary>
+    [Fact]
+    public void NothingMadeUpIsTakenForSure()
+    {
+        int positions = 0, sure = 0, withUpcard = 0;
+        for (var seed = 1UL; seed <= 150; seed++)
+        {
+            var states = new List<MatchState>();
+            var (frames, _) = LiveRecognizerTests.Simulate(seed, guest: false, states);
+            for (var n = 1; n < frames.Count; n++)
+            {
+                var truth = states[n - 1];
+                if (truth.Phase != MatchPhase.Playing || truth.Hand.Number != 1) continue;
+                var hand = LiveRecognizer.Recognize(frames.Take(n).ToList()).Hands[^1];
+                if (LivePosition.Build(hand).State is not { } state) continue;
+                // (a frame between two states: the recognised table is the one before)
+                if (state.Hand.Tricks.Length != truth.Hand.Tricks.Length || !state.Hand.CurrentTrick.SequenceEqual(truth.Hand.CurrentTrick)) continue;
+                var want = ExpertBot.LiveCardMap(PlayerView.For(truth, LivePosition.Bottom))!;
+                var got = ExpertBot.LiveCardMap(LivePosition.View(hand, state))!;
+                positions++;
+                var opponents = truth.Hand.Hands[LivePosition.Top].Select(c => c.Code).ToHashSet();
+                if (want.Any(Wrong)) continue; // the simulated player kept a combination quiet: the inference itself is wrong there
+                sure += got.Count(c => c.Place is CardPlaces.Opponent or CardPlaces.Stock);
+                if (truth.Hand.Declared[LivePosition.Top].Any(d => d.Cards.Contains(hand.OpenCard!.Value)) && truth.Hand.Contractor == LivePosition.Top) withUpcard++;
+                Assert.True(!got.Any(Wrong), $"seed {seed}, frame {n}: {string.Join(" ", got.Where(Wrong))} calls {string.Join(" | ", hand.Calls.Select(c => c.Side + ":" + c.Text))}\n{LiveRecognizerTests.Describe(hand)}");
+
+                bool Wrong(ExplainCard c) => c.Place == CardPlaces.Opponent ? !opponents.Contains(c.Card) : c.Place == CardPlaces.Stock && opponents.Contains(c.Card);
+            }
+        }
+        output.WriteLine($"positions {positions}, sure cards {sure}, with the taken card declared {withUpcard}");
+        Assert.True(sure > 1000 && withUpcard > 20);
     }
 
     /// <summary>

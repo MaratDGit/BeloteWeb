@@ -33,6 +33,8 @@ public sealed class TrayApp : ApplicationContext
         _config = AgentConfig.Load();
         _site = _config is null ? null : new SiteClient(_config);
         _live = _site is null ? null : new LiveReader(_site);
+        // the menu, an update: tables that still wait for the site are kept for the next start
+        Application.ApplicationExit += (_, _) => _live?.Save();
 
         _versionItem = new ToolStripMenuItem($"Версия {Version}");
         _versionItem.Click += (_, _) => Say($"Belote Agent, версия {Version}" + (_config is null ? "\nНет настроек: скачайте программу на сайте." : $"\nСайт: {_config.Server}"));

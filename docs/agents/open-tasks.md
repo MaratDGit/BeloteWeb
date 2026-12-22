@@ -35,10 +35,6 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    +9.44). So the sampled evaluator is NOT biased enough to lose to a model trained on real play: replacing it gains no
    strength (only speed); what is left to the hindsight is hidden information. Not worth plugging into `Bid` for strength.
 
-2. Live mirror: the desktop agent's queue of unsent snapshots (`LiveSender`, agent 0.5.6, done 2026-12-22) is in memory only: an
-   agent restart / power cut while the site is away still loses what waited. A file would need the site to tell which frames it
-   already has (frames sent twice out of order look like a rewind to the recognition). Little use with a local server.
-
 Settled (no longer open): Belote stays with its announcer, but a losing contractor's Belote goes to the opponent (owner, 2026-12-16; the old answer was "stays", flag `ContractorLosesBelote = false`); "бой" only in the second round;
 a sequence tie goes to the one declared earlier (the player on move); equal hand totals win for the contractor (owner 2026-12-19, `TieGoesToContractor`; before: a tie lost); Belote only with the first of K+Q; Belote and a
 run with the same K / Q both count; both over the target → the higher score wins, exactly 51 is enough; the dealer

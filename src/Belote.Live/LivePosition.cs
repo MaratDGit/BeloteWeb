@@ -9,7 +9,7 @@ namespace Belote.Live;
 /// <para>
 /// The engine needs whole hands, but only the person's own cards are known: the opponent gets cards that fit everything seen
 /// (every card it played was legal, its declarations, its Belote) and the stock gets the rest. Only
-/// <see cref="PlayerView.For"/> of seat 0 is used, which hides those made-up cards, so the hint depends on what the person
+/// <see cref="View"/> (seat 0) is used, which hides those made-up cards, so the hint depends on what the person
 /// could know only. The recognised bids, declarations and cards are applied with <see cref="BeloteGame.Apply"/>: a position
 /// that breaks the engine's rules gives no hint (<see cref="Result.Why"/>).
 /// </para>
@@ -167,8 +167,12 @@ public static class LivePosition
                 var source = biddingOver ? allowed : pool;
                 if (biddingOver && strict)
                     foreach (var kind in declared[Top])
-                        if (!Fits(top, kind, rules) && Pick(Named(Candidates(kind, rules), kind, high[Top], trump), top, source, topCount - (contractor == Top && tookCard && !top.Contains(up) ? 1 : 0), ref rng) is { } add)
+                    {
+                        // the offered card it took may be a part of the combination
+                        var held = contractor == Top && tookCard && !top.Contains(up) ? [.. top, up] : top;
+                        if (!Fits(held, kind, rules) && Pick(Named(Candidates(kind, rules), kind, high[Top], trump), held, source, topCount, ref rng) is { } add)
                             top.AddRange(add);
+                    }
                 var rest = Shuffle(source.Where(c => !top.Contains(c)).ToList(), ref rng);
                 var need = topCount - top.Count - (biddingOver && contractor == Top && tookCard && !top.Contains(up) ? 1 : 0);
                 if (need < 0 || rest.Count < need) { lastWhy = "карты соперника не сходятся"; continue; }
@@ -189,6 +193,48 @@ public static class LivePosition
                 lastWhy = r.Why;
             }
         return No(lastWhy ?? "позиция не сходится с правилами");
+    }
+
+    /// <summary>
+    /// What the person sees in the rebuilt position of <paramref name="hand"/>. The opponent's cards in <paramref name="state"/> are
+    /// partly made up, and its declarations with them (the engine shows them by itself in the second trick, settles them, …), so
+    /// a declaration of the opponent is seen in full only when its cards were really seen (shown, played, the offered card it
+    /// took) or named exactly («K Ղոզով»: to the king in trump); else only its kind is known, as it was said. One that was heard
+    /// but did not fit into the position is there as its kind too: the opponent was not silent.
+    /// </summary>
+    public static PlayerView View(LiveHand hand, MatchState state)
+    {
+        var view = PlayerView.For(state, Bottom);
+        var (declared, high, _) = Declared(hand.Calls);
+        var seen = hand.TopShown.Select(c => c.Code).Concat(view.Tricks.SelectMany(t => t.Cards)).Concat(view.CurrentTrick).ToHashSet();
+        if (view.Contractor == Top && view.UpcardTaken && hand.OpenCard is { } up) seen.Add(up.Code);
+
+        CombinationInfo Seen(CombinationInfo c)
+        {
+            if (c.Hidden || CodesOf(c).All(seen.Contains)) return c;
+            if (high[Top] is { InTrump: true } h && c.Suit is not null && c.Suit == view.Trump && c.HighRank == Card.RankCode(h.Rank)) return c;
+            return CombinationInfo.Mask(Enum.Parse<CombinationKind>(c.Kind));
+        }
+
+        var top = view.Declarations[Top].Select(Seen).ToList();
+        if (state.Phase == MatchPhase.Playing && state.Rules.CombinationsEnabled)
+            foreach (var kind in declared[Top].GroupBy(k => k))
+                for (var i = top.Count(c => c.Kind == kind.Key.ToString()); i < kind.Count(); i++) top.Add(CombinationInfo.Mask(kind.Key));
+        return view with
+        {
+            Declarations = [view.Declarations[Bottom], top],
+            Events = [.. view.Events.Select(e => e.Seat == Top && e.Combinations is { } cs ? e with { Combinations = [.. cs.Select(Seen)] } : e)],
+        };
+    }
+
+    /// <summary>The cards a combination named with its suit and high card consists of.</summary>
+    private static IEnumerable<string> CodesOf(CombinationInfo c)
+    {
+        if (c.Cards is not null) return c.Cards;
+        if (c.Suit is null) return Deck.Suits.Select(s => c.HighRank + Card.SuitCode(s));
+        var ranks = Deck.Ranks.Select(Card.RankCode).ToList();
+        var high = ranks.IndexOf(c.HighRank);
+        return Enumerable.Range(high - c.Length + 1, c.Length).Select(i => ranks[i] + c.Suit);
     }
 
     private static int SeatOf(Side s) => s == Side.Bottom ? Bottom : Top;

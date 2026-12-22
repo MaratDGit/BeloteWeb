@@ -52,6 +52,16 @@ public sealed class SiteClient
         return await _http.GetStringAsync(wait ? "api/agent/hint" : "api/agent/hint?wait=false", cts.Token);
     }
 
+    /// <summary>Where the unseen cards are in the person's game (<c>GET /api/agent/cards</c>), or null when the site is older.</summary>
+    public async Task<string?> CardsAsync()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var res = await _http.GetAsync("api/agent/cards", cts.Token);
+        if (res.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        res.EnsureSuccessStatusCode();
+        return await res.Content.ReadAsStringAsync(cts.Token);
+    }
+
     /// <summary>The person's game on the air, recognised (the desktop bot); each call also tells the site that the bot runs.</summary>
     public async Task<string> LiveHandsAsync()
     {

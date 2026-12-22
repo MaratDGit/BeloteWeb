@@ -10,8 +10,8 @@ namespace Belote.Agent;
 /// <summary>
 /// The desktop bot: a yellow smiley (the bottom player's bot of the site, drawn here from the same SVG) in a window of its own just
 /// above the agent's Chrome. It shows only while that Chrome has a window on the screen, stays inside that window (dragged by the
-/// face, its place kept as fractions of the window), stays on top of the screen (always-on-top), never takes the focus. Under the face: icon buttons for the text, the voice and making it
-/// small (a click on the small face opens it again). A layered window: per-pixel transparency, clicks pass where nothing is drawn.
+/// face, its place kept as fractions of the window), stays on top of the screen (always-on-top), never takes the focus. Under the face: icon buttons for the text, the voice, the
+/// cards (<see cref="CardsWindow"/>) and making it small (a click on the small face opens it again). A layered window: per-pixel transparency, clicks pass where nothing is drawn.
 /// </summary>
 public sealed class DesktopBotWindow : Form
 {
@@ -34,7 +34,8 @@ public sealed class DesktopBotWindow : Form
     /// <summary>the face's top-left on the screen</summary>
     private Point _face;
     private bool _bubbleLeft;
-    private Rectangle _faceBox, _textBtn, _voiceBtn, _smallBtn;
+    private Rectangle _faceBox, _textBtn, _voiceBtn, _cardsBtn, _smallBtn;
+    private readonly CardsWindow _cards;
     private Point? _dragFrom;
     private Point _dragFace;
     private bool _dragged;
@@ -47,11 +48,12 @@ public sealed class DesktopBotWindow : Form
     private int FaceW => (int)(64 * S * (_bot.Settings.Collapsed ? 0.62f : 1f));
     private int FaceH => (int)(80 * S * (_bot.Settings.Collapsed ? 0.62f : 1f));
     private int BodyH => _bot.Settings.Collapsed ? FaceH : FaceH + (int)(30 * S);
-    private int BodyW => _bot.Settings.Collapsed ? FaceW : Math.Max(FaceW, (int)(88 * S));
+    private int BodyW => _bot.Settings.Collapsed ? FaceW : Math.Max(FaceW, (int)(112 * S));
 
     public DesktopBotWindow(DesktopBot bot)
     {
         _bot = bot;
+        _cards = new CardsWindow(bot.Site, this);
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
@@ -74,7 +76,7 @@ public sealed class DesktopBotWindow : Form
         _track = new System.Windows.Forms.Timer { Interval = 250 };
         _track.Tick += async (_, _) => await TrackChromeAsync();
         _poll = new System.Windows.Forms.Timer { Interval = 1000 };
-        _poll.Tick += async (_, _) => { if (_shown) await _bot.PollAsync(); };
+        _poll.Tick += async (_, _) => { if (!_shown) return; _cards.Poll(); await _bot.PollAsync(); };
         _onEvent = (_, ev, hwnd, idObject, _, _, _) =>
         {
             if (ev == EVENT_OBJECT_LOCATIONCHANGE && (idObject != 0 || hwnd != _chrome)) return;
@@ -89,7 +91,9 @@ public sealed class DesktopBotWindow : Form
     /// <summary>Asks the site for the hands now (the agent just sent a changed table), while the bot is shown.</summary>
     public void PollNow()
     {
-        if (_shown) _ = _bot.PollAsync();
+        if (!_shown) return;
+        _cards.Poll();
+        _ = _bot.PollAsync();
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -182,11 +186,16 @@ public sealed class DesktopBotWindow : Form
         SetWindowPos(Handle, after, 0, 0, 0, 0, flags);
     }
 
+    /// <summary>Puts a window about to be shown on top of the screen, or not, as <paramref name="like"/> is.</summary>
+    internal static void SameLayer(IntPtr handle, IntPtr like) =>
+        SetWindowPos(handle, (GetWindowLong(like, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0 ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
     private void Hide2()
     {
         if (!_shown) return;
         _shown = false;
         ShowWindow(Handle, SW_HIDE);
+        _cards.HideNow();
     }
 
     private static bool Alive(int pid)
@@ -321,6 +330,7 @@ public sealed class DesktopBotWindow : Form
         if (_bot.Settings.Collapsed) return;
         if (_textBtn.Contains(e.Location)) _bot.Update(s => s.Text = !s.Text);
         else if (_voiceBtn.Contains(e.Location)) _bot.SetVoice(!_bot.Settings.Voice);
+        else if (_cardsBtn.Contains(e.Location)) _bot.Update(s => s.Cards = !s.Cards);
         else if (_smallBtn.Contains(e.Location)) SetSmall(true);
         Render();
     }
@@ -351,6 +361,15 @@ public sealed class DesktopBotWindow : Form
     private void Render()
     {
         if (_chromeRect.IsEmpty) return;
+        using var bmp = Draw(out var at);
+        // the mouse handlers work in window coordinates
+        Push(Handle, bmp, at);
+        // the cards stand clear of this whole picture (face, buttons and the hint's bubble)
+        if (_shown) _cards.Follow(_bot.Settings.Cards && !_bot.Settings.Collapsed, new Rectangle(at, bmp.Size), new Rectangle(_face, new Size(BodyW, BodyH)), _chromeRect, S);
+    }
+
+    private Bitmap Draw(out Point at)
+    {
         var s = S;
         var small = _bot.Settings.Collapsed;
         var text = _bot.Settings.Text && !small ? _bot.LineText : null;
@@ -371,10 +390,9 @@ public sealed class DesktopBotWindow : Form
         var h = Math.Max(BodyH, bubble.Height + (int)(20 * s)) + (int)(16 * s);
         var bodyX = text is not null && _bubbleLeft ? bubble.Width + gap : 0;
         var bodyY = (int)(8 * s);
-        var winX = _face.X - bodyX;
-        var winY = _face.Y - bodyY;
+        at = new Point(_face.X - bodyX, _face.Y - bodyY);
 
-        using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -389,11 +407,13 @@ public sealed class DesktopBotWindow : Form
                 var r = (int)(13 * s);
                 var cy = face.Bottom + (int)(4 * s) + r;
                 var cx = bodyX + BodyW / 2;
-                _textBtn = new Rectangle(cx - 3 * r - (int)(3 * s), cy - r, 2 * r, 2 * r);
-                _voiceBtn = new Rectangle(cx - r, cy - r, 2 * r, 2 * r);
-                _smallBtn = new Rectangle(cx + r + (int)(3 * s), cy - r, 2 * r, 2 * r);
+                var step = 2 * r + (int)(2 * s);
+                Rectangle Place(int i) => new(cx - 2 * step + (int)s + i * step, cy - r, 2 * r, 2 * r);
+                (_textBtn, _voiceBtn, _cardsBtn, _smallBtn) = (Place(0), Place(1), Place(2), Place(3));
                 Button(g, _textBtn, "\uE8BD", _bot.Settings.Text, strike: !_bot.Settings.Text);
                 Button(g, _voiceBtn, _bot.Settings.Voice ? "\uE767" : "\uE74F", _bot.Settings.Voice, strike: false);
+                Button(g, _cardsBtn, "", _bot.Settings.Cards, strike: false);
+                CardsIcon(g, _cardsBtn, _bot.Settings.Cards);
                 Button(g, _smallBtn, "\uE921", false, strike: false);
             }
             if (text is not null)
@@ -415,8 +435,24 @@ public sealed class DesktopBotWindow : Form
                 g.DrawString(text, font, ink, new RectangleF(rect.X + pad.Width, rect.Y + pad.Height, rect.Width - pad.Width * 2, rect.Height - pad.Height * 2));
             }
         }
-        // the mouse handlers work in window coordinates
-        Push(bmp, new Point(winX, winY));
+        return bmp;
+    }
+
+    /// <summary>Two playing cards, fanned (the icon fonts have none).</summary>
+    private void CardsIcon(Graphics g, Rectangle r, bool on)
+    {
+        using var ink = new Pen(Color.FromArgb(on ? 230 : 150, 0x33, 0x33, 0x33), 1.3f * S);
+        using var back = new SolidBrush(Color.FromArgb(0xff, 0xfd, 0xf3));
+        foreach (var (angle, dx) in new[] { (-14f, -2.2f), (12f, 2.2f) })
+        {
+            var state = g.Save();
+            g.TranslateTransform(r.X + r.Width / 2f + dx * S, r.Y + r.Height / 2f);
+            g.RotateTransform(angle);
+            using var card = Round(new Rectangle((int)(-3.5f * S), (int)(-5.5f * S), (int)(7 * S), (int)(11 * S)), Math.Max(1, (int)(1.5f * S)));
+            g.FillPath(back, card);
+            g.DrawPath(ink, card);
+            g.Restore(state);
+        }
     }
 
     private void Button(Graphics g, Rectangle r, string glyph, bool on, bool strike)
@@ -442,7 +478,7 @@ public sealed class DesktopBotWindow : Form
         }
     }
 
-    private static GraphicsPath Round(Rectangle r, int radius)
+    internal static GraphicsPath Round(Rectangle r, int radius)
     {
         var p = new GraphicsPath();
         var d = radius * 2;
@@ -614,8 +650,8 @@ public sealed class DesktopBotWindow : Form
         new(x1, y1),
     ];
 
-    /// <summary>Puts a 32-bit picture with its transparency on the screen as this window.</summary>
-    private void Push(Bitmap bmp, Point at)
+    /// <summary>Puts a 32-bit picture with its transparency on the screen as the layered window <paramref name="handle"/>.</summary>
+    internal static void Push(IntPtr handle, Bitmap bmp, Point at, byte alpha = 255)
     {
         var screen = GetDC(IntPtr.Zero);
         var mem = CreateCompatibleDC(screen);
@@ -626,8 +662,8 @@ public sealed class DesktopBotWindow : Form
             var size = new SIZE(bmp.Width, bmp.Height);
             var src = new POINT(0, 0);
             var dst = new POINT(at.X, at.Y);
-            var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-            UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref blend, ULW_ALPHA);
+            var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 };
+            UpdateLayeredWindow(handle, screen, ref dst, ref size, mem, ref src, 0, ref blend, ULW_ALPHA);
         }
         finally
         {
@@ -647,6 +683,7 @@ public sealed class DesktopBotWindow : Form
             _frame.Dispose();
             _track.Dispose();
             _poll.Dispose();
+            _cards.Dispose();
             _http.Dispose();
         }
         base.Dispose(disposing);
@@ -690,6 +727,6 @@ public sealed class DesktopBotWindow : Form
     [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr hWnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 }

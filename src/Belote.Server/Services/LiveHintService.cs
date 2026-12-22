@@ -7,7 +7,7 @@ namespace Belote.Server.Services;
 /// <summary>
 /// The strong bot's hint for the person's game on the other site, on the air (the desktop bot says it): the latest recognised
 /// hand is rebuilt as an engine position seen by the person (<see cref="LivePosition"/>, seat 0 = the bottom player) and the
-/// active bot version decides from that seat's <see cref="PlayerView"/> only, as in a game «с подсказками» on this site.
+/// active bot version decides from that seat's <see cref="LivePosition.View"/> only, as in a game «с подсказками» on this site.
 /// Worked out once per position, in the background; the agent asks again every second.
 /// </summary>
 public sealed class LiveHintService(BotVersionStore versions, ILogger<LiveHintService> log)
@@ -100,7 +100,7 @@ public sealed class LiveHintService(BotVersionStore versions, ILogger<LiveHintSe
             why = r.Why ?? "ходит соперник";
             return null;
         }
-        var view = PlayerView.For(r.State!, LivePosition.Bottom);
+        var view = LivePosition.View(hand, r.State!);
         var gameKey = $"live-{recording}-{hand.Number}";
         var key = $"{gameKey}|{rules.GetHashCode()}|{view.Version}|{string.Join(",", view.Hand)}|{string.Join(",", view.CurrentTrick)}|{view.Phase}";
         Entry entry;

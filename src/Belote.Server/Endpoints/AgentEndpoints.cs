@@ -111,12 +111,7 @@ public static class AgentEndpoints
         agent.MapGet("/hint", async (bool? wait, HttpContext http, GameManager games, LiveStore live, LiveHintService liveHints, Auth.UserStore users, TimeProvider time) =>
         {
             var t = (AgentToken)http.Items[Item]!;
-            var mine = games.All
-                .Where(g => g.Status == SessionStatus.Playing && g.Hints)
-                .SelectMany(g => g.Seats.Where(s => s.Kind == SeatKinds.Human && s.UserId == t.UserId).Select(s => (Game: g, Seat: s)))
-                .OrderByDescending(x => x.Seat.LastSeen)
-                .FirstOrDefault();
-            if (mine.Game is null)
+            if (OwnGameWithHints(games, t.UserId) is not { } mine)
             {
                 if (!live.Own(t.UserId, time.GetUtcNow()).Live) return Results.Ok(new { playing = false });
                 var lh = LiveHint(t, live, liveHints, users, time.GetUtcNow());
@@ -134,6 +129,33 @@ public static class AgentEndpoints
             var obs = mine.Game.Observe(mine.Seat);
             var action = obs.Hint is { } h ? obs.View.LegalActions.FirstOrDefault(a => a.Id == h.ActionId) : null;
             return Results.Ok(new { playing = true, game = mine.Game.Id, hint = obs.Hint, action });
+        });
+
+        // The desktop bot's cards window: where the unseen cards are (the strong bot's card map, ExpertBot.LiveCardMap) in the same
+        // game /hint speaks of, also on the opponent's move. Worked out from the person's own view only, as the hint is.
+        agent.MapGet("/cards", (HttpContext http, GameManager games, LiveStore live, BotVersionStore versions, Auth.UserStore users, TimeProvider time) =>
+        {
+            var t = (AgentToken)http.Items[Item]!;
+            Belote.Engine.PlayerView? view = null;
+            string? game = null;
+            if (OwnGameWithHints(games, t.UserId) is { } mine)
+            {
+                view = mine.Game.Observe(mine.Seat).View;
+                game = $"{mine.Game.Id}-{view.HandNumber}";
+            }
+            else if (live.Own(t.UserId, time.GetUtcNow()) is (true, { } recording)
+                     && live.Recognize(new Auth.AuthUser(t.UserId, t.UserName, Auth.Roles.User), recording) is { Guest: false, Hands.Count: > 0 } g)
+            {
+                game = $"live-{recording}-{g.Hands[^1].Number}";
+                if (Belote.Live.LivePosition.Build(g.Hands[^1], LiveHintService.RulesFor(users.GetSettings(t.UserId))).State is { } state)
+                    view = Belote.Live.LivePosition.View(g.Hands[^1], state);
+            }
+            if (game is null) return Results.Ok(new { playing = false });
+            // no view: the table cannot be read at this moment
+            if (view is null) return Results.Ok(new { playing = true, game });
+            var o = versions.Active;
+            var cards = Belote.Engine.ExpertBot.LiveCardMap(view, o.BeloteInference, o.RunInference, o.DeclarationInference, o.KindInference);
+            return Results.Ok(new { playing = true, game, phase = view.Phase, trump = view.Trump, opponentCount = view.OpponentCardCount, cards });
         });
 
         // ---- for a signed-in person: the real-time mirror («Прямой эфир»)
@@ -197,6 +219,15 @@ public static class AgentEndpoints
             return Results.Ok(new { ok = true });
         });
     }
+
+    /// <summary>The person's own match with hints on this site that is going now (the one looked at last).</summary>
+    private static (GameSession Game, Seat Seat)? OwnGameWithHints(GameManager games, string userId) =>
+        games.All
+            .Where(g => g.Status == SessionStatus.Playing && g.Hints)
+            .SelectMany(g => g.Seats.Where(s => s.Kind == SeatKinds.Human && s.UserId == userId).Select(s => (Game: g, Seat: s)))
+            .OrderByDescending(x => x.Seat.LastSeen)
+            .Select(x => ((GameSession, Seat)?)x)
+            .FirstOrDefault();
 
     /// <summary>The hint for the person's own table on the air now (null: no recording, or no position where the person acts).</summary>
     private static LiveHintService.LiveHint? LiveHint(AgentToken t, LiveStore live, LiveHintService hints, Auth.UserStore users, DateTimeOffset now)
