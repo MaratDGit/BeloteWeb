@@ -5,6 +5,8 @@ import { cardWords, SUIT_SAID, type Remark } from './liveCommentary'
 /** What the agent's desktop bot gets from GET /api/agent/hint: the person's game with hints on this site, if one is going. */
 export interface AgentHint {
   playing: boolean
+  /** the game is on another site, on the air (not a game «с подсказками» here) */
+  live?: boolean
   game?: string
   hint?: HintView
   action?: LegalAction
@@ -118,22 +120,53 @@ export function shortReason(e: Explanation | undefined, declares?: CombinationIn
   }
 }
 
+/** Another card the person may look at instead of the advised one. */
+export interface HintLine {
+  text: string
+  speech: string
+}
+
+export interface HintRemark extends Remark {
+  others?: HintLine[]
+}
+
+const up = (x: string) => x.charAt(0).toUpperCase() + x.slice(1)
+
+/**
+ * The other cards the strong bot compared, best first: the person may change the hint to them. Only in a game «с подсказками» of
+ * this site, where the opponent agreed to hints; never for a game on the air on another site.
+ */
+function otherCards(data: AgentHint): HintLine[] {
+  const e = data.hint?.explanation
+  if (data.live || e?.kind !== 'play') return []
+  const opts = e.options ?? []
+  const best = opts.find((o) => o.chosen)
+  const rest = opts.filter((o) => !o.chosen && o.actionId.startsWith('play:')).sort((a, b) => b.value - a.value)
+  return rest.map((o, i) => {
+    const said = say(undefined, o.actionId)
+    const gap = best ? best.value - o.value : 0
+    const how = gap >= 10 ? 'Заметно слабее совета.' : gap > 0 ? 'Чуть слабее совета.' : 'Почти то же, что совет.'
+    return { text: `${up(said.text)}. Вариант ${i + 2} из ${rest.length + 1}. ${how}`, speech: `${up(said.speech)}.` }
+  })
+}
+
 /**
  * The strong bot's hint as a line of the desktop bot (said once per position: the key is the game and the position), or null
  * when there is no hint now. The person's wish: nothing extra; aloud only what to do (take or not, the combinations held and
  * to declare them, every card, forced moves too); the text is the action and a short reason.
  */
-export function hintRemark(data: AgentHint): Remark | null {
+export function hintRemark(data: AgentHint): HintRemark | null {
   const h = data.hint
   if (!data.playing || !h || !data.game) return null
   const said = say(data.action, h.actionId, h.declares)
-  const up = (x: string) => x.charAt(0).toUpperCase() + x.slice(1)
   const why = shortReason(h.explanation, h.declares)
+  const others = otherCards(data)
   return {
     key: `hint-${data.game}-${h.version}`,
     side: 'bottom',
     text: `${up(said.text)}.${why ? ` ${why}` : ''}`,
     speech: `${up(said.speech)}.`,
     mood: 'thinking',
+    ...(others.length > 0 ? { others } : {}),
   }
 }

@@ -7,7 +7,11 @@ using Windows.Media.SpeechSynthesis;
 namespace Belote.Agent;
 
 /// <summary>One line of the site's bot commentators (src/Belote.Web/src/liveCommentary.ts, run here by Jint).</summary>
-public sealed record Remark(string Key, string Side, string Text, string Speech, string Mood, string? Other, double? Rate);
+public sealed record Remark(string Key, string Side, string Text, string Speech, string Mood, string? Other, double? Rate,
+    IReadOnlyList<HintLine>? Others = null);
+
+/// <summary>Another card the person may change a hint to (hintRemark.ts <c>otherCards</c>).</summary>
+public sealed record HintLine(string Text, string Speech);
 
 /// <summary>The person's choices for the desktop bot, kept in <c>%APPDATA%\BeloteAgent\bot.json</c>.</summary>
 public sealed class DesktopBotSettings
@@ -232,13 +236,15 @@ public sealed class DesktopBot : IDisposable
             return;
         }
         _goneAt = null;
+        if (_hint?.Key != line.Key) _choice = 0;
+        _hint = line;
         TakeBack(line.Key);
         if (_hintsSaid.Contains(line.Key))
         {
             // said already, but its bubble was taken back (the table was unreadable for a moment): shown again, not said again
             if (LineKey == line.Key || _busy || _queue.Any(q => q.Key == line.Key)) return;
             LineKey = line.Key;
-            LineText = line.Text;
+            LineText = Chosen(line).Text;
             Mood = line.Mood;
             _idle = false;
             Raise();
@@ -247,12 +253,35 @@ public sealed class DesktopBot : IDisposable
         _hintsSaid.Add(line.Key);
         // only the oldest is forgotten: the hint being shown must stay known, or it would be said again
         if (_hintsSaid.Count > 200) _hintsSaid.RemoveAt(0);
-        _queue.Insert(0, line);
+        _queue.Insert(0, Chosen(line));
         Pump();
         Prepare();
     }
 
     private readonly List<string> _hintsSaid = [];
+
+    /// <summary>the latest hint and the card of it the person looks at: 0 = the advised one, then <see cref="Remark.Others"/></summary>
+    private Remark? _hint;
+    private int _choice;
+
+    /// <summary>The hint on the screen has other cards to change to (the arrows beside the face).</summary>
+    public bool CanChangeHint => _hint is { Others.Count: > 0 } h && h.Key == LineKey;
+
+    private Remark Chosen(Remark hint) =>
+        _choice > 0 && hint.Others is { } o && _choice <= o.Count ? hint with { Text = o[_choice - 1].Text, Speech = o[_choice - 1].Speech } : hint;
+
+    /// <summary>The person changes the hint's card: the next one (1) or the one before (-1), round and round; said at once.</summary>
+    public void ChangeHint(int step)
+    {
+        if (!CanChangeHint) return;
+        var count = _hint!.Others!.Count + 1;
+        _choice = ((_choice + step) % count + count) % count;
+        _token++;
+        _busy = false;
+        StopVoice();
+        _queue.Insert(0, Chosen(_hint));
+        Pump();
+    }
 
     private const int GoneAfter = 400;
     /// <summary>since when the site has had no hint while one is shown or waits</summary>

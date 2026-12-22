@@ -126,6 +126,11 @@ them do not count, and the three share a hidden WinForms owner, hence `SWP_NOOWN
 resources», cause unknown; the agent itself does not leak), and the hint stayed text only. `DesktopBot.SayAsync` now tries three more
 times (after 0.1, 0.3 and 0.7 s) while the hint is still the current one and the voice is on; `agent.log` says «speech made at try N».
 A said or dropped sound is closed at once (`FreeSound`, `Drop`).
+**Changing the hint's card (agent 0.6.8, 2026-12-22, the person's wish).** While a card hint is shown, arrows at both sides of the
+face go through the other cards the strong bot compared, best first («10♠. Вариант 2 из 5. Чуть слабее совета.»), and back to the
+advised one; the chosen one is said at once, a new position starts with the advice again (`hintRemark.ts` `otherCards`,
+`DesktopBot.ChangeHint`). Only in games «с подсказками» of this site, where the opponent agreed to hints: an answer with `live: true`
+(another site's table, played for money against people) gives no other cards.
 **Nothing made up reaches the bot (2026-12-22).** The rebuilt position holds a partly made-up hand of the opponent, and its
 declarations were taken from that hand: false "certain" cards in 22 of 342 positions of the real recordings, in the hints too. Now
 the hint and the cards use `LivePosition.View`: a declaration of the opponent is seen in full only when its cards were really seen or

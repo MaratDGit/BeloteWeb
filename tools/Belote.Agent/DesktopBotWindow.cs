@@ -36,6 +36,8 @@ public sealed class DesktopBotWindow : Form
     private Point _face;
     private bool _bubbleLeft;
     private Rectangle _faceBox, _textBtn, _voiceBtn, _cardsBtn, _smallBtn;
+    /// <summary>the arrows beside the face that change the hint's card; empty = not shown</summary>
+    private Rectangle _prevBtn, _nextBtn;
     private Rectangle _doneBtn, _resetBtn, _cancelBtn;
     private readonly CardsWindow _cards;
     private readonly HintWindow _hint;
@@ -440,7 +442,9 @@ public sealed class DesktopBotWindow : Form
             }
             return;
         }
-        if (_textBtn.Contains(e.Location)) _bot.Update(s => s.Text = !s.Text);
+        if (_prevBtn.Contains(e.Location)) _bot.ChangeHint(-1);
+        else if (_nextBtn.Contains(e.Location)) _bot.ChangeHint(1);
+        else if (_textBtn.Contains(e.Location)) _bot.Update(s => s.Text = !s.Text);
         else if (_voiceBtn.Contains(e.Location)) _bot.SetVoice(!_bot.Settings.Voice);
         else if (_cardsBtn.Contains(e.Location)) _bot.Update(s => s.Cards = !s.Cards);
         else if (_smallBtn.Contains(e.Location)) SetSmall(true);
@@ -521,6 +525,16 @@ public sealed class DesktopBotWindow : Form
             var face = new Rectangle(bodyX + (BodyW - FaceW) / 2, bodyY, FaceW, FaceH);
             _faceBox = face;
             DrawFace(g, face, t);
+            (_prevBtn, _nextBtn) = (Rectangle.Empty, Rectangle.Empty);
+            if (!small && _draft is null && _bot.CanChangeHint && (_bot.Settings.Text || _bot.Settings.Voice))
+            {
+                // in the free room at both sides of the face
+                var side = (int)(22 * s);
+                var y = face.Y + (face.Height - side) / 2;
+                (_prevBtn, _nextBtn) = (new Rectangle(bodyX, y, side, side), new Rectangle(bodyX + BodyW - side, y, side, side));
+                Button(g, _prevBtn, "\uE76B", true, strike: false);
+                Button(g, _nextBtn, "\uE76C", true, strike: false);
+            }
             if (!small)
             {
                 var r = (int)(13 * s);
