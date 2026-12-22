@@ -21,10 +21,10 @@ on:
         required: true
         default: 'expert:play=100,bid=40 | expert:play=100,bid=40,match=0'
       mode:
-        description: 'hands (units per hand) or match (whole matches, win share)'
+        description: 'hands (units per hand), match (whole matches, win share) or nine (only hands where the jack of trump took the 9)'
         required: true
         type: choice
-        options: [hands, match]
+        options: [hands, match, nine]
         default: hands
       pairs:
         description: 'Seeds per matchup (each played twice, seats swapped)'

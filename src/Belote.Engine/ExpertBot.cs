@@ -198,6 +198,22 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// </summary>
     public bool KindInference { get; init; } = true;
 
+    /// <summary>
+    /// The opponent gave the 9 of trump (14 points) under my jack: it would have given any other trump instead, so it hardly
+    /// has one left (<see cref="GaveNineUnderJack"/>): imagined deals where it does count <see cref="NineTrust"/>. Arena key
+    /// <c>nineinf=0|1</c>, arena mode <c>nine</c>.
+    /// </summary>
+    public bool NineInference { get; init; }
+
+    /// <summary>
+    /// How often a player with another trump gives the 9 under the jack all the same: people did 4 times out of 163 in the
+    /// stored games (28 times the 9 was their only trump), so after it about 9 of 10 have no trump, not all.
+    /// </summary>
+    public const double NineTrust = 0.03;
+
+    /// <summary>Redraws of one imagined deal until it agrees with the 9 under the jack (without them few deals would count).</summary>
+    private const int NineRetries = 200;
+
     /// <summary>The card map of a play-phase view with the reason of every certain card (null while bidding). For live notes.</summary>
     public static IReadOnlyList<ExplainCard>? LiveCardMap(PlayerView v, bool beloteInference = true, bool runInference = true, bool declarationInference = true, bool kindInference = true) =>
         v.Phase == nameof(MatchPhase.Playing) ? Infer(v, beloteInference, runInference, declarationInference, kindInference).Map.ForReview() : null;
@@ -448,6 +464,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         public CardMap Map = null!;
         /// <summary>The card sets the opponent's kind-only declarations can stand for (see <see cref="KindInference"/>), null = no such declarations.</summary>
         public IReadOnlyList<IReadOnlyList<Card>>? KindSets;
+        /// <summary>The trump suit the opponent most likely has no card of (see <see cref="NineInference"/>), null = nothing known.</summary>
+        public Suit? HardlyTrumps;
 
         /// <summary>Why the opponent cannot hold <paramref name="c"/> (reason code of <see cref="CardReasons"/>), null if it can.</summary>
         public string? WhyNot(Card c, Suit? trump) =>
@@ -579,6 +597,20 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         }
         k.Map = new CardMap(v, k.KnownOpp, c => k.Allowed(c, trump), c => k.Why.GetValueOrDefault(c), c => k.WhyNot(c, trump));
         return k;
+    }
+
+    /// <summary>I led the jack of trump, the opponent answered with the 9, and no trump of its was seen after that.</summary>
+    public static bool GaveNineUnderJack(PlayerView v)
+    {
+        if (Trump(v) is not { } trump) return false;
+        var (jack, nine) = (new Card(Rank.Jack, trump).Code, new Card(Rank.Nine, trump).Code);
+        var given = false;
+        foreach (var t in v.Tricks)
+        {
+            if (given && Card.Parse(t.Cards[t.Leader == v.Seat ? 1 : 0]).Suit == trump) return false;
+            if (t.Leader == v.Seat && t.Cards[0] == jack && t.Cards[1] == nine) given = true;
+        }
+        return given && !(v.Leader != v.Seat && v.CurrentTrick.Count > 0 && Card.Parse(v.CurrentTrick[0]).Suit == trump);
     }
 
     /// <summary>
@@ -739,8 +771,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// lead and gave the trick away, the chance that a typical player throws that card among its losing legal cards
     /// (cheaper cards much more likely: softmax of −points / <paramref name="temperature"/>, mixed with "any" by
     /// <see cref="DiscardFloor"/>). Its hand at that moment = the hand now + everything it played since.
+    /// <paramref name="skipNine"/>: the 9 of trump under the jack is judged by <see cref="NineInference"/>, not here again.
     /// </summary>
-    public static double PlayLikelihood(PlayerView v, IReadOnlyList<Card> oppHand, Suit? trump, double temperature)
+    public static double PlayLikelihood(PlayerView v, IReadOnlyList<Card> oppHand, Suit? trump, double temperature, bool skipNine = false)
     {
         var me = v.Seat;
         // The opponent's plays in order, with the card it answered (null when it led).
@@ -759,6 +792,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             var (card, led) = plays[i];
             hand.Add(card);
             if (led is not { } l || CardValues.Beats(card, l, trump)) continue;
+            if (skipNine && l.Suit == trump && l.Rank == Rank.Jack && card.Suit == trump && card.Rank == Rank.Nine) continue;
             var losers = BeloteGame.LegalCards(hand, [l], trump).Where(c => !CardValues.Beats(c, l, trump)).ToList();
             if (losers.Count < 2) continue;
             var sum = losers.Sum(c => Math.Exp(-CardValues.Points(c, trump, v.Rules) / temperature));
@@ -981,6 +1015,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var trump = Trump(v);
         var myHand = v.Hand.Select(Card.Parse).ToList();
         var k = Infer(v, BeloteInference, RunInference, DeclarationInference, KindInference);
+        if (NineInference && trump is { } nt && GaveNineUnderJack(v) && !k.KnownOpp.Any(c => c.Suit == nt)) k.HardlyTrumps = nt;
         var led = v.CurrentTrick.Count == 1 ? Card.Parse(v.CurrentTrick[0]) : (Card?)null;
         var contractor = v.Contractor!.Value;
         var upcard = UpcardOf(v);
@@ -1019,6 +1054,9 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 for (var attempt = 0; attempt < DeclarationRetries && mismatch > 0; attempt++)
                 {
                     var h = SampleOpponent(wk, k.Map, k.KindSets);
+                    if (k.HardlyTrumps is { } hardly)
+                        for (var i = 0; i < NineRetries && h.Any(c => c.Suit == hardly) && wk.Rng.NextBelow(1_000_000) >= NineTrust * 1_000_000; i++)
+                            h = SampleOpponent(wk, k.Map, k.KindSets);
                     var o = h.Concat(k.OppPlayed).ToList();
                     var m = oppHadChance ? DeclarationMismatch(v, opp, o) : 0;
                     if (m >= mismatch) continue;
@@ -1026,7 +1064,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 }
                 var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
                 w *= Math.Pow(DeclarationTrust, mismatch);
-                if (PlayInference) w *= PlayLikelihood(v, oppHand, trump, DiscardTemperature);
+                if (PlayInference) w *= PlayLikelihood(v, oppHand, trump, DiscardTemperature, NineInference);
                 if (!k.Map.Consistent(oppHand))
                 {
                     bad++;
@@ -1201,6 +1239,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 "no-fourth" => "not-holds-silent-four",
                 _ => "not-holds",
             }, c.Code));
+        if (k.HardlyTrumps is not null && !k.NoTrumps) facts.Add(new ExplainFact("hardly-trumps"));
         return facts;
     }
 
@@ -1232,7 +1271,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 var original = hand.Concat(k.OppPlayed).ToList();
                 var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
                 if (oppHadChance) w *= Math.Pow(DeclarationTrust, DeclarationMismatch(v, opp, original));
-                if (PlayInference) w *= PlayLikelihood(v, hand, trump, DiscardTemperature);
+                if (PlayInference) w *= PlayLikelihood(v, hand, trump, DiscardTemperature, NineInference);
+                if (k.HardlyTrumps is { } hardly && hand.Any(c => c.Suit == hardly)) w *= NineTrust;
                 if (w <= 0) return;
                 worlds.Add(hand);
                 weights.Add(w);

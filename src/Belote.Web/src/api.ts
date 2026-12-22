@@ -158,7 +158,7 @@ export interface ExplainOption {
 }
 
 export interface ExplainFact {
-  /** void (arg = suit) | no-trumps | no-higher-trump | holds (arg = card) | not-holds (arg = card) */
+  /** void (arg = suit) | no-trumps | hardly-trumps | no-higher-trump | holds (arg = card) | not-holds (arg = card) */
   code: string
   arg?: string
 }
@@ -324,6 +324,7 @@ export interface ExpertOptions {
   runInference: boolean
   declarationInference: boolean
   kindInference: boolean
+  nineInference: boolean
   playInference: boolean
   discardTemperature: number
   quietDeclarations: boolean

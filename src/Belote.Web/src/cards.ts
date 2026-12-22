@@ -223,6 +223,8 @@ export function factText(f: ExplainFact): string {
       return 'нет козырей (не побил и не покозырял)'
     case 'no-higher-trump':
       return 'нет козыря старше сыгранного'
+    case 'hardly-trumps':
+      return 'почти наверняка нет козырей (отдал 9 под валета)'
     case 'holds':
       return `точно есть ${cardLabel(f.arg!)}`
     case 'not-holds':

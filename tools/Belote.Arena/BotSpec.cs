@@ -10,7 +10,7 @@ namespace Belote.Arena;
 /// </summary>
 public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<string, string> Options)
 {
-    private static readonly string[] ExpertKeys = ["id", "play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "voidctl", "ntmargin", "humanopp", "strict", "forcedinf", "thrinf", "ntpass", "quietinf", "scaled"];
+    private static readonly string[] ExpertKeys = ["id", "play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "nineinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "voidctl", "ntmargin", "humanopp", "strict", "forcedinf", "thrinf", "ntpass", "quietinf", "scaled"];
 
     private static readonly Dictionary<string, string[]> Known = new()
     {
@@ -64,7 +64,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
             NoTrumpFollowerMargin = Double("ntmargin", d.NoTrumpFollowerMargin), SafeTrumpMargin = Double("safetrump", d.SafeTrumpMargin),
             DrawTrumpMargin = Double("drawtrump", d.DrawTrumpMargin), BeloteInference = Bool("belinf", d.BeloteInference),
             RunInference = Bool("runinf", d.RunInference), DeclarationInference = Bool("declinf", d.DeclarationInference),
-            KindInference = Bool("kindinf", d.KindInference), ForcedBidInference = Bool("forcedinf", d.ForcedBidInference),
+            KindInference = Bool("kindinf", d.KindInference), NineInference = Bool("nineinf", d.NineInference), ForcedBidInference = Bool("forcedinf", d.ForcedBidInference),
             ThresholdsInInference = Bool("thrinf", d.ThresholdsInInference), NoTrumpPassInference = Bool("ntpass", d.NoTrumpPassInference),
             QuietDeclarations = Bool("quietinf", d.QuietDeclarations), ScaledMargins = Bool("scaled", d.ScaledMargins),
         };

@@ -26,6 +26,11 @@ public static class Report
         sb.AppendLine($"A − B, units per hand:  {mean:+0.000;-0.000} ± {1.96 * se:0.000} (95%)   z = {Z(mean, se)}");
         sb.AppendLine($"  standard error: paired {se:0.000}, as independent games {seUnpaired:0.000}");
 
+        if (mode == ArenaMode.Nine)
+        {
+            var differ = pairs.Count(p => p.First.Diff + p.Second.Diff != 0);
+            sb.AppendLine($"  per situation (jack of trump took the 9) for the leader: {2 * mean:+0.000;-0.000} ± {2 * 1.96 * se:0.000} units; the result differs in {Pct(differ, pairs.Count)} of them");
+        }
         if (mode == ArenaMode.Match)
         {
             var winShare = pairs.Select(p => ((p.First.WinnerSide == 0 ? 1 : 0) + (p.Second.WinnerSide == 0 ? 1 : 0)) / 2.0).ToList();

@@ -32,6 +32,7 @@ public sealed record ExpertOptions
     public bool RunInference { get; init; } = true;
     public bool DeclarationInference { get; init; } = true;
     public bool KindInference { get; init; } = true;
+    public bool NineInference { get; init; }
     public bool PlayInference { get; init; }
     public double DiscardTemperature { get; init; } = 4.0;
     public bool QuietDeclarations { get; init; } = true;
@@ -83,7 +84,7 @@ public sealed record ExpertOptions
         BidMargin = BidMargin, ModelPass = ModelPass, MatchAware = MatchAware, PointsWhenDecided = PointsWhenDecided, TieMargin = TieMargin,
         SmartDeclare = SmartDeclare, PlayInference = PlayInference, CheapDiscard = CheapDiscard, HideMargin = HideMargin, StrictMargins = StrictMargins,
         KeepLastTrumpMargin = KeepLastTrumpMargin, SpareTrumpMargin = SpareTrumpMargin, VoidTrumpControl = VoidTrumpControl, NoTrumpFollowerMargin = NoTrumpFollowerMargin, SafeTrumpMargin = SafeTrumpMargin,
-        DrawTrumpMargin = DrawTrumpMargin, BeloteInference = BeloteInference, RunInference = RunInference, DeclarationInference = DeclarationInference, KindInference = KindInference,
+        DrawTrumpMargin = DrawTrumpMargin, BeloteInference = BeloteInference, RunInference = RunInference, DeclarationInference = DeclarationInference, KindInference = KindInference, NineInference = NineInference,
         DiscardTemperature = DiscardTemperature, InfoSetTricks = InfoSetTricks, InfoSetMaxWorlds = InfoSetMaxWorlds,
         OpponentTakeThreshold = OpponentTakeThreshold, OpponentChooseThreshold = OpponentChooseThreshold, HumanOpponent = HumanOpponent,
         ForcedBidInference = ForcedBidInference, ThresholdsInInference = ThresholdsInInference, NoTrumpPassInference = NoTrumpPassInference,

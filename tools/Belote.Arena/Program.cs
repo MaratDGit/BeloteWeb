@@ -9,7 +9,8 @@ const string usage = """
     dotnet run -c Release --project tools/Belote.Arena -- <botA> <botB> [options]
 
       bot          expert | greedy | random, with settings: "expert:play=100,bid=60,margin=0.3"
-      --mode       hands (one hand per game, default) | match (whole matches)
+      --mode       hands (one hand per game, default) | match (whole matches) |
+                   nine (only hands where the jack of trump took the opponent's 9; the rest played by A and by B as the leader)
       --pairs N    number of seeds (default 200); every seed gives two games
       --seed S     first seed (default 1); seeds S .. S+N-1
       --threads T  parallel games (default: processor count)
