@@ -136,6 +136,19 @@
    `MatchOdds` outcome tables (`MatchOdds.ProfileOf`): all combinations; without 100 and fours; all combinations without
    "бой" (2026-12-20, GitHub run 50606557567, 12000 first hands, elder +0.89 units on average). Not done yet: "no
    combinations" (uses the default table).
+12. Exact weights (2026-12-23, both off until the arena shows a gain):
+   - `ExactBidReading` (`bidexact=1`): the opponent bid with 6 cards, an imagined hand has 9. The old reading multiplies the strength of all 9 by 6/9,
+     which also cuts the offered card (known for certain) and is wrong when the opponent took it (then 8 cards are unknown). Now the likelihood is
+     averaged over every choice of the first 6 (84, or 28 when it took the card), the offered card in full (`BidReader`: packed sums + lookup, no
+     measurable time). Tests: `PossibleHandsTests`.
+   - `AllHands` (`allhands=1`): when the card map leaves no more possible opponent hands than `PlaySamples`, each is solved once with its exact weight
+     instead of random draws with repeats (no sampling noise, never more work). The trump / tie rules still apply (it is not the InfoSet search).
+   - How much the reading tells (mean log of weight of the true hand / mean weight of random hands consistent with the taken card, start of play; higher
+     is better; 600 hands bid by `human`, 200 by `expert`, throwaway tool): soft model 0.116 → 0.113 (gain −0.003 ± 0.008) and 0.061 → 0.064
+     (+0.002 ± 0.013): **no gain from the exact average alone**, the soft sigmoids hide the difference. With `humanopp=1` against `human` bidding
+     0.160 → **0.186** (+0.026 ± 0.023), clearly more than the soft model's 0.116. So the model of WHO bids matters more than the
+     arithmetic; the candidate against people is `humanopp=1,bidexact=1`. `human` bids by the very rule that model knows, so this is the best case.
+   - Local arena (`play=60,bid=12`, split, ~120 deals only, no conclusion on strength): `bidexact` changed 2 deals (1.7%), `allhands` 15 (12%), +0.10 ± 0.24.
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
 always announces Belote (mandatory by the rules since 2026-12-19). Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took
 the trump, the hand is lost for certain (`Bots.ContractCertainlyLost`: even all cards left in play could not beat the

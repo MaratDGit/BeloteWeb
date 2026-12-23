@@ -35,6 +35,16 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    +9.44). So the sampled evaluator is NOT biased enough to lose to a model trained on real play: replacing it gains no
    strength (only speed); what is left to the hindsight is hidden information. Not worth plugging into `Bid` for strength.
 
+(g) plan of 2026-12-23 (owner's list), in order:
+   1. exact reading of the bidding — written (`bidexact`, off), arena on GitHub pending; 2. all possible hands late in the hand — written (`allhands`, off),
+   arena pending; 3. a bot with human card-play mistakes, fitted to the site's stored games (`HumanBot` bids like people but plays like the expert, so the
+   arena does not show the strength against people); 4. endgame equilibrium search (CFR) for the last 3–4 tricks where neither side sees the other's
+   cards (`InfoSetSearch` lets the opponent see mine); 5. `PlayInference` from the opponent's leads and the cards it wins with, not only discards.
+   Arena: mode `split` — done; a direct match of the site's "Версия 1" against K022 — to run; own `MatchOdds` table for "no combinations" — to measure.
+   Hints: honest size of the difference and certainty, a plan for the hand, a trainer of the person's costliest mistakes — not started.
+   Runs to start (Actions → Arena, mode `split`; base `expert:play=400,bid=120`): `allhands=1`, `bidexact=1`, `humanopp=1,bidexact=1`, each against the base.
+   "Версия 1" = `expert:play=1600,bid=800,margin=1.7,thrinf=1,tie=0.02,infer=1,voidctl=1,ntmargin=2,hide=0.3,strict=1,scaled=1,smartdecl=1,infoset=3,worlds=1500`.
+
 Settled (no longer open): Belote stays with its announcer, but a losing contractor's Belote goes to the opponent (owner, 2026-12-16; the old answer was "stays", flag `ContractorLosesBelote = false`); "бой" only in the second round;
 a sequence tie goes to the one declared earlier (the player on move); equal hand totals win for the contractor (owner 2026-12-19, `TieGoesToContractor`; before: a tie lost); Belote only with the first of K+Q; Belote and a
 run with the same K / Q both count; both over the target → the higher score wins, exactly 51 is enough; the dealer

@@ -328,6 +328,8 @@ export interface ExpertOptions {
   playInference: boolean
   discardTemperature: number
   quietDeclarations: boolean
+  exactBidReading: boolean
+  allHands: boolean
   keepLastTrumpMargin: number
   spareTrumpMargin: number
   voidTrumpControl: boolean

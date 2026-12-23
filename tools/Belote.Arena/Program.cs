@@ -10,7 +10,9 @@ const string usage = """
 
       bot          expert | greedy | random, with settings: "expert:play=100,bid=60,margin=0.3"
       --mode       hands (one hand per game, default) | match (whole matches) |
-                   nine (only hands where the jack of trump took the opponent's 9; the rest played by A and by B as the leader)
+                   nine (only hands where the jack of trump took the opponent's 9; the rest played by A and by B as the leader) |
+                   split (one hand per game, the same random numbers for both bots: deals they play alike count exactly 0, so the
+                   interval is narrower; the best mode for two settings of one bot)
       --pairs N    number of seeds (default 200); every seed gives two games
       --seed S     first seed (default 1); seeds S .. S+N-1
       --threads T  parallel games (default: processor count)

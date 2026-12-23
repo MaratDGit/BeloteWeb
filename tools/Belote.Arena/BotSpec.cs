@@ -10,7 +10,7 @@ namespace Belote.Arena;
 /// </summary>
 public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<string, string> Options)
 {
-    private static readonly string[] ExpertKeys = ["id", "play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "nineinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "voidctl", "ntmargin", "humanopp", "strict", "forcedinf", "thrinf", "ntpass", "quietinf", "scaled"];
+    private static readonly string[] ExpertKeys = ["id", "play", "bid", "margin", "pass", "match", "infer", "temp", "take", "choose", "infoset", "worlds", "decided", "tie", "smartdecl", "cheap", "hide", "belinf", "runinf", "declinf", "kindinf", "nineinf", "keeptrump", "sparetrump", "safetrump", "drawtrump", "voidctl", "ntmargin", "humanopp", "strict", "forcedinf", "thrinf", "ntpass", "quietinf", "scaled", "bidexact", "allhands"];
 
     private static readonly Dictionary<string, string[]> Known = new()
     {
@@ -67,6 +67,7 @@ public sealed record BotSpec(string Label, string Name, IReadOnlyDictionary<stri
             KindInference = Bool("kindinf", d.KindInference), NineInference = Bool("nineinf", d.NineInference), ForcedBidInference = Bool("forcedinf", d.ForcedBidInference),
             ThresholdsInInference = Bool("thrinf", d.ThresholdsInInference), NoTrumpPassInference = Bool("ntpass", d.NoTrumpPassInference),
             QuietDeclarations = Bool("quietinf", d.QuietDeclarations), ScaledMargins = Bool("scaled", d.ScaledMargins),
+            ExactBidReading = Bool("bidexact", d.ExactBidReading), AllHands = Bool("allhands", d.AllHands),
         };
     }
 

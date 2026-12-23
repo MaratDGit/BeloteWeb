@@ -73,6 +73,8 @@ public sealed class HumanBot(ExpertBot expert) : IBot
 
     public string Name => "human";
 
+    public void Reseed(ulong seed) => _expert.Reseed(seed);
+
     public string ChooseAction(PlayerView view) => Decide(view).ActionId;
 
     public BotDecision Decide(PlayerView view)

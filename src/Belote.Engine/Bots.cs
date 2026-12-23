@@ -13,6 +13,12 @@ public interface IBot
 
     /// <summary>The chosen action with the reason for it (shown in the review after the match). Default: no reason.</summary>
     BotDecision Decide(PlayerView view) => new(ChooseAction(view));
+
+    /// <summary>
+    /// Starts the bot's random numbers anew (arena: two bots that get the same seed for the same decision differ only where
+    /// their settings matter). Default: nothing, for bots without random numbers.
+    /// </summary>
+    void Reseed(ulong seed) { }
 }
 
 public static class Bots

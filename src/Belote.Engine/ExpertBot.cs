@@ -25,6 +25,11 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
 
     public string Name => "expert";
 
+    public void Reseed(ulong newSeed)
+    {
+        lock (_lock) _main.Rng = new SplitMix64(newSeed);
+    }
+
     /// <summary>
     /// Threads that share the sampled deals of one decision (play and bidding). 1 = everything on the calling thread (the
     /// stream of random numbers is then exactly the old one). More: the same number of samples, split into this many
@@ -41,16 +46,16 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         public int[] LastCombos = new int[2]; // counted combination points per seat in the deal last valued by ContractValue
     }
 
-    /// <summary>Runs <paramref name="run"/> over <paramref name="samples"/> deals, in <see cref="Workers"/> parts on as many threads; results in part order.</summary>
-    private T[] Fan<T>(int samples, Func<Worker, int, T> run)
+    /// <summary>Runs <paramref name="run"/> over <paramref name="samples"/> deals, in <see cref="Workers"/> parts (worker, index of its first deal, number of deals) on as many threads; results in part order.</summary>
+    private T[] Fan<T>(int samples, Func<Worker, int, int, T> run)
     {
         var n = Math.Min(Math.Max(Workers, 1), Math.Max(samples, 1));
-        if (n <= 1) return [run(_main, samples)];
+        if (n <= 1) return [run(_main, 0, samples)];
         if (_pool.Length != n) _pool = Enumerable.Range(0, n).Select(_ => new Worker(0)).ToArray();
         for (var i = 0; i < n; i++) _pool[i].Rng = new SplitMix64(_main.Rng.Next());
         var results = new T[n];
         Parallel.For(0, n, new ParallelOptions { MaxDegreeOfParallelism = n },
-            i => results[i] = run(_pool[i], samples / n + (i < samples % n ? 1 : 0)));
+            i => results[i] = run(_pool[i], samples / n * i + Math.Min(i, samples % n), samples / n + (i < samples % n ? 1 : 0)));
         return results;
     }
 
@@ -275,6 +280,21 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     public bool QuietDeclarations { get; init; } = true;
 
     /// <summary>
+    /// The opponent bid with its first 6 cards, but in the play phase an imagined hand has 9: the likelihood of its words is
+    /// averaged over every 6 of them (<see cref="BidReader"/>), the offered card in full. False = the old reading: strength of
+    /// all 9 × 6/9, which also cut the offered card and used 6/9 where only 8 cards are unknown. Off until the arena shows it
+    /// (arena: <c>bidexact=1</c>).
+    /// </summary>
+    public bool ExactBidReading { get; init; }
+
+    /// <summary>
+    /// Play: when the opponent can hold no more different hands than there are samples, value each of them once with its exact
+    /// weight instead of drawing hands at random (no repeats, no sampling noise, never more work). Off until the arena shows it
+    /// (arena: <c>allhands=1</c>).
+    /// </summary>
+    public bool AllHands { get; init; }
+
+    /// <summary>
     /// Margins are in units of the hand (points of the score table). When the bot plays for the match the values it
     /// compares are win chances, where one unit of the hand is worth more or less depending on the score; this turns every
     /// margin (bid, "бой", tie, hide, trump rules) into the same number of hand units at the current score. Off until the
@@ -375,9 +395,17 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
     /// forced to say tells less (<see cref="ForcedBidInference"/>): the dealer must take an offered jack (nothing to learn)
     /// and must name a trump in round 2 (only that the named option was its best, not that it is strong).
     /// </summary>
-    private double BiddingLikelihood(PlayerView v, IReadOnlyList<Card> oppCards, Card? upcardOrNull, double scale)
+    private double BiddingLikelihood(PlayerView v, IReadOnlyList<Card> oppCards, Card? upcardOrNull, double scale) =>
+        upcardOrNull is not { } upcard ? 1.0
+        : BiddingLikelihood(v, upcard, s => BidStrength(oppCards, s) * scale, BidStrength([.. oppCards, upcard], upcard.Suit) * scale);
+
+    /// <summary>The strength the opponent model reads a bid against: the human rule or the soft greedy one. A sum over the cards.</summary>
+    private int BidStrength(IEnumerable<Card> cards, Suit? suit) => HumanOpponent ? HumanBid.Strength(cards, suit) : Strength(cards, suit);
+
+    /// <param name="strength">Strength of its first cards (without the offered one) in a suit, null = "бой".</param>
+    /// <param name="withUpcard">Their strength in the offered suit together with the offered card.</param>
+    private double BiddingLikelihood(PlayerView v, Card upcard, Func<Suit?, double> strength, double withUpcard)
     {
-        if (upcardOrNull is not { } upcard) return 1.0;
         var opp = 1 - v.Seat;
         var w = 1.0;
         var passes = 0;
@@ -385,9 +413,6 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         // Round-2 options (suits other than the offered one, "бой" when allowed), as people and the soft model value them.
         IEnumerable<Suit?> Round2() =>
             Deck.Suits.Where(s => s != upcard.Suit).Select(s => (Suit?)s).Concat(allowNoTrump && NoTrumpPassInference ? [null] : []);
-        double BestRound2(Func<Suit?, double> strength) => Round2().Max(strength);
-        double HumanStr(Suit? s) => HumanBid.Strength(oppCards, s) * scale;
-        double SoftStr(Suit? s) => Strength(oppCards, s) * scale;
         // Thresholds of the soft model: the settings (ThresholdsInInference) or the old fixed ones.
         var passTake = ThresholdsInInference ? OpponentTakeThreshold : 5.5;
         var take = ThresholdsInInference ? OpponentTakeThreshold : 5.0;
@@ -408,8 +433,8 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
                 {
                     // It named its best option: likely when no other option looks clearly stronger.
                     var named = GreedyBot.ParseTrump(e.Suit);
-                    var str = HumanOpponent ? HumanStr(named) : SoftStr(named);
-                    var other = Round2().Where(s => s != named).Select(s => HumanOpponent ? HumanStr(s) : SoftStr(s)).DefaultIfEmpty(0).Max();
+                    var str = strength(named);
+                    var other = Round2().Where(s => s != named).Select(strength).DefaultIfEmpty(0).Max();
                     w *= 0.25 + 0.75 * Sigmoid(str - other + 1);
                 }
                 continue;
@@ -417,30 +442,103 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             switch (e.Type)
             {
                 case GameEventTypes.Pass when HumanOpponent:
-                    if (passIndex < 2) w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.TakeThreshold - 0.5 - HumanBid.Strength([.. oppCards, upcard], upcard.Suit) * scale));
-                    else w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.ChooseThreshold - 0.5 - BestRound2(HumanStr)));
+                    if (passIndex < 2) w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.TakeThreshold - 0.5 - withUpcard));
+                    else w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.ChooseThreshold - 0.5 - Round2().Max(strength)));
                     break;
                 case GameEventTypes.Take when HumanOpponent:
-                    w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanBid.Strength([.. oppCards, upcard], upcard.Suit) * scale - (HumanBid.TakeThreshold - 0.5)));
+                    w *= 0.1 + 0.9 * Sigmoid(2.0 * (withUpcard - (HumanBid.TakeThreshold - 0.5)));
                     break;
                 case GameEventTypes.Choose when HumanOpponent:
-                    w *= 0.1 + 0.9 * Sigmoid(2.0 * (HumanStr(GreedyBot.ParseTrump(e.Suit)) - (HumanBid.ChooseThreshold - 0.5 - 1)));
+                    w *= 0.1 + 0.9 * Sigmoid(2.0 * (strength(GreedyBot.ParseTrump(e.Suit)) - (HumanBid.ChooseThreshold - 0.5 - 1)));
                     break;
                 case GameEventTypes.Pass:
                     var round1 = passIndex < 2; // round 1: elder, then dealer; the third pass is the elder in round 2
                     w *= round1
-                        ? 0.25 + 0.75 * Sigmoid(passTake - Strength([.. oppCards, upcard], upcard.Suit) * scale)
-                        : 0.25 + 0.75 * Sigmoid(passChoose - BestRound2(SoftStr));
+                        ? 0.25 + 0.75 * Sigmoid(passTake - withUpcard)
+                        : 0.25 + 0.75 * Sigmoid(passChoose - Round2().Max(strength));
                     break;
                 case GameEventTypes.Take:
-                    w *= 0.25 + 0.75 * Sigmoid(Strength([.. oppCards, upcard], upcard.Suit) * scale - take);
+                    w *= 0.25 + 0.75 * Sigmoid(withUpcard - take);
                     break;
                 case GameEventTypes.Choose:
-                    w *= 0.25 + 0.75 * Sigmoid(SoftStr(GreedyBot.ParseTrump(e.Suit)) - choose);
+                    w *= 0.25 + 0.75 * Sigmoid(strength(GreedyBot.ParseTrump(e.Suit)) - choose);
                     break;
             }
         }
         return w;
+    }
+
+    /// <summary>
+    /// How plausible the opponent's bidding is when only its hand after the deal is known (the cards it started play with).
+    /// It bid with its first cards only, the rest came later, and which ones is unknown: the exact answer is the average over
+    /// every choice of the first cards (28 or 84 of them), the offered card always counted in full. Card strengths add
+    /// up, so a choice is one packed sum, and equal sums are looked up. One reader per thread and decision.
+    /// </summary>
+    private sealed class BidReader
+    {
+        private const int Bits = 8; // per suit and "бой"; a whole suit is worth less than 32
+        private readonly ExpertBot _bot;
+        private readonly PlayerView _view;
+        private readonly Card _upcard;
+        private readonly long[] _packed = new long[24];
+        private readonly Dictionary<long, double> _known = new();
+
+        public BidReader(ExpertBot bot, PlayerView view, Card upcard)
+        {
+            (_bot, _view, _upcard) = (bot, view, upcard);
+            foreach (var c in Deck.Standard24)
+            {
+                long p = 0;
+                foreach (var s in Deck.Suits) p |= (long)bot.BidStrength([c], s) << (Bits * (int)s);
+                _packed[DoubleDummySolver.Index(c)] = p | (long)bot.BidStrength([c], null) << (Bits * 4);
+            }
+        }
+
+        /// <param name="cards">The opponent's cards at the start of play without the offered card.</param>
+        public double Likelihood(IReadOnlyList<Card> cards)
+        {
+            var later = Math.Max(0, cards.Count - _view.Rules.InitialHandSize);
+            Span<long> p = stackalloc long[cards.Count];
+            long all = 0;
+            for (var i = 0; i < p.Length; i++) all += p[i] = _packed[DoubleDummySolver.Index(cards[i])];
+            var count = 0;
+            return Sum(p, 0, later, all, ref count) / count;
+        }
+
+        /// <summary>Sum of the likelihoods over every way to take <paramref name="later"/> more cards (from <paramref name="from"/> on) out of the hand.</summary>
+        private double Sum(ReadOnlySpan<long> p, int from, int later, long rest, ref int count)
+        {
+            if (later == 0)
+            {
+                count++;
+                if (!_known.TryGetValue(rest, out var w)) _known[rest] = w = Of(rest);
+                return w;
+            }
+            var sum = 0.0;
+            for (var i = from; i <= p.Length - later; i++) sum += Sum(p, i + 1, later - 1, rest - p[i], ref count);
+            return sum;
+        }
+
+        private double Of(long packed)
+        {
+            double Str(Suit? s) => (packed >> (Bits * (s is { } x ? (int)x : 4))) & ((1 << Bits) - 1);
+            return _bot.BiddingLikelihood(_view, _upcard, Str, Str(_upcard.Suit) + _bot.BidStrength([_upcard], _upcard.Suit));
+        }
+    }
+
+    /// <summary>
+    /// Likelihood of the opponent's bidding for its cards at the start of play (<paramref name="original"/>, the offered card too
+    /// if it took it): exact (<see cref="ExactBidReading"/>) or the old "strength × 6/9". <see cref="BidWeight"/> is the same as a
+    /// function to call for many hands of one decision (not thread-safe).
+    /// </summary>
+    public double BidLikelihood(PlayerView v, IReadOnlyList<Card> original) => BidWeight(v, UpcardOf(v))(original);
+
+    private Func<IReadOnlyList<Card>, double> BidWeight(PlayerView v, Card? upcard)
+    {
+        if (!ExactBidReading || upcard is not { } up)
+            return original => BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
+        var reader = new BidReader(this, v, up);
+        return original => reader.Likelihood(original.Where(c => c != up).ToList());
     }
 
     // ------------------------------------------------------------------ inference
@@ -1040,31 +1138,43 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         // Validation layer: every imagined deal must agree with the card map; chance of each unknown card being the opponent's.
         var oppChance = new Dictionary<Card, double>();
         var rejected = 0;
-        (double[] Total, double Weight, Dictionary<Card, double> Chance, int Rejected) SamplePlay(Worker wk, int count)
+        // Few enough possible hands: each of them once, instead of random ones.
+        var hands = AllHands && infoValues is null ? PossibleHands(v, k, playSamples) : null;
+        var deals = hands?.Count ?? playSamples;
+        (double[] Total, double Weight, Dictionary<Card, double> Chance, int Rejected) SamplePlay(Worker wk, int from, int count)
         {
             var sum = new double[candidates.Count];
             var weight = 0.0;
             var chance = new Dictionary<Card, double>();
             var bad = 0;
+            var bidWeight = BidWeight(v, upcard);
             for (var s = 0; s < count; s++)
             {
                 List<Card> oppHand = [];
-                List<Card> original = [];
-                var mismatch = int.MaxValue;
-                for (var attempt = 0; attempt < DeclarationRetries && mismatch > 0; attempt++)
+                double w;
+                if (hands is not null)
                 {
-                    var h = SampleOpponent(wk, k.Map, k.KindSets);
-                    if (k.HardlyTrumps is { } hardly)
-                        for (var i = 0; i < NineRetries && h.Any(c => c.Suit == hardly) && wk.Rng.NextBelow(1_000_000) >= NineTrust * 1_000_000; i++)
-                            h = SampleOpponent(wk, k.Map, k.KindSets);
-                    var o = h.Concat(k.OppPlayed).ToList();
-                    var m = oppHadChance ? DeclarationMismatch(v, opp, o) : 0;
-                    if (m >= mismatch) continue;
-                    (oppHand, original, mismatch) = (h, o, m);
+                    oppHand = hands[from + s];
+                    w = WorldWeight(v, k, oppHand, bidWeight, oppHadChance);
                 }
-                var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
-                w *= Math.Pow(DeclarationTrust, mismatch);
-                if (PlayInference) w *= PlayLikelihood(v, oppHand, trump, DiscardTemperature, NineInference);
+                else
+                {
+                    List<Card> original = [];
+                    var mismatch = int.MaxValue;
+                    for (var attempt = 0; attempt < DeclarationRetries && mismatch > 0; attempt++)
+                    {
+                        var h = SampleOpponent(wk, k.Map, k.KindSets);
+                        if (k.HardlyTrumps is { } hardly)
+                            for (var i = 0; i < NineRetries && h.Any(c => c.Suit == hardly) && wk.Rng.NextBelow(1_000_000) >= NineTrust * 1_000_000; i++)
+                                h = SampleOpponent(wk, k.Map, k.KindSets);
+                        var o = h.Concat(k.OppPlayed).ToList();
+                        var m = oppHadChance ? DeclarationMismatch(v, opp, o) : 0;
+                        if (m >= mismatch) continue;
+                        (oppHand, original, mismatch) = (h, o, m);
+                    }
+                    w = bidWeight(original) * Math.Pow(DeclarationTrust, mismatch);
+                    if (PlayInference) w *= PlayLikelihood(v, oppHand, trump, DiscardTemperature, NineInference);
+                }
                 if (!k.Map.Consistent(oppHand))
                 {
                     bad++;
@@ -1099,7 +1209,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
             weightSum = 1;
         }
         else
-            foreach (var part in Fan(playSamples, SamplePlay))
+            foreach (var part in Fan(deals, SamplePlay))
             {
                 for (var i = 0; i < total.Length; i++) total[i] += part.Total[i];
                 weightSum += part.Weight;
@@ -1198,7 +1308,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var options = candidates.Select((c, i) => new ExplainOption(Id(c), total[i] / div, i == best))
             .OrderByDescending(o => o.Value).ToList();
         var weighted = MatchAware && MatchOdds.Supports(v.Rules) ? PointsWeight(v, me, v.Rules.RotateDealer ? v.Dealer != me : v.Dealer == me, v.Rules.TargetScore) : 1.0;
-        return new(Id(candidates[best]), new Explanation(ExplanationKinds.Play, infoValues is null ? playSamples : 0, options, Facts: FactsOf(k, trump),
+        return new(Id(candidates[best]), new Explanation(ExplanationKinds.Play, infoValues is null ? deals : 0, options, Facts: FactsOf(k, trump),
             PointsWeight: weighted, TieMargin: tied > 1 && best != arithmeticBest && best == tieChoice ? TieMargin : null,
             Cards: k.Map.ForReview(oppChance.ToDictionary(x => x.Key, x => x.Value / div)), Rejected: rejected, TrumpRule: trumpRule,
             Worlds: infoValues is null ? null : worlds));
@@ -1253,41 +1363,21 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var me = v.Seat;
         var opp = 1 - me;
         var trump = Trump(v);
-        var known = k.Map.Cards(CardPlaces.Opponent).ToList();
-        var need = v.OpponentCardCount - known.Count;
-        var pool = k.Map.Cards(CardPlaces.Unknown).ToList();
-        if (need < 0 || pool.Count < need || Binomial(pool.Count, need) > InfoSetMaxWorlds) return (null, 0);
-
+        if (PossibleHands(v, k, InfoSetMaxWorlds) is not { } hands) return (null, 0);
         var worlds = new List<IReadOnlyList<Card>>();
         var weights = new List<double>();
         var combos = new List<int[]>();
         var belotes = new List<int[]>();
-        var pick = new List<Card>(need);
-        void Enumerate(int from)
+        var bidWeight = BidWeight(v, upcard);
+        foreach (var hand in hands)
         {
-            if (pick.Count == need)
-            {
-                var hand = known.Concat(pick).ToList();
-                var original = hand.Concat(k.OppPlayed).ToList();
-                var w = BiddingLikelihood(v, original.Where(c => c != upcard).ToList(), upcard, 6.0 / 9);
-                if (oppHadChance) w *= Math.Pow(DeclarationTrust, DeclarationMismatch(v, opp, original));
-                if (PlayInference) w *= PlayLikelihood(v, hand, trump, DiscardTemperature, NineInference);
-                if (k.HardlyTrumps is { } hardly && hand.Any(c => c.Suit == hardly)) w *= NineTrust;
-                if (w <= 0) return;
-                worlds.Add(hand);
-                weights.Add(w);
-                combos.Add(CombosNow(v, hand, myHand));
-                belotes.Add(BeloteNow(v, myHand, hand));
-                return;
-            }
-            for (var i = from; i <= pool.Count - (need - pick.Count); i++)
-            {
-                pick.Add(pool[i]);
-                Enumerate(i + 1);
-                pick.RemoveAt(pick.Count - 1);
-            }
+            var w = WorldWeight(v, k, hand, bidWeight, oppHadChance);
+            if (w <= 0) continue;
+            worlds.Add(hand);
+            weights.Add(w);
+            combos.Add(CombosNow(v, hand, myHand));
+            belotes.Add(BeloteNow(v, myHand, hand));
         }
-        Enumerate(0);
         if (worlds.Count == 0) return (null, 0);
 
         var contractor = v.Contractor!.Value;
@@ -1303,6 +1393,44 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         }
         var values = _infoSet.Evaluate(myHand, worlds, weights, led, candidates, trump, v.Rules, Leaf);
         return ([.. values], worlds.Count);
+    }
+
+    /// <summary>Every opponent hand that agrees with the card map, or null when there are none or more than <paramref name="max"/>.</summary>
+    private static List<List<Card>>? PossibleHands(PlayerView v, Knowledge k, int max)
+    {
+        var known = k.Map.Cards(CardPlaces.Opponent);
+        var need = v.OpponentCardCount - known.Count;
+        var pool = k.Map.Cards(CardPlaces.Unknown);
+        if (need < 0 || pool.Count < need || Binomial(pool.Count, need) > max) return null;
+        var hands = new List<List<Card>>();
+        var pick = new List<Card>(need);
+        void Go(int from)
+        {
+            if (pick.Count == need)
+            {
+                hands.Add([.. known, .. pick]);
+                return;
+            }
+            for (var i = from; i <= pool.Count - (need - pick.Count); i++)
+            {
+                pick.Add(pool[i]);
+                Go(i + 1);
+                pick.RemoveAt(pick.Count - 1);
+            }
+        }
+        Go(0);
+        return hands;
+    }
+
+    /// <summary>How plausible one possible opponent hand is: its bidding, declarations and past plays (what the sampler does by weights and redraws).</summary>
+    private double WorldWeight(PlayerView v, Knowledge k, IReadOnlyList<Card> hand, Func<IReadOnlyList<Card>, double> bidWeight, bool oppHadChance)
+    {
+        var original = hand.Concat(k.OppPlayed).ToList();
+        var w = bidWeight(original);
+        if (oppHadChance) w *= Math.Pow(DeclarationTrust, DeclarationMismatch(v, 1 - v.Seat, original));
+        if (PlayInference) w *= PlayLikelihood(v, hand, Trump(v), DiscardTemperature, NineInference);
+        if (k.HardlyTrumps is { } hardly && hand.Any(c => c.Suit == hardly)) w *= NineTrust;
+        return w;
     }
 
     private static double Binomial(int n, int k)
@@ -1349,7 +1477,7 @@ public sealed class ExpertBot(ulong seed, int playSamples = 400, int bidSamples 
         var oppCombos = new double[now.Count];
         var laterTotal = new double[later.Count];
         double passNow = 0, laterPass = 0, laterWeight = 0, weightSum = 0;
-        BidSums SampleBid(Worker wk, int count)
+        BidSums SampleBid(Worker wk, int from, int count)
         {
             var r = new BidSums(now.Count, later.Count);
             var deck = unseen.ToList(); // shuffled in place: every part has its own copy

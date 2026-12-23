@@ -31,6 +31,19 @@ public static class Report
             var differ = pairs.Count(p => p.First.Diff + p.Second.Diff != 0);
             sb.AppendLine($"  per situation (jack of trump took the 9) for the leader: {2 * mean:+0.000;-0.000} ± {2 * 1.96 * se:0.000} units; the result differs in {Pct(differ, pairs.Count)} of them");
         }
+        if (mode == ArenaMode.Split)
+        {
+            void Split(string name, Func<int, bool> at)
+            {
+                var part = pairs.Where(p => p.First.SplitAt is { } s && at(s)).Select(p => (p.First.Diff + p.Second.Diff) / 2.0).ToList();
+                var (m, e) = MeanSe(part);
+                sb.AppendLine($"  {name,-34}{part.Count,6} of {pairs.Count} ({Pct(part.Count, pairs.Count)}): {m:+0.000;-0.000} ± {1.96 * e:0.000} units per such deal");
+            }
+            Split("deals the bots played differently", _ => true);
+            Split("  first in the bidding", s => s == 0);
+            Split("  first in tricks 1-4", s => s is >= 1 and <= 4);
+            Split("  first in tricks 5-9", s => s >= 5);
+        }
         if (mode == ArenaMode.Match)
         {
             var winShare = pairs.Select(p => ((p.First.WinnerSide == 0 ? 1 : 0) + (p.Second.WinnerSide == 0 ? 1 : 0)) / 2.0).ToList();

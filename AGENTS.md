@@ -132,7 +132,9 @@ dotnet run -c Release --project tools/Belote.Arena -- expert "expert:play=100,bi
 ```
 Every seed is played twice with the bots' seats swapped (the engine deals hand N from the match seed alone), so the luck
 of the cards largely cancels out. Bot settings: `expert:play=N,bid=N,margin=X,pass=0|1,match=0|1`. Modes: `hands`
-(one hand per game, default; result in units per hand) `match` (whole matches; win share and Elo) and `nine` (only hands where the jack of trump took the opponent's 9). `--seed`,
+(one hand per game, default; result in units per hand) `match` (whole matches; win share and Elo) `nine` (only hands where the jack of trump took the opponent's 9) and `split`
+(like `hands`, but both bots get the same random numbers for every decision, so deals they play alike count exactly 0: **the mode for comparing
+two settings of one bot**, much narrower interval). `--seed`,
 `--threads`, `--target`, `--csv`, `--save PATH` (progress file, `*.arena.jsonl`: each finished pair is flushed at once;
 the same command again goes on where a crash / power cut stopped it, a larger `--pairs` extends a finished run; another
 run in the same file is refused). Long runs: always use `--save` and few `--threads` on the dev machine (it overheats

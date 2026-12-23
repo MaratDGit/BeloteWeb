@@ -21,6 +21,7 @@ public sealed record ExpertOptions
     public bool ForcedBidInference { get; init; } = true;
     public bool ThresholdsInInference { get; init; }
     public bool NoTrumpPassInference { get; init; } = true;
+    public bool ExactBidReading { get; init; }
 
     // Match
     public bool MatchAware { get; init; } = true;
@@ -38,6 +39,7 @@ public sealed record ExpertOptions
     public bool QuietDeclarations { get; init; } = true;
 
     // Play
+    public bool AllHands { get; init; }
     public double KeepLastTrumpMargin { get; init; } = 1.0;
     public double SpareTrumpMargin { get; init; } = 0.3;
     public bool VoidTrumpControl { get; init; }
@@ -89,6 +91,7 @@ public sealed record ExpertOptions
         OpponentTakeThreshold = OpponentTakeThreshold, OpponentChooseThreshold = OpponentChooseThreshold, HumanOpponent = HumanOpponent,
         ForcedBidInference = ForcedBidInference, ThresholdsInInference = ThresholdsInInference, NoTrumpPassInference = NoTrumpPassInference,
         QuietDeclarations = QuietDeclarations, ScaledMargins = ScaledMargins,
+        ExactBidReading = ExactBidReading, AllHands = AllHands,
     };
 
     /// <summary>The "human style" bot (<see cref="HumanBot"/>): bids like people, plays, declares and infers with these settings.</summary>

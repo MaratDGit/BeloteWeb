@@ -3,8 +3,9 @@ using Belote.Engine;
 
 namespace Belote.Arena;
 
-/// <summary><c>Nine</c>: only hands where the jack of trump took the opponent's 9 (see <see cref="Arena.PlayNinePair"/>).</summary>
-public enum ArenaMode { Hands, Match, Nine }
+/// <summary><c>Nine</c>: only hands where the jack of trump took the opponent's 9 (see <see cref="Arena.PlayNinePair"/>).
+/// <c>Split</c>: one hand per game like <c>Hands</c>, both bots with the same random numbers (see <see cref="Arena.PlaySplitPair"/>).</summary>
+public enum ArenaMode { Hands, Match, Nine, Split }
 
 /// <summary>One hand from the point of view of bot A (side 0) against bot B (side 1).</summary>
 public sealed record HandRecord(
@@ -17,8 +18,9 @@ public sealed record HandRecord(
     public int? CapotSide => Tricks[1] == 0 ? 0 : Tricks[0] == 0 ? 1 : null;
 }
 
-/// <summary>One game (a single hand or a whole match) with A sitting at <see cref="ASeat"/>.</summary>
-public sealed record GameRecord(ulong Seed, int ASeat, List<HandRecord> Hands, int? WinnerSide, int[] Decisions, long[] TicksSum, long[] TicksMax)
+/// <summary>One game (a single hand or a whole match) with A sitting at <see cref="ASeat"/>.
+/// <see cref="SplitAt"/> (mode split): where the bots first decided differently, 0 = in the bidding, N = in trick N, null = nowhere.</summary>
+public sealed record GameRecord(ulong Seed, int ASeat, List<HandRecord> Hands, int? WinnerSide, int[] Decisions, long[] TicksSum, long[] TicksMax, int? SplitAt = null)
 {
     public int Diff => Hands.Sum(h => h.Diff);
 }
@@ -30,7 +32,9 @@ public sealed record GameRecord(ulong Seed, int ASeat, List<HandRecord> Hands, i
 public static class Arena
 {
     public static (GameRecord First, GameRecord Second) PlayPair(ulong seed, BotSpec a, BotSpec b, ArenaMode mode, RuleSet rules) =>
-        mode == ArenaMode.Nine ? PlayNinePair(seed, a, b, rules) : (Play(seed, 0, a, b, mode, rules), Play(seed, 1, a, b, mode, rules));
+        mode == ArenaMode.Nine ? PlayNinePair(seed, a, b, rules)
+        : mode == ArenaMode.Split ? PlaySplitPair(seed, a, b, rules)
+        : (Play(seed, 0, a, b, mode, rules), Play(seed, 1, a, b, mode, rules));
 
     public static GameRecord Play(ulong seed, int aSeat, BotSpec a, BotSpec b, ArenaMode mode, RuleSet rules)
     {
@@ -62,6 +66,64 @@ public static class Arena
         }
 
         return Record(seed, aSeat, m, decisions, ticksSum, ticksMax);
+    }
+
+    /// <summary>
+    /// The same two games of one hand as in mode hands, but every decision gets random numbers of its own, equal for both
+    /// bots, so they choose differently only where their settings matter. Until the first such decision the two games are
+    /// the same game: it is played once, with both bots asked. No difference to the end = the pair is exactly 0 and adds no
+    /// noise; else the rest is played twice, the player to move being A and then B. The mean is the same as in mode hands
+    /// (each game is an ordinary game of A against B), only the interval is narrower.
+    /// </summary>
+    public static (GameRecord First, GameRecord Second) PlaySplitPair(ulong seed, BotSpec a, BotSpec b, RuleSet rules)
+    {
+        var bots = new[] { a.Create(seed), b.Create(seed) };
+        var decisions = new int[2];
+        var ticksSum = new long[2];
+        var ticksMax = new long[2];
+        string Ask(int side, PlayerView view, int step)
+        {
+            bots[side].Reseed(SplitMix64.Derive(seed, 5000 + step));
+            var t = Stopwatch.GetTimestamp();
+            var id = bots[side].ChooseAction(view);
+            t = Stopwatch.GetTimestamp() - t;
+            if (view.LegalActions.Count > 1)
+            {
+                decisions[side]++;
+                ticksSum[side] += t;
+                ticksMax[side] = Math.Max(ticksMax[side], t);
+            }
+            return id;
+        }
+        static bool Going(MatchState m) => m.Phase != MatchPhase.MatchOver && m.History.Length == 0;
+
+        var m = BeloteGame.NewMatch(seed, rules);
+        for (var step = 0; Going(m); step++)
+        {
+            var seat = m.ToAct!.Value;
+            var view = PlayerView.For(m, seat);
+            var ids = new[] { Ask(0, view, step), Ask(1, view, step) };
+            if (ids[0] == ids[1])
+            {
+                m = BeloteGame.Apply(m, seat, ids[0]);
+                continue;
+            }
+            int at = m.Phase == MatchPhase.Playing ? m.Hand.Tricks.Length + 1 : 0;
+            GameRecord Finish(int aSeat, bool timing)
+            {
+                var g = BeloteGame.Apply(m, seat, ids[seat == aSeat ? 0 : 1]);
+                for (var n = step + 1; Going(g); n++)
+                {
+                    var s = g.ToAct!.Value;
+                    g = BeloteGame.Apply(g, s, Ask(s == aSeat ? 0 : 1, PlayerView.For(g, s), n));
+                }
+                // The counters run through both games: they go into the second record only.
+                return Record(seed, aSeat, g, timing ? decisions : [0, 0], timing ? ticksSum : [0, 0], timing ? ticksMax : [0, 0]) with { SplitAt = at };
+            }
+            var first = Finish(seat, false);
+            return (first, Finish(1 - seat, true));
+        }
+        return (Record(seed, 0, m, decisions, ticksSum, ticksMax), Record(seed, 1, m, [0, 0], [0, 0], [0, 0]));
     }
 
     /// <summary>
