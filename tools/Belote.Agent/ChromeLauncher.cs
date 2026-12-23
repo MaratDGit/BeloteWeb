@@ -85,6 +85,29 @@ public static class ChromeLauncher
         if (DebugPortOpen()) _ = Task.Run(() => SetUpAsync(config, null));
     }
 
+    private static readonly HttpClient PidHttp = new() { Timeout = TimeSpan.FromSeconds(2) };
+
+    /// <summary>The browser process of the agent's Chrome, asked over its debugging port (the person's own Chrome has none); 0 = not running.</summary>
+    public static async Task<int> PidAsync()
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(await PidHttp.GetStringAsync($"http://127.0.0.1:{DebugPort}/json/version"));
+            var ws = doc.RootElement.GetProperty("webSocketDebuggerUrl").GetString();
+            if (ws is null) return 0;
+            using var cdp = await CdpClient.ConnectAsync(ws, CancellationToken.None);
+            if (await cdp.CallAsync("SystemInfo.getProcessInfo", new { }, TimeSpan.FromSeconds(3)) is { } info)
+                foreach (var p in info.GetProperty("processInfo").EnumerateArray())
+                    if (p.GetProperty("type").GetString() == "browser") return p.GetProperty("id").GetInt32();
+            return 0;
+        }
+        catch (Exception e)
+        {
+            if (e is not HttpRequestException and not TaskCanceledException) Log.Write("bot: Chrome not found: " + e.Message);
+            return 0;
+        }
+    }
+
     private static readonly SemaphoreSlim SetUpLock = new(1, 1);
 
     private static bool DebugPortOpen()

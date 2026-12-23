@@ -20,7 +20,6 @@ public sealed class DesktopBotWindow : Form
     private readonly System.Windows.Forms.Timer _track;
     private readonly System.Windows.Forms.Timer _poll;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(2) };
 
     private int _chromePid;
     private IntPtr _chrome;
@@ -283,19 +282,7 @@ public sealed class DesktopBotWindow : Form
         _finding = true;
         try
         {
-            using var doc = JsonDocument.Parse(await _http.GetStringAsync($"http://127.0.0.1:{ChromeLauncher.DebugPort}/json/version"));
-            var ws = doc.RootElement.GetProperty("webSocketDebuggerUrl").GetString();
-            if (ws is null) return 0;
-            using var cdp = await CdpClient.ConnectAsync(ws, CancellationToken.None);
-            if (await cdp.CallAsync("SystemInfo.getProcessInfo", new { }, TimeSpan.FromSeconds(3)) is { } info)
-                foreach (var p in info.GetProperty("processInfo").EnumerateArray())
-                    if (p.GetProperty("type").GetString() == "browser") return p.GetProperty("id").GetInt32();
-            return 0;
-        }
-        catch (Exception e)
-        {
-            if (e is not HttpRequestException and not TaskCanceledException) Log.Write("bot: Chrome not found: " + e.Message);
-            return 0;
+            return await ChromeLauncher.PidAsync();
         }
         finally
         {
@@ -812,7 +799,6 @@ public sealed class DesktopBotWindow : Form
             _poll.Dispose();
             _hint.Dispose();
             _cards.Dispose();
-            _http.Dispose();
         }
         base.Dispose(disposing);
     }

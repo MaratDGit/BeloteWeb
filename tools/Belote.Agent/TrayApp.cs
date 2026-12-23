@@ -24,6 +24,7 @@ public sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _liveTimer;
     private readonly DesktopBot? _bot;
     private readonly DesktopBotWindow? _botWindow;
+    private SplitWindow? _splitWindow;
     private bool _liveBusy;
     private bool _watching;
     private bool _busy;
@@ -69,6 +70,13 @@ public sealed class TrayApp : ApplicationContext
             if (_botWindow?.Arrange() == false)
                 Say(_bot!.Settings.Enabled ? "Откройте Chrome через агента: окна бота показываются над ним." : "Сначала включите «Бот-подсказчик».");
         };
+        var splitItem = new ToolStripMenuItem("Ширина сторон Chrome…");
+        splitItem.Click += (_, _) =>
+        {
+            if (_splitWindow is null || _splitWindow.IsDisposed) _splitWindow = new SplitWindow();
+            _splitWindow.Show();
+            _splitWindow.Activate();
+        };
         var exit = new ToolStripMenuItem("Выход");
         exit.Click += (_, _) =>
         {
@@ -77,7 +85,7 @@ public sealed class TrayApp : ApplicationContext
         };
 
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange([chrome, botItem, placeItem, _siteItem, _versionItem, _updateItem, new ToolStripSeparator(), exit]);
+        menu.Items.AddRange([chrome, splitItem, botItem, placeItem, _siteItem, _versionItem, _updateItem, new ToolStripSeparator(), exit]);
 
         _tray = new NotifyIcon { Icon = MakeIcon(), Text = $"Belote Agent {Version}", ContextMenuStrip = menu, Visible = true };
         _tray.DoubleClick += (_, _) => chrome.PerformClick();
