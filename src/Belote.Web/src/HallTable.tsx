@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type HallRow, type HallState, type OpponentProfile } from './api'
 import { OpponentMark } from './OpponentCard'
+import { TableSkeleton } from './Skeleton'
 
 /** The other site's words (Armenian) in Russian; anything unknown is shown as it is there. */
 const WORDS: Record<string, string> = {
@@ -208,7 +209,7 @@ export function HallTable({ opponents, onOpponent }: { opponents: Map<string, Op
         )}
       </div>
       {error && <div className="form-error">Нет связи с сервером: {error}</div>}
-      {hall === undefined && !error && <div className="muted">Загрузка…</div>}
+      {hall === undefined && !error && <TableSkeleton rows={8} cols={7} />}
       {(hall === null || (hall && !live && !error)) && (
         <div className="muted">Таблицу читает агент: откройте в его Chrome Totogaming → Блот, страницу со списком столов.</div>
       )}

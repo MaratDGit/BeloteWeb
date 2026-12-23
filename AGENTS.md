@@ -62,6 +62,7 @@ src/
   Belote.Web/                    Vite + React 19 + TypeScript (no rules in the client)
     src/api.ts                   types mirroring the server JSON, API calls, seat tickets in localStorage
     src/cards.ts                 Russian labels for cards / actions / combinations / speech bubbles (eventText)
+    src/Skeleton.tsx             skeletons: every loading state shows the shape of what comes (no «Загрузка…» texts; data undefined = loading)
     src/PlayingCard.tsx          card face / back, pure CSS
     src/App.tsx                  app shell: sign-in check, menu (mobile too), page switch, settings popup, open game
     src/LoginPage.tsx            sign-in

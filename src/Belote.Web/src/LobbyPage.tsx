@@ -3,10 +3,11 @@ import { api, type GameSettings, type Me, type OpenGame, type SeatTicket } from 
 import { comboLabel, settingsText, timerText } from './cards'
 import { Icon } from './Icon'
 import { GameSettingsForm, MOVE_MAX, MOVE_MIN, RESERVE_MAX, clamp } from './GameSettingsForm'
+import { TableSkeleton } from './Skeleton'
 
 /** "Игры": waiting games to join, and the form to create one (starts from the user's defaults from the settings popup). */
 export function LobbyPage({ me, onEnter, onHistory }: { me: Me; onEnter: (t: SeatTicket) => void; onHistory: () => void }) {
-  const [open, setOpen] = useState<OpenGame[]>([])
+  const [open, setOpen] = useState<OpenGame[]>()
   const [bots, setBots] = useState<string[]>([])
   const [settings, setSettings] = useState<GameSettings>(me.settings)
   const [bot, setBot] = useState(me.settings.bot)
@@ -77,7 +78,9 @@ export function LobbyPage({ me, onEnter, onHistory }: { me: Me; onEnter: (t: Sea
 
       <section className="panel lobby-games">
         <h3>Созданные игры</h3>
-        {open.length === 0 ? (
+        {!open ? (
+          <TableSkeleton rows={4} />
+        ) : open.length === 0 ? (
           <div className="muted empty-games">Пока никто не ждёт соперника. Создайте игру — она появится здесь.</div>
         ) : (
           <div className="games-table-wrap">

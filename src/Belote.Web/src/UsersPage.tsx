@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type AdminUser } from './api'
+import { ListSkeleton } from './Skeleton'
 
 /** Admin: add, stop / resume, change password, delete. */
 export function UsersPage() {
-  const [users, setUsers] = useState<AdminUser[]>([])
+  const [users, setUsers] = useState<AdminUser[]>()
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string>()
@@ -58,8 +59,9 @@ export function UsersPage() {
 
       <section className="panel">
         <h3>Пользователи</h3>
+        {!users && !error && <ListSkeleton n={4} lines={1} />}
         <div className="user-list">
-          {users.map((u) => (
+          {users?.map((u) => (
             <div key={u.id} className={`user-row ${u.disabled ? 'off' : ''}`}>
               <div className="user-main">
                 <b>{u.username}</b>

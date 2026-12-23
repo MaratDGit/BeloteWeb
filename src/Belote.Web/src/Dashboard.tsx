@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type ComboCount, type ComboStat, type Dashboard as Data } from './api'
 import { botStatLabel } from './cards'
+import { DashboardSkeleton } from './Skeleton'
 
 const pct = (w: number, g: number) => (g ? Math.round((w / g) * 100) : 0)
 
@@ -251,7 +252,7 @@ export function DashboardPage() {
 
   const body = () => {
     if (error) return <div className="form-error">{error}</div>
-    if (!d) return <div className="muted">Загрузка…</div>
+    if (!d) return <DashboardSkeleton toto={toto} />
     if (d.total.games === 0 && !filtered)
       return toto ? (
         <div className="panel empty-state">

@@ -1,10 +1,5 @@
 /* ---------------------------------------------------------------- app shell, login, dashboards, settings popup */
 
-.boot {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-}
 .center {
   text-align: center;
 }
@@ -1218,10 +1213,12 @@ body:not(:has(.game-page)) {
 .live-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 80px); overflow-y: auto; }
 .live-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%; background: transparent; border: 1px solid var(--line, #2a3340); border-radius: 8px; padding: 8px 10px; color: inherit; cursor: pointer; }
 .live-complete { margin-left: 6px; font-size: 11px; font-weight: 600; color: #6fcf97; border: 1px solid #6fcf9780; border-radius: 6px; padding: 0 5px; }
-.live-row { display: flex; gap: 4px; align-items: stretch; }
+.live-row { position: relative; display: flex; }
 .live-row .live-item { flex: 1; min-width: 0; }
-.live-del { background: transparent; border: 1px solid var(--line, #2a3340); border-radius: 8px; color: #9aa7b8; cursor: pointer; padding: 0 10px; }
-.live-del:hover:not(:disabled) { border-color: #c0504d; color: #e5736f; }
+.live-row .live-item > b { padding-right: 24px; }
+/* in the top right corner of the card (a sibling of the card's button, not inside it) */
+.live-del { position: absolute; top: 5px; right: 5px; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; background: transparent; border: 0; border-radius: 6px; color: #9aa7b8; cursor: pointer; }
+.live-del:hover:not(:disabled) { background: rgba(192, 80, 77, 0.18); color: #e5736f; }
 .live-item:hover { border-color: #5b7fb5; }
 .live-item.on { border-color: #7aa2ff; background: #7aa2ff1a; }
 @media (max-width: 800px) { .live-layout { grid-template-columns: 1fr; } .live-list { max-height: 260px; } }
@@ -1758,3 +1755,23 @@ body:has(.modal-backdrop) {
 .opponent-modal { max-width: 560px; min-height: 0; }
 /* under the ID: the table has to fit half a screen */
 .hall-table .rating-mark { display: table; margin: 2px 0 0; }
+
+/* ---- skeletons: the shapes of what is being loaded (Skeleton.tsx) */
+.sk { display: block; max-width: 100%; border-radius: 6px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.06) 25%, rgba(255, 255, 255, 0.15) 50%, rgba(255, 255, 255, 0.06) 75%) 0 0 / 300% 100%; animation: sk-shimmer 1.5s linear infinite; }
+.sk-group { animation: sk-in 0.2s 0.12s both; }
+@keyframes sk-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@keyframes sk-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+.sk-table { display: flex; flex-direction: column; overflow: hidden; }
+.sk-row { display: grid; gap: 16px; align-items: center; min-height: 38px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.sk-list { display: flex; flex-direction: column; gap: 8px; }
+.sk-item { display: flex; flex-direction: column; gap: 8px; padding: 11px 12px; border: 1px solid var(--panel-border); border-radius: 10px; }
+.sk-columns { display: flex; align-items: flex-end; gap: 8px; height: 130px; }
+.sk-cards { display: flex; justify-content: center; gap: 6px; }
+.sk-cards .sk { width: 40px !important; height: 56px !important; flex: 0 1 auto; }
+.sk-mirror { display: flex; flex-direction: column; justify-content: space-between; aspect-ratio: 16 / 9; padding: 16px; border-radius: 8px; background: #0d3b30; }
+.sk-felt { flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 32px 12px; }
+.sk-felt .sk-cards .sk { width: clamp(44px, 7vw, 84px) !important; height: clamp(62px, 10vw, 118px) !important; }
+.sk-game .topbar > .muted { flex: 1; }
+.sk-review { display: grid; grid-template-columns: minmax(180px, 300px) minmax(0, 1fr); gap: 28px; padding: 18px; }
+@media (max-width: 800px) { .sk-review { grid-template-columns: 1fr; } }

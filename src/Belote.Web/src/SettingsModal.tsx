@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, type AgentInfo, type GameSettings, type Integrations, type Me } from './api'
 import { BotTab } from './BotSettings'
 import { GameSettingsForm, MOVE_MAX, MOVE_MIN, RESERVE_MAX, clamp } from './GameSettingsForm'
+import { FormSkeleton, ListSkeleton, Sk } from './Skeleton'
 
 type Tab = 'game' | 'toto' | 'bot' | 'agent' | 'tunnel' | 'telegram'
 
@@ -136,7 +137,11 @@ function TotoTab() {
       </p>
       <label className="field">
         <span>Мой ID на Totogaming</span>
-        <input value={value} placeholder="например, 100123456" inputMode="numeric" maxLength={20} autoComplete="off" onChange={(e) => setValue(e.target.value)} />
+        {saved === undefined && !msg ? (
+          <Sk h={36} r={8} />
+        ) : (
+          <input value={value} placeholder="например, 100123456" inputMode="numeric" maxLength={20} autoComplete="off" onChange={(e) => setValue(e.target.value)} />
+        )}
       </label>
       <div className="row-buttons">
         <button className="primary small" disabled={saved === undefined || value.trim() === saved}>
@@ -184,6 +189,7 @@ function AgentTab() {
         Одна программа на компьютер: скачайте и распакуйте на каждом своём компьютере.
       </p>
       {error && <div className="form-error">{error}</div>}
+      {!info && !error && <ListSkeleton n={3} />}
       {info &&
         (info.available ? (
           <>
@@ -253,7 +259,7 @@ function TunnelTab() {
     }
   }
 
-  if (!data) return <div className="muted">{error ?? 'Загрузка…'}</div>
+  if (!data) return error ? <div className="form-error">{error}</div> : <FormSkeleton fields={1} />
   const m = minutes ?? data.tunnelMinutes
   const running = tunnel?.state === 'running'
   return (
@@ -322,7 +328,7 @@ function TelegramTab() {
   const [minutes, setMinutes] = useState<number>()
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
 
-  if (!data) return <div className="muted">{error ?? 'Загрузка…'}</div>
+  if (!data) return error ? <div className="form-error">{error}</div> : <FormSkeleton fields={4} />
   const t = data.telegram
 
   async function save() {

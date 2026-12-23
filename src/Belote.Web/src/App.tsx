@@ -9,6 +9,7 @@ import { LoginPage } from './LoginPage'
 import { SettingsModal } from './SettingsModal'
 import { LivePage, type LeaveGuard } from './LivePage'
 import { UsersPage } from './UsersPage'
+import { ShellSkeleton } from './Skeleton'
 
 type Page = 'dashboard' | 'games' | 'history' | 'live' | 'users'
 
@@ -33,7 +34,7 @@ export function App() {
     return () => window.removeEventListener('belote-unauthorized', out)
   }, [])
 
-  if (me === undefined) return <div className="boot muted">Загрузка…</div>
+  if (me === undefined) return <ShellSkeleton />
   if (me === null) return <LoginPage onLogin={setMe} />
   return <Signed me={me} setMe={setMe} />
 }

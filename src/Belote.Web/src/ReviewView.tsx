@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { fetchHistoryReview, fetchReview, type Explanation, type ReviewHand, type ReviewResponse, type ReviewStep, type SeatTicket } from './api'
 import { END_REASON, SUIT_SYMBOL, actionIdLabel, cardLabel, explanationText, factText, isRed, isRedSuit, stepText } from './cards'
 import { PlayingCard } from './PlayingCard'
+import { ReviewSkeleton, Sk } from './Skeleton'
 
 /**
  * The finished match, hand by hand and step by step: both hands, the table and, for a bot's move, why it chose it.
@@ -53,6 +54,11 @@ export function ReviewView({ ticket, historyKey, onClose }: { ticket?: SeatTicke
     <div className="review">
       <header className="review-top">
         <div className="brand">Разбор партии</div>
+        {!data && !error && (
+          <div className="review-sub">
+            <Sk w={260} />
+          </div>
+        )}
         {data && (
           <div className="review-sub">
             {name(0)} {data.review.scores[0]} : {data.review.scores[1]} {name(1)} · до {data.review.targetScore}
@@ -66,7 +72,7 @@ export function ReviewView({ ticket, historyKey, onClose }: { ticket?: SeatTicke
       </header>
 
       {error && <div className="review-msg">{error}</div>}
-      {!data && !error && <div className="review-msg">Загрузка…</div>}
+      {!data && !error && <ReviewSkeleton />}
 
       {data && hand && (
         <>

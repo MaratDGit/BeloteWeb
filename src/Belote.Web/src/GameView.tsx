@@ -4,6 +4,7 @@ import { END_REASON, SUIT_NAME, SUIT_SYMBOL, actionLabel, cardLabel, combination
 import { PlayingCard } from './PlayingCard'
 import { ReviewView } from './ReviewView'
 import { HintBot } from './HintBot'
+import { GameSkeleton } from './Skeleton'
 
 /** Live game over the seat WebSocket (reconnects automatically; the server keeps the seat for 240 s). */
 function useGameSocket(ticket: SeatTicket) {
@@ -209,14 +210,12 @@ export function GameView({ ticket, onLeave }: { ticket: SeatTicket; onLeave: () 
 
   if (!obs || !v)
     return (
-      <div className="loading">
-        {gone ? 'Игра не найдена — возможно, сервер перезапускался.' : <>Подключение… {error}</>}
-        <div>
-          <button className="secondary" style={{ marginTop: 16 }} onClick={onLeave}>
-            К играм
-          </button>
-        </div>
-      </div>
+      <GameSkeleton>
+        <span className="muted">{gone ? 'Игра не найдена — возможно, сервер перезапускался.' : error}</span>
+        <button className="ghost" onClick={onLeave}>
+          К играм
+        </button>
+      </GameSkeleton>
     )
 
   const me = v.seat

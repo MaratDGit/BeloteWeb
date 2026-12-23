@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, type BotVersion, type BotVersions, type ExpertOptions } from './api'
+import { ListSkeleton } from './Skeleton'
 
 type Num = {
   [K in keyof ExpertOptions]: ExpertOptions[K] extends number ? K : never
@@ -153,7 +154,7 @@ export function BotTab() {
     }
   }
 
-  if (!list || !o) return <p className="muted">{msg?.text ?? 'Загрузка…'}</p>
+  if (!list || !o) return msg ? <p className="muted">{msg.text}</p> : <ListSkeleton n={4} lines={3} />
   const sel = list.versions.find((v) => v.id === selId)
 
   const set = (p: Partial<ExpertOptions>) => setO((cur) => (cur ? { ...cur, ...p } : cur))

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, type HistoryItem } from './api'
 import { END_REASON } from './cards'
 import { ReviewView } from './ReviewView'
+import { TableSkeleton } from './Skeleton'
 
 interface Filter {
   player: string
@@ -167,7 +168,7 @@ export function HistoryPage({ isAdmin }: { isAdmin: boolean }) {
       </div>
       {error && <div className="form-error">{error}</div>}
       {!past || !shown ? (
-        <div className="muted">Загрузка…</div>
+        <TableSkeleton rows={10} />
       ) : past.length === 0 ? (
         <div className="muted empty-games">Пока нет сохранённых партий (они появляются после окончания матча, если подключена база).</div>
       ) : shown.length === 0 ? (

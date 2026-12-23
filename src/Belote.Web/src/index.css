@@ -306,10 +306,6 @@ button:disabled {
 
 /* ---------------------------------------------------------------- game page */
 
-.loading {
-  padding: 40px;
-  text-align: center;
-}
 .game-page {
   min-height: 100vh;
   display: flex;
