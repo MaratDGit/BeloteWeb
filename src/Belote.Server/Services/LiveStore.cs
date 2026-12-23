@@ -300,7 +300,7 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, RatingSt
         lock (_lock)
         {
             if (OnAir().Contains(game)) return "Эта партия сейчас в эфире: сначала завершите её.";
-            if (Recordings(who).All(r => r.Game != game)) return "Записи нет.";
+            if (!MayRead(who, game)) return "Записи нет.";
             return TryDropRecording(game) ? null : "Не удалось удалить запись.";
         }
     }
@@ -343,49 +343,82 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, RatingSt
 
     private readonly Dictionary<string, (long Length, DateTime Stamp, RecordingInfo Info)> _recCache = [];
 
+    /// <summary>The lines of a recording, read without keeping anybody from writing, moving or deleting the file.</summary>
+    private static IEnumerable<string> Lines(string path)
+    {
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan));
+        while (reader.ReadLine() is { } line) yield return line;
+    }
+
     /// <summary>
-    /// Recordings the person may see (admin: all; others: their own), newest first. The games («Партии») are the finished ones;
-    /// <paramref name="withOnAir"/> also gives those still being played (to read the game on the air).
+    /// The finished recordings the person may see (admin: all; others: their own), newest first: the games of «Партии». The files are
+    /// read outside <see cref="_lock"/>: after a server start this goes through the whole archive, a minute and more on a slow disk,
+    /// and the table on the air must go on meanwhile. A game being played is asked for with <see cref="MayRead"/>.
     /// </summary>
-    public IReadOnlyList<RecordingInfo> Recordings(AuthUser who, bool withOnAir = false)
+    public IReadOnlyList<RecordingInfo> Recordings(AuthUser who)
     {
         var list = new List<RecordingInfo>();
         if (!Directory.Exists(_logDir)) return list;
+        HashSet<string> onAir;
+        Dictionary<string, (long Length, DateTime Stamp, RecordingInfo Info)> known;
         lock (_lock)
         {
             ExpireLocked(DateTimeOffset.UtcNow);
-            var onAir = withOnAir ? new HashSet<string>() : OnAir();
-            foreach (var f in new DirectoryInfo(_logDir).GetFiles("*.jsonl"))
+            onAir = OnAir();
+            known = new(_recCache);
+        }
+        foreach (var f in new DirectoryInfo(_logDir).GetFiles("*.jsonl"))
+        {
+            if (onAir.Contains(Path.GetFileNameWithoutExtension(f.Name))) continue;
+            try
             {
-                try
+                if (!known.TryGetValue(f.Name, out var c) || c.Length != f.Length || c.Stamp != f.LastWriteTimeUtc)
                 {
-                    var key = f.Name;
-                    if (!_recCache.TryGetValue(key, out var c) || c.Length != f.Length || c.Stamp != f.LastWriteTimeUtc)
+                    string? first = null, last = null;
+                    var count = 0;
+                    foreach (var line in Lines(f.FullName))
                     {
-                        string? first = null, last = null;
-                        var count = 0;
-                        foreach (var line in File.ReadLines(f.FullName))
-                        {
-                            if (line.Length == 0) continue;
-                            first ??= line;
-                            last = line;
-                            count++;
-                        }
-                        if (first is null) continue;
-                        using var a = JsonDocument.Parse(first);
-                        using var b = JsonDocument.Parse(last!);
-                        c = (f.Length, f.LastWriteTimeUtc, new RecordingInfo(Path.GetFileNameWithoutExtension(f.Name),
-                            a.RootElement.TryGetProperty("user", out var u) ? u.GetString() ?? "" : "",
-                            a.RootElement.GetProperty("t").GetDateTimeOffset(), b.RootElement.GetProperty("t").GetDateTimeOffset(), count,
-                            a.RootElement.TryGetProperty("snapshot", out var snap) && snap.ValueKind == JsonValueKind.Object && OwnGame(snap)));
-                        _recCache[key] = c;
+                        if (line.Length == 0) continue;
+                        first ??= line;
+                        last = line;
+                        count++;
                     }
-                    if ((who.Role == Roles.Admin || c.Info.User == who.Username) && !onAir.Contains(c.Info.Game)) list.Add(c.Info);
+                    if (first is null) continue;
+                    using var a = JsonDocument.Parse(first);
+                    using var b = JsonDocument.Parse(last!);
+                    c = (f.Length, f.LastWriteTimeUtc, new RecordingInfo(Path.GetFileNameWithoutExtension(f.Name),
+                        a.RootElement.TryGetProperty("user", out var u) ? u.GetString() ?? "" : "",
+                        a.RootElement.GetProperty("t").GetDateTimeOffset(), b.RootElement.GetProperty("t").GetDateTimeOffset(), count,
+                        a.RootElement.TryGetProperty("snapshot", out var snap) && snap.ValueKind == JsonValueKind.Object && OwnGame(snap)));
+                    lock (_lock) _recCache[f.Name] = c;
                 }
-                catch (Exception ex) { log.LogWarning(ex, "Unreadable recording {File}", f.Name); }
+                if (who.Role == Roles.Admin || c.Info.User == who.Username) list.Add(c.Info);
             }
+            catch (FileNotFoundException) { /* deleted meanwhile */ }
+            catch (Exception ex) { log.LogWarning(ex, "Unreadable recording {File}", f.Name); }
         }
         return list.OrderByDescending(r => r.Last).ToList();
+    }
+
+    /// <summary>
+    /// The person may see this recording, also one on the air (admin: any; others: their own). Reads the first line of this one file
+    /// only: the desktop bot asks every second, and its first question after a server start must not wait for the whole archive.
+    /// </summary>
+    private bool MayRead(AuthUser who, string game)
+    {
+        if (!ValidName(game)) return false;
+        var path = Path.Combine(_logDir, game + ".jsonl");
+        try
+        {
+            if (!File.Exists(path) || Lines(path).FirstOrDefault(l => l.Length > 0) is not { } first) return false;
+            using var doc = JsonDocument.Parse(first);
+            return who.Role == Roles.Admin || (doc.RootElement.TryGetProperty("user", out var u) ? u.GetString() ?? "" : "") == who.Username;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException)
+        {
+            log.LogWarning(ex, "Unreadable recording {Name}", game);
+            return false;
+        }
     }
 
     /// <summary>The list of games with the complete-game mark (the recognition is cached, so only a new or grown recording costs time).</summary>
@@ -452,8 +485,7 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, RatingSt
     /// <summary>The recording as <c>{"labels":{...},"frames":[{t,user,snapshot},...]}</c> (raw JSON), or null.</summary>
     public string? RecordingJson(AuthUser who, string game)
     {
-        if (game.Length is 0 or > 60 || !game.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-')) return null;
-        if (Recordings(who, withOnAir: true).All(r => r.Game != game)) return null;
+        if (!MayRead(who, game)) return null;
         var path = Path.Combine(_logDir, game + ".jsonl");
         lock (_lock)
             return "{\"labels\":" + JsonSerializer.Serialize(Book().Labels, Json) + ",\"frames\":[" +
@@ -468,11 +500,7 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, RatingSt
     /// for this person. Also for the game being played right now: the page polls it while the table is on the air, so the result
     /// is kept until the recording grows (or a card gets a name).
     /// </summary>
-    public Belote.Live.LiveGame? Recognize(AuthUser who, string game)
-    {
-        if (!ValidName(game) || Recordings(who, withOnAir: true).All(r => r.Game != game)) return null;
-        return Analyze(game);
-    }
+    public Belote.Live.LiveGame? Recognize(AuthUser who, string game) => MayRead(who, game) ? Analyze(game) : null;
 
     private static bool ValidName(string game) => game.Length is > 0 and <= 60 && game.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-');
 
@@ -480,7 +508,7 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, RatingSt
     private Belote.Live.LiveGame? Analyze(string game)
     {
         var path = Path.Combine(_logDir, game + ".jsonl");
-        string[] lines;
+        string[]? lines = null;
         Dictionary<string, string> labels;
         long length;
         int version;
@@ -490,9 +518,13 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, RatingSt
             length = new FileInfo(path).Length;
             version = _labelsVersion;
             if (_recognized.TryGetValue(game, out var c) && c.Length == length && c.Labels == version) return c.Game;
-            lines = File.ReadAllLines(path);
+            // a game being written: here, so that no half-written line is read (it is short to read: Windows still has it in memory)
+            if (OnAir().Contains(game)) lines = File.ReadAllLines(path);
             labels = new Dictionary<string, string>(Book().Labels);
         }
+        // an old one may come from a slow disk: the table on the air does not wait for it
+        try { lines ??= [.. Lines(path)]; }
+        catch (FileNotFoundException) { return null; }
         var (result, issues) = Belote.Live.LiveRecording.Analyze(lines, labels);
         var user = "";
         if (lines.FirstOrDefault(l => l.Length > 0) is { } first)
