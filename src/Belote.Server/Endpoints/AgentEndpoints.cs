@@ -93,11 +93,11 @@ public static class AgentEndpoints
         // The table of created games in the other site's hall (agent 0.6.4+): only the latest one is kept, in memory.
         agent.MapPost("/hall", (Belote.Live.HallTable table, HttpContext http, Belote.Live.HallBoard hall, OpponentStore opponents, TimeProvider time) =>
         {
-            if (table.Rows?.Count > Belote.Live.HallBoard.MaxRows || table.Popups?.Count > 20 || table.History?.Count > 300 || (table.Rows is null && table.Popups is null)) return Results.BadRequest(new { error = "Bad table." });
+            if (table.Rows?.Count > Belote.Live.HallBoard.MaxRows || table.Popups?.Count > 20 || table.History?.Count > 300 || (table.Rows is null && table.Popups is null && table.Watched is null)) return Results.BadRequest(new { error = "Bad table." });
             var userId = ((AgentToken)http.Items[Item]!).UserId;
             // who joined the person's table: for their own games only, not for the table everybody sees
             opponents.Hall(userId, table, time.GetUtcNow());
-            var shown = table with { Popups = null, History = null };
+            var shown = table with { Popups = null, History = null, Watched = null };
             if (table.Rows is not null) hall.Update(userId, shown, JsonSerializer.Serialize(shown), time.GetUtcNow());
             return Results.Ok(new { ok = true });
         });
@@ -175,6 +175,8 @@ public static class AgentEndpoints
         var view = app.MapGroup("/api/live").AddEndpointFilter(AuthEndpoints.RequireUser);
         view.MapGet("", (HttpContext http, LiveStore live, TimeProvider time) => live.List(AuthEndpoints.Current(http)!, time.GetUtcNow()));
         view.MapGet("/recordings", (HttpContext http, LiveStore live) => live.RecordingRows(AuthEndpoints.Current(http)!));
+        // the opponents of the person's own saved games: how strong each is by its decisions, over all the games together
+        view.MapGet("/opponents", (HttpContext http, LiveStore live) => live.Opponents(AuthEndpoints.Current(http)!));
         view.MapGet("/recordings/{game}", (string game, HttpContext http, LiveStore live) =>
             live.RecordingJson(AuthEndpoints.Current(http)!, game) is { } json
                 ? Results.Text(json, "application/json")

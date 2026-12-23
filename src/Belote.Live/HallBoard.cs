@@ -22,8 +22,9 @@ public sealed record HallPast(string? Game, string? Opponent, string? Stake = nu
 /// <param name="Rows">null: the table is not on the page (only a popup)</param>
 /// <param name="Popups">for <see cref="OpponentTracker"/> only, never shown to others</param>
 /// <param name="History">the person's history page (agent 0.6.6+), for the opponents' IDs; never shown to others</param>
+/// <param name="Watched">the row the person opened to watch (agent 0.6.9+), for <see cref="WatchTracker"/>; never shown to others</param>
 public sealed record HallTable(int? Tables, IReadOnlyList<string>? Filters, IReadOnlyList<HallRow>? Rows, IReadOnlyList<HallPopup>? Popups = null,
-    IReadOnlyList<HallPast>? History = null);
+    IReadOnlyList<HallPast>? History = null, HallWatch? Watched = null);
 
 /// <param name="Live">the table came within <see cref="HallBoard.LiveFor"/></param>
 /// <param name="Table">null when nothing changed since the revision the caller has</param>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, type HallRow, type HallState, type LiveRecording } from './api'
+import { api, type HallRow, type HallState, type OpponentProfile } from './api'
+import { OpponentMark } from './OpponentCard'
 
 /** The other site's words (Armenian) in Russian; anything unknown is shown as it is there. */
 const WORDS: Record<string, string> = {
@@ -127,15 +128,14 @@ function FilterBar({ rows, f, set, played }: { rows: HallRow[]; f: Filters; set:
 }
 
 /** «Столы тото»: the table of created games in Totogaming's hall as the desktop agent reads it, asked for every second. */
-export function HallTable({ recordings }: { recordings: LiveRecording[] }) {
+export function HallTable({ opponents, onOpponent }: { opponents: Map<string, OpponentProfile>; onOpponent: (id: string) => void }) {
   const [f, setF] = useState(loadFilters)
   const setFilters = (n: Filters) => {
     setF(n)
     localStorage.setItem(FILTERS_KEY, JSON.stringify(n))
   }
   // the opponents of the person's saved games: ID → how many games
-  const played = new Map<string, number>()
-  for (const r of recordings) if (r.opponent) played.set(idOf(r.opponent), (played.get(idOf(r.opponent)) ?? 0) + 1)
+  const played = new Map([...opponents].map(([id, p]) => [id, p.games]))
   const [hall, setHall] = useState<HallState | null>()
   const [error, setError] = useState<string>()
 
@@ -173,15 +173,17 @@ export function HallTable({ recordings }: { recordings: LiveRecording[] }) {
   const live = !!hall?.live && !error
   const shown = rows.filter((r) => matches(r, f, played))
   const player = (p: string) => {
-    const n = played.get(idOf(p))
+    const known = opponents.get(idOf(p))
+    if (!known) return <td>{p}</td>
     return (
       <td>
-        {p}
-        {n && (
-          <span className="hall-played" title={`Партий с этим игроком: ${n}`}>
-            ×{n}
-          </span>
-        )}
+        <button type="button" className="opponent-id" title="Карточка соперника" onClick={() => onOpponent(known.id)}>
+          {p}
+        </button>
+        <span className="hall-played" title={`Партий с этим игроком: ${known.games}`}>
+          ×{known.games}
+        </span>
+        <OpponentMark p={known} />
       </td>
     )
   }

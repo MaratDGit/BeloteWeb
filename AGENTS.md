@@ -32,6 +32,7 @@ src/
     HumanBot.cs                  how people bid, fitted to real decisions (the expert's model of a human opponent)
     DoubleDummySolver.cs         exact minimax over all move sequences of the rest of a hand (both hands known)
     InfoSetSearch.cs             endgame search over all consistent opponent hands (ExpertBot `InfoSetTricks`, off)
+    DecisionJudge.cs             how good a decision of any player was (units lost against the best option, from what the player could know)
     CardMap.cs                   the bots' validation layer: all 24 cards placed (mine / played / opponent / stock / unknown)
     Explanation.cs               BotDecision / Explanation: why a bot chose an action (structured, UI turns it into Russian)
     MatchReplay.cs               journal (seed + actions + explanations) -> MatchReview: every hand / step with both hands
@@ -52,6 +53,7 @@ src/
     Services/LiveStore.cs        live mirror: the agents' latest snapshots of another site's table, recordings
     Services/IntegrationSettings.cs  admin integration settings (data/integrations.json)
     Services/BotVersionStore.cs  versions of the bot's settings (data/bot-versions.json), one active: new games vs the bot use it
+    Services/RatingStore.cs      ratings of the recorded games (data/live-ratings.json) and RatingService, which works them out in the background
     Services/OpponentStore.cs    opponents' IDs of the recorded games (data/live-opponents.json)
     Services/LiveHintService.cs  the strong bot's hint for the person's own table on the air (desktop bot, /api/agent/hint)
     Services/TelegramService.cs  Telegram bot: match results, keyword that opens the tunnel
@@ -68,6 +70,8 @@ src/
     src/GameSettingsForm.tsx     the game settings form (target, combinations, clock, bot) used by the lobby and settings
     src/HistoryPage.tsx          finished matches, opens their review (button «История» on the «Игры» page)
     src/LivePage.tsx             «Прямой эфир»: live mirror of another site's table, recordings with recognised hands
+    src/GameRatingPanel.tsx      «Партии»: how both played a saved game (levels, luck, main mistakes with links to the moment)
+    src/OpponentCard.tsx         an opponent's card (level, certainty, style, mistakes, games) and its mark next to the ID (rating.ts: words)
     src/HallTable.tsx            «Прямой эфир» → «Столы тото»: Totogaming's table of created games in real time
     src/hintRemark.ts            the strong bot's hint as a line (page smiley and the agent's desktop bot, games «с подсказками»)
     src/HintBot.tsx              the hint smiley at the table: the advice as text and voice, «Почему?»
@@ -85,6 +89,9 @@ src/
                                  HallBoard: the latest table of created games of the other site's hall;
                                  LiveResults: how a recorded match ended (counts the last hand, the page never shows it);
                                  OpponentTracker: the opponent's ID of the person's games, from the hall's popup and table;
+                                 WatchTracker: both players' IDs of a game watched as a guest, from the row the person opened;
+                                 GameRater: rates both players of a recorded game by their decisions;
+                                 OpponentProfile: the rated games with one opponent put together (level ± certainty, style);
                                  LivePosition: the hand going on rebuilt as the person's engine position (hints on the air)
 tests/
   Belote.Engine.Tests/           xUnit: cards, bidding, play, combinations, showing, scoring, clocks, solver / infoset
@@ -92,6 +99,7 @@ tests/
 tools/
   Belote.Arena/                  console: duplicate games between two bots (seats swapped per seed), stats, CSV
   Belote.Agent/                  Windows tray agent (Chrome launcher, table reader + `LiveSender` queue kept in `PendingFile`, desktop bot window above Chrome, its `CardsWindow` / `HintWindow`, self-update); the site hands it out, see docs/agents/server-features.md
+  Belote.Rate/                   rates players by their decisions (`control`: bots of known strength; `games`: recorded games of the other site; `show`: one trick), see docs/agents/rating.md
   Belote.Learn/                  self-play data for a learned bidding evaluator (`gen`; run on GitHub: Actions → Bidding data)
 .github/workflows/arena.yml      the arena on GitHub's servers (manual run, resumable); input knockout=start: knockout of 100 candidates
 scripts/random-agent.mjs         example external agent: plays a full match over HTTP
@@ -168,6 +176,7 @@ If you changed rules, add / update tests in `tests/Belote.Engine.Tests` (whole-m
 | [`docs/agents/bot.md`](docs/agents/bot.md) | Built-in bots: ExpertBot (counting, inference, sampling, bidding, match awareness), arena results, bot settings |
 | [`docs/agents/server-features.md`](docs/agents/server-features.md) | Match review, live bot notes, hints of the strong bot, stored matches (SQL Server), accounts / dashboards / settings popup, desktop agent and live mirror (menu «Прямой эфир») |
 | [`docs/agents/tournament.md`](docs/agents/tournament.md) | Tuning tournament of bot settings per game mode: method, rounds, results |
+| [`docs/agents/rating.md`](docs/agents/rating.md) | Rating an opponent by decisions, not results: method, control on bots, the first 13 games, plan |
 | [`docs/agents/open-tasks.md`](docs/agents/open-tasks.md) | Open questions, open tasks, settled decisions |
 
 ## Conventions

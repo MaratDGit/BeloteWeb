@@ -195,6 +195,38 @@ public static class LivePosition
         return No(lastWhy ?? "позиция не сходится с правилами");
     }
 
+    /// <summary>One decision of a finished hand: the position before it, who acted (0 = the bottom player) and what they did.</summary>
+    public sealed record Step(MatchState Before, int Seat, string ActionId);
+
+    /// <summary>
+    /// Every bid and card of a finished hand as engine positions, for judging the players (<see cref="DecisionJudge"/>). Needs all 9 cards of both,
+    /// so a hand whose cards were thrown has none (null). Which 6 of the top player's cards were dealt first is not seen: in the bidding positions
+    /// its hand is one possible choice (<see cref="PossibleSixes"/> has the others); the card play does not depend on it.
+    /// </summary>
+    public static IReadOnlyList<Step>? Steps(LiveHand hand, RuleSet rules)
+    {
+        if (hand.Partial || hand.Cut || hand.Conceded || hand.Problems.Count > 0 || hand.Tricks.Count != 9 || hand.Tricks.Any(t => t.Answer is null)) return null;
+        if (hand.BottomCards is not { Count: 9 } nine || hand.TopCards is not { Count: 9 } top || hand.BottomDealt is not { Count: 6 } six) return null;
+        if (hand.Elder is not { } elder || hand.OpenCard is not { } up || !hand.TrumpKnown || hand.Bids.Count == 0) return null;
+        var take = hand.Bids[^1];
+        if (take.Kind == BidKind.Pass || !six.All(nine.Contains)) return null;
+        var tricks = hand.Tricks.Select(t => (new[] { t.Lead, t.Answer!.Value }, t.OrderSure)).ToList();
+        var pool = Deck.Standard24.Where(c => !nine.Contains(c) && !top.Contains(c) && c != up).ToList();
+        var (declared, high, shown) = Declared(hand.Calls);
+        var steps = new List<Step>();
+        Replay(hand, rules, SeatOf(elder), 1 - SeatOf(elder), up, six, nine, [.. top], pool, SeatOf(take.Side), take.Kind != BidKind.TakeWithoutCard, hand.Trump,
+            tricks, declared, strict: false, [Prefer(null, high[Bottom], hand.Trump), Prefer(hand.TopShown.ToHashSet(), high[Top], hand.Trump)], shown[Bottom], steps);
+        return steps.Count(s => s.Before.Phase == MatchPhase.Playing) == 18 ? steps : null;
+    }
+
+    /// <summary>Every 6 cards the top player may have been dealt first, given its 9 (never the offered card).</summary>
+    public static IReadOnlyList<IReadOnlyList<Card>> PossibleSixes(LiveHand hand)
+    {
+        var cards = (hand.TopCards ?? []).Where(c => c != hand.OpenCard).ToList();
+        return [.. Enumerable.Range(0, 1 << cards.Count).Where(m => System.Numerics.BitOperations.PopCount((uint)m) == 6)
+            .Select(m => (IReadOnlyList<Card>)[.. cards.Where((_, i) => (m >> i & 1) == 1)])];
+    }
+
     /// <summary>
     /// What the person sees in the rebuilt position of <paramref name="hand"/>. The opponent's cards in <paramref name="state"/> are
     /// partly made up, and its declarations with them (the engine shows them by itself in the second trick, settles them, …), so
@@ -242,7 +274,7 @@ public static class LivePosition
     /// <summary>Deals the made-up deal and applies the recognised bids, declarations and cards.</summary>
     private static Result Replay(LiveHand hand, RuleSet rules, int elder, int dealer, Card up, IReadOnlyList<Card> six, IReadOnlyList<Card>? nine,
         List<Card> top, List<Card> pool, int contractor, bool tookCard, Suit? trump, List<(Card[] Cards, bool OrderSure)> tricks,
-        List<CombinationKind>[] declared, bool strict, Func<CombinationInfo, int>[] prefer, bool personShowed)
+        List<CombinationKind>[] declared, bool strict, Func<CombinationInfo, int>[] prefer, bool personShowed, List<Step>? steps = null)
     {
         var biddingOver = contractor >= 0;
         // The opponent's first 6 (never the upcard) and the cards it gets after bidding.
@@ -289,6 +321,7 @@ public static class LivePosition
                 if (b.Kind == BidKind.Pass) id = ActionTypes.Pass;
                 else if (state.Hand.Round == BiddingRound.First) id = ActionTypes.Take;
                 else id = LegalAction.ChooseAction(trump, take: tookCard).Id;
+                steps?.Add(new Step(state, seat, id));
                 state = BeloteGame.Apply(state, seat, id);
             }
             if (biddingOver && state.Phase != MatchPhase.Playing) return No("торговля не сходится");
@@ -306,6 +339,7 @@ public static class LivePosition
                     if (state.ToAct != seat) return No("очерёдность ходов не сходится");
                     var play = BeloteGame.LegalActions(state, seat).FirstOrDefault(a => a.Type == ActionTypes.Play && a.Card == card.Code);
                     if (play is null) return No($"карта {card} не по правилам");
+                    steps?.Add(new Step(state, seat, play.Id));
                     state = BeloteGame.Apply(state, seat, play.Id);
                 }
             }

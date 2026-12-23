@@ -67,7 +67,7 @@ const COMBOS: [keyof ComboCount, string][] = [
 ]
 const all = (c: ComboCount) => COMBOS.reduce((n, [k]) => n + c[k], 0)
 
-/** Totogaming: how many combinations the person and the opponents announced; the popup has them by opponent. */
+/** Totogaming: how many combinations of the person and of the opponents counted; the popup has them by opponent. */
 function Combos({ list }: { list: ComboStat[] }) {
   const [details, setDetails] = useState(false)
   const sum = (side: 'mine' | 'theirs', k: keyof ComboCount) => list.reduce((n, o) => n + o[side][k], 0)
@@ -85,29 +85,32 @@ function Combos({ list }: { list: ComboStat[] }) {
       {list.length === 0 ? (
         <div className="muted">Партий за этот период нет.</div>
       ) : (
-        <table className="combo-table">
-          <thead>
-            <tr>
-              <th />
-              <th>Я</th>
-              <th>Соперники</th>
-            </tr>
-          </thead>
-          <tbody>
-            {COMBOS.map(([k, name]) => (
-              <tr key={k}>
-                <td>{name}</td>
-                <td className="me">{sum('mine', k)}</td>
-                <td className="opp">{sum('theirs', k)}</td>
+        <>
+          <div className="muted small">Только засчитанные в раздачах.</div>
+          <table className="combo-table">
+            <thead>
+              <tr>
+                <th />
+                <th>Я</th>
+                <th>Соперники</th>
               </tr>
-            ))}
-            <tr className="sum">
-              <td>Всего</td>
-              <td className="me">{total('mine')}</td>
-              <td className="opp">{total('theirs')}</td>
-            </tr>
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {COMBOS.map(([k, name]) => (
+                <tr key={k}>
+                  <td>{name}</td>
+                  <td className="me">{sum('mine', k)}</td>
+                  <td className="opp">{sum('theirs', k)}</td>
+                </tr>
+              ))}
+              <tr className="sum">
+                <td>Всего</td>
+                <td className="me">{total('mine')}</td>
+                <td className="opp">{total('theirs')}</td>
+              </tr>
+            </tbody>
+          </table>
+        </>
       )}
       {details && <CombosModal list={list} onClose={() => setDetails(false)} />}
     </section>
@@ -131,7 +134,7 @@ function CombosModal({ list, onClose }: { list: ComboStat[]; onClose: () => void
           </button>
         </div>
         <div className="muted small combo-note">
-          В каждой клетке: <b className="me">я</b> : <b className="opp">соперник</b>. Считаются объявленные комбинации.
+          В каждой клетке: <b className="me">я</b> : <b className="opp">соперник</b>. Только засчитанные: в раздаче — комбинации одной стороны, старшие; Блот — всегда.
         </div>
         <div className="combo-scroll">
           <table className="combo-table">

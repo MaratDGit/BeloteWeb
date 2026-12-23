@@ -76,8 +76,10 @@ public static class LiveResults
     /// <summary>The side whose declarations count, and their points.</summary>
     private static (int Seat, int Value)? DeclarationWinner(LiveHand h, RuleSet rules)
     {
-        var (kinds, high, shown) = LivePosition.Declared(h.Calls);
-        if (kinds[0].Count + kinds[1].Count == 0) return null;
+        if (CountingSeat(h) is not { } seat) return null;
+        var kinds = LivePosition.Declared(h.Calls).Kinds;
+        return (seat, Value(seat));
+
         int Value(int s)
         {
             // The cards say the exact value (fours differ by rank); the words are enough for the rest.
@@ -92,6 +94,13 @@ public static class LiveResults
                 _ => i < fours.Count ? fours[i++] : 100,
             });
         }
+    }
+
+    /// <summary>The seat (0 = bottom) whose declarations count in the hand: only one side's do; null = nobody declared. Belote is apart.</summary>
+    internal static int? CountingSeat(LiveHand h)
+    {
+        var (kinds, high, shown) = LivePosition.Declared(h.Calls);
+        if (kinds[0].Count + kinds[1].Count == 0) return null;
         int seat;
         if (kinds[0].Count == 0 || kinds[1].Count == 0) seat = kinds[0].Count > 0 ? 0 : 1;
         else if (shown[0] != shown[1]) seat = shown[0] ? 0 : 1; // only the winner shows its cards
@@ -101,6 +110,6 @@ public static class LiveResults
             if (by == 0 && high[0] is { } a && high[1] is { } b) by = a.Rank != b.Rank ? a.Rank.CompareTo(b.Rank) : a.InTrump.CompareTo(b.InTrump);
             seat = by > 0 || (by == 0 && h.Elder == Side.Bottom) ? 0 : 1;
         }
-        return (seat, Value(seat));
+        return seat;
     }
 }

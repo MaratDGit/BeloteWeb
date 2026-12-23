@@ -407,7 +407,7 @@ export interface ComboCount {
   belote: number
 }
 
-/** Totogaming: the combinations announced in the games against one opponent */
+/** Totogaming: the combinations that counted in the games against one opponent */
 export interface ComboStat {
   opponent: string
   games: number
@@ -472,6 +472,7 @@ export const api = {
   liveSetOwnId: (id: string) => request<{ id?: string | null }>('PUT', '/api/live/own-id', { id }),
   liveGet: (id: string, since?: number) => request<LiveFrame>('GET', `/api/live/${encodeURIComponent(id)}${since === undefined ? '' : `?since=${since}`}`),
   liveRecordings: () => request<LiveRecording[]>('GET', '/api/live/recordings'),
+  liveOpponents: () => request<OpponentProfile[]>('GET', '/api/live/opponents'),
   liveRecording: (game: string) => request<LiveRecordingData>('GET', `/api/live/recordings/${encodeURIComponent(game)}`),
   /** delete a game from «Партии» with the unrecognised items filed for it */
   liveDeleteRecording: (game: string) => request<unknown>('DELETE', `/api/live/recordings/${encodeURIComponent(game)}`),
@@ -516,6 +517,14 @@ export interface LiveInfo {
   savedHow?: SavedHow | null
   /** the opponent's ID on the other site, when it was found */
   opponent?: string | null
+  /** a game watched as a guest: the players' IDs (missing = not found) */
+  players?: WatchedPlayers | null
+}
+/** Both players of a game watched on the other site: the one below and the one above. */
+export interface WatchedPlayers {
+  bottom: string
+  top: string
+  stake?: number | null
 }
 export type SavedHow = 'button' | 'surrender' | 'left'
 /** One created game in the other site's hall, texts as that site shows them; status 3 = waits for an opponent, 4 = being played. */
@@ -576,8 +585,70 @@ export interface LiveRecording {
   /** from the first deal of the match to the end (a game joined in the middle is not) */
   complete: boolean
   hands: number
+  /** played by the signed-in person (not a watched table, not a history replay) */
+  own: boolean
   /** the opponent's ID on the other site (the person's own games only; missing = not found) */
   opponent?: string | null
+  /** a game watched as a guest: the players' IDs (missing = not found) */
+  players?: WatchedPlayers | null
+  /** how both played it, by their decisions (own games; missing = not worked out yet) */
+  rating?: GameRating | null
+}
+export type RatingLevel = 'strong' | 'medium' | 'weak'
+/** Per hand: units given away by the decisions (0 = the strong bot), by the cards played and by the bids. */
+export interface SideRating {
+  loss: number
+  play: number
+  bid: number
+  /** missing = too few hands */
+  level?: RatingLevel | null
+}
+export interface RatedMistake {
+  side: 'Bottom' | 'Top'
+  hand: number
+  /** missing = the bidding */
+  trick?: number | null
+  /** action ids of the engine */
+  action: string
+  best: string
+  loss: number
+}
+/** hands judged of `of`; result = units per hand for the person, luck = the part of it the cards gave */
+export interface GameRating {
+  hands: number
+  of: number
+  bottom?: SideRating | null
+  top?: SideRating | null
+  result: number
+  luck: number
+  mistakes: RatedMistake[]
+}
+/** How often a side took the contract (of hands with a known taker) and won it by points (of scored). */
+export interface TakingStyle {
+  hands: number
+  took: number
+  scored: number
+  won: number
+}
+/** An opponent of the person over all the saved games with it, by its decisions; won / lost = the person's results. */
+export interface OpponentProfile {
+  id: string
+  games: number
+  won: number
+  lost: number
+  /** judged hands; loss ± margin per hand */
+  hands: number
+  loss?: number | null
+  play?: number | null
+  bid?: number | null
+  margin?: number | null
+  level?: RatingLevel | null
+  certainty?: 'low' | 'medium' | 'high' | null
+  luck?: number | null
+  opponent: TakingStyle
+  me: TakingStyle
+  mistakes: { game: string; mistake: RatedMistake }[]
+  history: { game: string; at: string; won?: boolean | null; hands: number; loss?: number | null; level?: RatingLevel | null }[]
 }
 /** A recording turned into hands by the server (deal, bids, tricks), checked against the rules: problems = where it does not fit. */
 export type LiveSide = 'bottom' | 'top'

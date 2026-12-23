@@ -33,7 +33,7 @@ public sealed class LiveSession(string id, string user)
     public string? RecordingState => Recording is null ? null : Saved ? "saved" : "live";
 }
 
-public sealed record LiveInfo(string Id, string User, long Rev, DateTimeOffset Updated, bool Live, int Cards, string? Recording, string? RecordingState, string? SavedHow, string? Opponent = null);
+public sealed record LiveInfo(string Id, string User, long Rev, DateTimeOffset Updated, bool Live, int Cards, string? Recording, string? RecordingState, string? SavedHow, string? Opponent = null, Belote.Live.WatchedPlayers? Players = null);
 /// <summary>One thing the recognition could not handle (see <see cref="Belote.Live.LiveIssue"/>); Kind = Problem | UnknownText | UnnamedCard | TrumpUnknown.</summary>
 public sealed record IssueEntry(string Kind, int? Hand, string Text, string Key, DateTimeOffset Time);
 
@@ -43,8 +43,8 @@ public sealed record GameIssues(string Game, string User, DateTimeOffset Checked
 /// <summary><see cref="Own"/>: begins as a game the person plays (<see cref="LiveStore.OwnGame"/>).</summary>
 public sealed record RecordingInfo(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames, bool Own);
 
-/// <summary>A row of the «Партии» list: the recording and what the recognition says about it (<see cref="Belote.Live.LiveGame.Complete"/>).</summary>
-public sealed record RecordingRow(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames, bool Complete, int Hands, string? Opponent = null);
+/// <summary>A row of the «Партии» list: the recording and what the recognition says about it (<see cref="Belote.Live.LiveGame.Complete"/>). <c>Own</c>: a game the asking person played.</summary>
+public sealed record RecordingRow(string Game, string User, DateTimeOffset First, DateTimeOffset Last, int Frames, bool Complete, int Hands, bool Own, string? Opponent = null, Belote.Live.WatchedPlayers? Players = null, Belote.Live.GameRating? Rating = null);
 
 /// <summary>
 /// The real-time mirror of a game played on another site. The agent reads the game frame in ITS Chrome and posts snapshots
@@ -53,7 +53,7 @@ public sealed record RecordingRow(string Game, string User, DateTimeOffset First
 /// (<c>data/live-cards.json</c>): drawings by fingerprint (sent once) and names given to fingerprints by the admin.
 /// A face-down card carries no fingerprint: the agent never reports what the page might hide behind a card back.
 /// </summary>
-public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<LiveStore> log)
+public sealed class LiveStore(DataPaths paths, OpponentStore opponents, RatingStore ratings, ILogger<LiveStore> log)
 {
     private readonly object _lock = new();
     private readonly Dictionary<string, LiveSession> _sessions = [];
@@ -136,7 +136,9 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
                         s.Recording = name;
                         s.Saved = false;
                         s.SavedHow = null;
-                        opponents.RecordingStarted(userId, name, OwnGame(snapshot), seen);
+                        // by the time it came, as the hall page's news (seen is the time it was read)
+                        if (Guest(snapshot)) opponents.WatchingStarted(userId, name, Score(snapshot, "bottom"), Score(snapshot, "top"), now);
+                        else opponents.RecordingStarted(userId, name, OwnGame(snapshot), seen);
                     }
                     Append(name, userName, seen, snapshot);
                     // a player surrendered (or the time ran out): the match is over, so it is saved at once
@@ -158,8 +160,16 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
 
     /// <summary>The person plays this game now: not watched as a guest, not a history replay (which has a step counter).</summary>
     public static bool OwnGame(JsonElement snapshot) =>
-        !(snapshot.TryGetProperty("guest", out var g) && g.ValueKind == JsonValueKind.True) &&
+        !Guest(snapshot) &&
         snapshot.TryGetProperty("texts", out var texts) && texts.ValueKind == JsonValueKind.Array && !Replay(snapshot);
+
+    /// <summary>The person only watches this table.</summary>
+    private static bool Guest(JsonElement snapshot) => snapshot.TryGetProperty("guest", out var g) && g.ValueKind == JsonValueKind.True;
+
+    /// <summary>The match score of a side («bottom» / «top») on the score bar; null = not shown.</summary>
+    private static int? Score(JsonElement snapshot, string side) =>
+        snapshot.TryGetProperty("score", out var s) && s.ValueKind == JsonValueKind.Object && s.TryGetProperty(side, out var x) && x.ValueKind == JsonValueKind.Object &&
+        x.TryGetProperty("n", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var v) ? v : null;
 
     /// <summary>A replay from the site's history: it has a step counter.</summary>
     private static bool Replay(JsonElement snapshot) =>
@@ -271,6 +281,7 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
             return false;
         }
         opponents.Forget(name);
+        ratings.Forget(name);
         _frames.Remove(name);
         _recognized.Remove(name);
         _recCache.Remove(name + ".jsonl");
@@ -297,7 +308,8 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
     private LiveInfo Info(LiveSession s, DateTimeOffset now) =>
         new(s.Id, s.User, s.Rev, s.Updated, s.Live && now - s.Updated < LiveFor,
             s.Snapshot.ValueKind == JsonValueKind.Object && s.Snapshot.TryGetProperty("cards", out var c) ? c.GetArrayLength() : 0,
-            s.Recording, s.RecordingState, s.Saved ? s.SavedHow : null, s.Recording is null ? null : opponents.Of(s.Recording));
+            s.Recording, s.RecordingState, s.Saved ? s.SavedHow : null, s.Recording is null ? null : opponents.Of(s.Recording),
+            s.Recording is null ? null : opponents.PlayersOf(s.Recording));
 
     /// <summary>Recordings being written now and not finished: not listed among the games yet.</summary>
     private HashSet<string> OnAir() => _sessions.Values.Where(s => s.Recording is not null && !s.Saved).Select(s => s.Recording!).ToHashSet();
@@ -381,8 +393,22 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
         Recordings(who).Select(r =>
         {
             var g = Analyze(r.Game);
-            return new RecordingRow(r.Game, r.User, r.First, r.Last, r.Frames, g?.Complete ?? false, g?.Hands.Count ?? 0, opponents.Of(r.Game));
+            return new RecordingRow(r.Game, r.User, r.First, r.Last, r.Frames, g?.Complete ?? false, g?.Hands.Count ?? 0,
+                r.Own && r.User == who.Username, opponents.Of(r.Game), opponents.PlayersOf(r.Game),
+                r.Own && r.User == who.Username ? ratings.Of(r.Game) : null);
         }).ToList();
+
+    /// <summary>Everybody's saved games played by the person who recorded them, newest first (to be rated).</summary>
+    public IReadOnlyList<RecordingInfo> OwnSaved() => [.. Recordings(new AuthUser("", "", Roles.Admin)).Where(r => r.Own)];
+
+    /// <summary>A recording recognised, for the server's own work (nobody's rights are asked).</summary>
+    public Belote.Live.LiveGame? Analyzed(string game) => ValidName(game) ? Analyze(game) : null;
+
+    /// <summary>Some table is on the air now.</summary>
+    public bool AnyoneOnAir(DateTimeOffset now)
+    {
+        lock (_lock) return _sessions.Values.Any(s => s.Live && now - s.Updated < LiveFor);
+    }
 
     /// <summary>
     /// The matches the person played on the other site, as records for the dashboard (own recordings only, also for the admin;
@@ -396,8 +422,7 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
             if (Analyze(r.Game) is not { } g) continue;
             var result = Belote.Live.LiveResults.Of(g);
             var found = opponents.Find(r.Game);
-            // the site's own history (a win or none) is surer than the hands counted here
-            bool? won = found?.Win is { } paid ? paid > 0 : result?.Winner is { } w ? w == Belote.Live.Side.Bottom : null;
+            var won = WonBy(found, result);
             list.Add(new Games.GameRecord(r.Game, r.Last, g.Target ?? 51, "?", g.Hands.Count,
                 won is { } x ? (x ? 0 : 1) : null, [result?.Bottom ?? 0, result?.Top ?? 0], result?.How,
                 [new(who.Username, Games.SeatKinds.Human, who.Id, null), new(found?.Id ?? "ID не записан", Games.SeatKinds.Human, null, null)])
@@ -409,6 +434,20 @@ public sealed class LiveStore(DataPaths paths, OpponentStore opponents, ILogger<
         }
         return list;
     }
+
+    /// <summary>Whether the person won: the site's own history (a win or none) is surer than the hands counted here; null = not known.</summary>
+    private static bool? WonBy(Belote.Live.FoundOpponent? found, Belote.Live.LiveResult? counted) =>
+        found?.Win is { } paid ? paid > 0 : counted?.Winner is { } w ? w == Belote.Live.Side.Bottom : null;
+
+    /// <summary>The opponents of the person's own saved games, each over all its games, the latest met first.</summary>
+    public IReadOnlyList<Belote.Live.OpponentProfile> Opponents(AuthUser who) =>
+        [.. Recordings(who).Where(r => r.Own && r.User == who.Username)
+            .Select(r => (Rec: r, Found: opponents.Find(r.Game), Game: Analyze(r.Game)))
+            .Where(x => x is { Found.Id: not null, Game: not null })
+            .GroupBy(x => Belote.Live.OpponentTracker.Key(x.Found!.Id))
+            .Select(g => Belote.Live.OpponentProfiles.Of(g.Key, g.Select(x => new Belote.Live.OpponentGame(x.Rec.Game, x.Rec.First,
+                WonBy(x.Found, Belote.Live.LiveResults.Of(x.Game!)), x.Game!, ratings.HandsOf(x.Rec.Game)))))
+            .OrderByDescending(p => p.History[0].At)];
 
     /// <summary>The recording as <c>{"labels":{...},"frames":[{t,user,snapshot},...]}</c> (raw JSON), or null.</summary>
     public string? RecordingJson(AuthUser who, string game)

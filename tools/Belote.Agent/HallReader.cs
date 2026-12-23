@@ -7,7 +7,8 @@ namespace Belote.Agent;
 /// <see cref="LiveReader"/> in the same frames as the card table, and sent here when it changed (or every few seconds, so the
 /// site knows it is alive). The person's own history of games on that page
 /// gives the opponents' IDs of the past games. Only the newest table matters: nothing is queued, except a popup that names a player (who joined the
-/// person's table: the opponent of the next game), which is kept until the site took it. Read only: nothing is clicked in the page.
+/// person's table: the opponent of the next game), which is kept until the site took it. The row whose «watch» button the person
+/// pressed is remembered by the page script (a listener that only looks) and sent for a while: it names the players of the watched game. Read only: nothing is clicked in the page.
 /// </summary>
 public sealed class HallReader(SiteClient site)
 {
@@ -33,6 +34,32 @@ public sealed class HallReader(SiteClient site)
   // the person's history of games is a table-lobby too: other columns, so it is read apart
   const table = document.querySelector('table.table-lobby:not(.table-history)');
   const text = (e, n = 60) => e ? e.textContent.replace(/\s+/g, ' ').trim().slice(0, n) : '';
+  const rowOf = tr => {
+    const c = tr.cells;
+    return {
+      status: tr.getAttribute('data-status') || '',
+      type: text(c[0]), time: text(c[1]), target: text(c[2]),
+      player1: text(c[3]), score: text(c[4]), player2: text(c[5]),
+      conditions: [...c[6].querySelectorAll('.tooltip-wrapper')].slice(0, 12).map(w => {
+        const i = w.querySelector('i');
+        return { icon: ((i && i.getAttribute('class')) || '').split(' ').find(x => x.startsWith('icon-')) || '', text: text(w) };
+      }),
+      stake: text(c[7]),
+    };
+  };
+  // the person presses «watch» in the row of a game being played (status 4): the card table that opens says only P1 and P2
+  if (!window.__beloteWatch) {
+    window.__beloteWatch = { row: null };
+    document.addEventListener('click', e => {
+      const b = e.target instanceof Element && e.target.closest('button');
+      const tr = b && !b.disabled && b.closest('table.table-lobby:not(.table-history) tbody tr[data-status="4"]');
+      if (!tr || tr.cells.length < 8) return;
+      const r = rowOf(tr);
+      window.__beloteWatch.row = { at: Date.now(), player1: r.player1, player2: r.player2, score: r.score, stake: r.stake };
+    }, true);
+  }
+  const pressed = window.__beloteWatch.row;
+  const watched = pressed && Date.now() - pressed.at < 30000 ? { watched: pressed } : {};
   // popups (the one that says who wants to play names a player): text by text node, so a number next to the ID does not stick to it
   const heads = [...document.querySelectorAll('.popup-header')].map(h => h.parentElement);
   const popups = [];
@@ -50,27 +77,17 @@ public sealed class HallReader(SiteClient site)
     const cells = [...tr.cells].map(c => text(c));
     return { game: cells.find(c => /^\d{6,12}$/.test(c)), opponent: cells.find(c => /^\d{6,12}\/\d{1,3}$/.test(c)), stake: cells[stakeAt], win: cells[winAt], spin: cells[spinAt] };
   }).filter(h => h.game && h.opponent);
-  if (!table && history.length) return JSON.stringify({ history, popups });
-  if (!table) return popups.length ? JSON.stringify({ popups }) : 'null';
+  if (!table && history.length) return JSON.stringify({ history, popups, ...watched });
+  if (!table) return popups.length || watched.watched ? JSON.stringify({ popups, ...watched }) : 'null';
   const rows = [];
   for (const tr of table.querySelectorAll('tbody tr')) {
-    const c = tr.cells;
-    if (c.length < 8 || rows.length >= 300) continue;
-    rows.push({
-      status: tr.getAttribute('data-status') || '',
-      type: text(c[0]), time: text(c[1]), target: text(c[2]),
-      player1: text(c[3]), score: text(c[4]), player2: text(c[5]),
-      conditions: [...c[6].querySelectorAll('.tooltip-wrapper')].slice(0, 12).map(w => {
-        const i = w.querySelector('i');
-        return { icon: ((i && i.getAttribute('class')) || '').split(' ').find(x => x.startsWith('icon-')) || '', text: text(w) };
-      }),
-      stake: text(c[7]),
-    });
+    if (tr.cells.length < 8 || rows.length >= 300) continue;
+    rows.push(rowOf(tr));
   }
   const on = [...document.querySelectorAll('.quick-filter button.active')].map(text);
   for (const b of table.querySelectorAll('thead .checkbox-container.checked')) on.push(text(b));
   const n = parseInt(text(document.querySelector('.players-count .count')), 10);
-  return JSON.stringify({ tables: Number.isFinite(n) ? n : null, filters: [...new Set(on)].filter(Boolean).slice(0, 30), rows, popups });
+  return JSON.stringify({ tables: Number.isFinite(n) ? n : null, filters: [...new Set(on)].filter(Boolean).slice(0, 30), rows, popups, ...watched });
 })()
 """;
 

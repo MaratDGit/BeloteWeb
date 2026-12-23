@@ -12,7 +12,7 @@ public class LiveCombosTests
     }
 
     [Fact]
-    public void AnnouncedCombinationsOfBothSidesAreCountedOnce()
+    public void OnlyTheCombinationsThatCountedAreCountedAndOnce()
     {
         var game = new LiveGame("1", false, 1,
         [
@@ -22,7 +22,21 @@ public class LiveCombosTests
             Hand((Side.Bottom, "Չորս թուղթ"), (Side.Bottom, "100")),
         ]);
         var (mine, theirs) = LiveCombos.Of(game);
+        // hand 1 mine (a 50 beats a tierce, all of mine count), hand 2 theirs, hand 3 mine; the Belote always
         Assert.Equal(new ComboCount(1, 1, 1, 1, 0), mine);
-        Assert.Equal(new ComboCount(3, 0, 0, 0, 1), theirs);
+        Assert.Equal(new ComboCount(2, 0, 0, 0, 1), theirs);
+    }
+
+    [Fact]
+    public void OfTwoTiercesOnlyOneCounts()
+    {
+        (ComboCount, ComboCount) Counted(LiveHand h) => LiveCombos.Of(new LiveGame("1", false, 1, [h]));
+        var (one, none) = (new ComboCount(1, 0, 0, 0, 0), new ComboCount(0, 0, 0, 0, 0));
+        // the higher one
+        Assert.Equal((none, one), Counted(Hand((Side.Bottom, "Թերզ"), (Side.Top, "Թերզ"), (Side.Bottom, "Q"), (Side.Top, "A"))));
+        // the one shown
+        Assert.Equal((one, none), Counted(Hand((Side.Bottom, "Թերզ"), (Side.Top, "Թերզ"), (Side.Bottom, "Թերզ"))));
+        // equal: the elder's
+        Assert.Equal((one, none), Counted(Hand((Side.Bottom, "Թերզ"), (Side.Top, "Թերզ")) with { Elder = Side.Bottom }));
     }
 }

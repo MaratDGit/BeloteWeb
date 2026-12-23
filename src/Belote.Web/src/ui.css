@@ -1740,3 +1740,21 @@ body:has(.modal-backdrop) {
 .combo-scroll td { padding: 8px; }
 .combo-scroll thead th { position: sticky; top: 0; background: var(--raised); }
 .lobby-history { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; }
+
+/* the rating of a saved game («Партии») */
+.rating-mark { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 600; border: 1px solid currentColor; border-radius: 6px; padding: 0 5px; white-space: nowrap; }
+.rating-strong { color: #e5a35f; }
+.rating-medium { color: #9aa7b8; }
+.rating-weak { color: #6fcf97; }
+.rating-panel { border-bottom: 1px solid var(--line, #2a3340); padding-bottom: 14px; margin-bottom: 14px; }
+.rating-mistake { display: flex; justify-content: space-between; gap: 10px; text-align: left; font-size: 13px; background: transparent; color: inherit; border: 1px solid var(--line, #2a3340); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.rating-mistake:hover { border-color: #5b7fb5; }
+.rating-cost { color: #e5736f; font-weight: 600; white-space: nowrap; }
+
+/* the opponent's card, opened by a click on its ID */
+.opponent-id { padding: 0; border: 0; background: none; color: var(--gold); font: inherit; font-weight: 700; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.opponent-id:hover { text-decoration-style: solid; }
+.rating-unsure { border-style: dashed; }
+.opponent-modal { max-width: 560px; min-height: 0; }
+/* under the ID: the table has to fit half a screen */
+.hall-table .rating-mark { display: table; margin: 2px 0 0; }

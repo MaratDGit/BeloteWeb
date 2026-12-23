@@ -17,7 +17,7 @@ public sealed record GameRecord(string Code, DateTimeOffset FinishedAt, int Targ
     // Money of a match on the other site (never stored here): stake, win (0 = lost).
     [JsonIgnore] public decimal? Stake { get; init; }
     [JsonIgnore] public decimal? Win { get; init; }
-    /// <summary>Combinations announced in it: by the person (seat 0) and by the opponent.</summary>
+    /// <summary>Combinations that counted in it: the person's (seat 0) and the opponent's.</summary>
     [JsonIgnore] public (ComboCount Mine, ComboCount Theirs)? Announced { get; init; }
 }
 
@@ -46,7 +46,7 @@ public sealed record Dashboard(
     /// <summary>By stake, the smallest first (the other site only).</summary>
     public IReadOnlyList<StakeStat> ByStake { get; init; } = [];
 
-    /// <summary>Announced combinations by opponent, the most played first (the other site only).</summary>
+    /// <summary>Combinations that counted, by opponent, the most played first (the other site only).</summary>
     public IReadOnlyList<ComboStat> Announced { get; init; } = [];
 }
 

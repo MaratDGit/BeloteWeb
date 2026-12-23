@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PlayingCard } from './PlayingCard'
 import { LiveBots } from './LiveBot'
 import { HallTable } from './HallTable'
+import { GameRatingPanel, LevelMark } from './GameRatingPanel'
+import { OpponentCard, OpponentId } from './OpponentCard'
 import './liveBot.css' // the bots' faces
-import { api, type LiveFrame, type LiveGameIssues, type LiveHand, type LiveHands, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSide, type LiveSnapshot } from './api'
+import { api, type GameRating, type LiveFrame, type LiveGameIssues, type LiveHand, type LiveHands, type LiveInfo, type LiveRecording, type LiveRecordingData, type LiveScoreSide, type LiveSide, type LiveSnapshot, type OpponentProfile, type RatedMistake, type WatchedPlayers } from './api'
 
 const RANKS = ['9', '10', 'J', 'Q', 'K', 'A']
 const SUITS: [string, string][] = [['C', '♣'], ['D', '♦'], ['H', '♥'], ['S', '♠']]
@@ -11,6 +13,13 @@ const prettyCode = (c: string) => c.slice(0, -1) + (SUITS.find(([k]) => k === c.
 const isRed = (c: string) => c.endsWith('D') || c.endsWith('H')
 
 type Tab = 'live' | 'hall' | 'games' | 'issues'
+
+/** The tabs of the list in «Партии»; the first one is the default. */
+type GamesTab = 'mine' | 'all'
+const GAMES_TABS: { id: GamesTab; name: string; title: string; has: (r: LiveRecording) => boolean }[] = [
+  { id: 'mine', name: 'Мои', title: 'Партии, которые играли вы', has: (r) => r.own },
+  { id: 'all', name: 'Все', title: 'Все записи, и просмотренные столы тоже', has: () => true },
+]
 
 type Score = { bottom: LiveScoreSide; top: LiveScoreSide }
 
@@ -28,6 +37,15 @@ function readScore(snap: LiveSnapshot): Score | undefined {
   const bottom = side('scoreBar_player-score')
   const top = side('scoreBar_opponent-score')
   return bottom && top ? { bottom, top } : undefined
+}
+
+/** The players of a watched game: the one below first, as on the table (P1 : P2). */
+function Players({ p }: { p: WatchedPlayers }) {
+  return (
+    <>
+      Играют: <b className="live-opponent" title="Внизу стола (P1)">{p.bottom}</b> — <b className="live-opponent" title="Вверху стола (P2)">{p.top}</b>
+    </>
+  )
 }
 
 /** Every change of the score bar = one finished hand: the points of the hand are the differences. */
@@ -90,7 +108,7 @@ function ScoreTable({ frames }: { frames: { t: string; snapshot: LiveSnapshot }[
 /** Asked before the person leaves the page: true = held back (the page asks and calls `leave` if they go on). */
 export type LeaveGuard = (leave: () => void) => boolean
 
-export function LivePage({ isAdmin, meId, meName, setLeaveGuard }: { isAdmin: boolean; meId: string; meName: string; setLeaveGuard: (g: LeaveGuard | null) => void }) {
+export function LivePage({ isAdmin, meId, setLeaveGuard }: { isAdmin: boolean; meId: string; setLeaveGuard: (g: LeaveGuard | null) => void }) {
   const [tab, setTab] = useState<Tab>('live')
   const [sessions, setSessions] = useState<LiveInfo[]>([])
   const [recordings, setRecordings] = useState<LiveRecording[]>([])
@@ -98,7 +116,7 @@ export function LivePage({ isAdmin, meId, meName, setLeaveGuard }: { isAdmin: bo
   const [game, setGame] = useState<string>()
   const [at, setAt] = useState<string>() // a moment of the recording to open (from the journal)
   const [issues, setIssues] = useState<LiveGameIssues[]>([])
-  const [onlyComplete, setOnlyComplete] = useState(() => localStorage.getItem('belote.live.onlyComplete') === '1')
+  const [gamesTab, setGamesTab] = useState<GamesTab>('mine')
   const [labels, setLabels] = useState<Record<string, string>>({})
   const [pick, setPick] = useState<string>() // fingerprint being named
   const [error, setError] = useState<string>()
@@ -202,6 +220,23 @@ export function LivePage({ isAdmin, meId, meName, setLeaveGuard }: { isAdmin: bo
   }
 
   const onPick = isAdmin ? setPick : undefined
+  // the opponents' cards: again whenever a game of the person was saved, deleted, rated or got its opponent
+  const [profiles, setProfiles] = useState<Map<string, OpponentProfile>>(new Map())
+  const [card, setCard] = useState<string>() // the opponent whose card is open
+  const ownGames = recordings.filter((r) => r.own).map((r) => `${r.game}:${r.opponent ?? ''}:${r.frames}:${r.rating?.hands ?? '-'}:${r.rating?.top?.loss ?? ''}`).join()
+  useEffect(() => {
+    let stop = false
+    api.liveOpponents().then((l) => !stop && setProfiles(new Map(l.map((p) => [p.id, p])))).catch(() => {})
+    return () => {
+      stop = true
+    }
+  }, [ownGames])
+  const closeCard = useCallback(() => setCard(undefined), [])
+  const profileOf = (id?: string | null) => (id ? profiles.get(id.split('/')[0].trim()) : undefined)
+  const cardOf = card ? profiles.get(card) : undefined
+  const opened = recordings.find((r) => r.game === game)
+  const onView = sessions.find((s) => s.id === liveId)
+  const shownGames = recordings.filter(GAMES_TABS.find((g) => g.id === gamesTab)!.has)
 
   return (
     <div className={`stack live-page${tab === 'games' ? ' live-full' : tab === 'hall' ? ' live-hall' : ''}`}>
@@ -240,9 +275,14 @@ export function LivePage({ isAdmin, meId, meName, setLeaveGuard }: { isAdmin: bo
                   ))}
                 </div>
               )}
-              {sessions.find((s) => s.id === liveId)?.opponent && (
+              {onView?.opponent && (
                 <div>
-                  Соперник: <b className="live-opponent">{sessions.find((s) => s.id === liveId)?.opponent}</b>
+                  Соперник: <OpponentId id={onView.opponent} p={profileOf(onView.opponent)} onOpen={setCard} />
+                </div>
+              )}
+              {onView?.players && (
+                <div>
+                  <Players p={onView.players} />
                 </div>
               )}
               {liveId && (
@@ -262,30 +302,35 @@ export function LivePage({ isAdmin, meId, meName, setLeaveGuard }: { isAdmin: bo
         </section>
       )}
 
-      {tab === 'hall' && <HallTable recordings={recordings.filter((r) => r.user === meName)} />}
+      {tab === 'hall' && <HallTable opponents={profiles} onOpponent={setCard} />}
+      {cardOf && (
+        <OpponentCard
+          p={cardOf}
+          onClose={closeCard}
+          onGame={(g) => {
+            closeCard()
+            setTab('games')
+            setGamesTab('mine')
+            setGame(g)
+            setAt(undefined)
+          }}
+        />
+      )}
 
       {tab === 'games' && (
         <div className="live-layout">
           <section className="panel live-list">
             <h3>Партии</h3>
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              {([false, true] as const).map((only) => (
-                <button
-                  key={String(only)}
-                  type="button"
-                  className={`chip ${onlyComplete === only ? 'on' : ''}`}
-                  title={only ? 'Только партии с первой раздачи до конца' : 'Все записи'}
-                  onClick={() => {
-                    setOnlyComplete(only)
-                    localStorage.setItem('belote.live.onlyComplete', only ? '1' : '0')
-                  }}
-                >
-                  {only ? `Полные (${recordings.filter((r) => r.complete).length})` : `Все (${recordings.length})`}
+              {GAMES_TABS.map((g) => (
+                <button key={g.id} type="button" className={`chip ${gamesTab === g.id ? 'on' : ''}`} title={g.title} onClick={() => setGamesTab(g.id)}>
+                  {g.name} ({recordings.filter(g.has).length})
                 </button>
               ))}
             </div>
             {recordings.length === 0 && <div className="muted small">Записей пока нет: партия сохраняется, пока агент видит стол.</div>}
-            {recordings.filter((r) => !onlyComplete || r.complete).map((r) => (
+            {recordings.length > 0 && shownGames.length === 0 && <div className="muted small">Здесь пока нет партий.</div>}
+            {shownGames.map((r) => (
               <div key={r.game} className="live-row">
                 <button
                   type="button"
@@ -302,6 +347,12 @@ export function LivePage({ isAdmin, meId, meName, setLeaveGuard }: { isAdmin: bo
                   {r.opponent && (
                     <span className="small">
                       Соперник: <b className="live-opponent">{r.opponent}</b>
+                      <LevelMark level={r.rating?.top?.level} />
+                    </span>
+                  )}
+                  {r.players && (
+                    <span className="small">
+                      <Players p={r.players} />
                     </span>
                   )}
                   <span className="muted small">
@@ -315,7 +366,17 @@ export function LivePage({ isAdmin, meId, meName, setLeaveGuard }: { isAdmin: bo
             ))}
           </section>
           {game ? (
-            <Replay key={game} game={game} opponent={recordings.find((r) => r.game === game)?.opponent} at={at} labels={labels} onPick={onPick} isAdmin={isAdmin} />
+            <Replay
+              key={game}
+              game={game}
+              opponent={opened?.opponent}
+              profile={opened?.own ? profileOf(opened.opponent) : undefined}
+              onOpponent={setCard}
+              players={opened?.players}
+              own={opened?.own}
+              rating={opened?.rating}
+              at={at}
+              labels={labels} onPick={onPick} isAdmin={isAdmin} />
           ) : (
             <section className="panel live-empty">
               <div className="muted">Выберите партию слева.</div>
@@ -334,6 +395,7 @@ export function LivePage({ isAdmin, meId, meName, setLeaveGuard }: { isAdmin: bo
           onOpen={(g, t) => {
             setGame(g)
             setAt(t)
+            if (!shownGames.some((r) => r.game === g)) setGamesTab('all') // the opened game must be in the list
             setTab('games')
           }}
           onError={setError}
@@ -563,11 +625,13 @@ function LiveView({
 }
 
 /** A saved game replayed frame by frame. */
-function Replay({ game, opponent, at, labels, onPick, isAdmin }: { game: string; opponent?: string | null; at?: string; labels: Record<string, string>; onPick?: (fp: string) => void; isAdmin: boolean }) {
+function Replay({ game, opponent, profile, onOpponent, players, own, rating, at, labels, onPick, isAdmin }: { game: string; opponent?: string | null; profile?: OpponentProfile; onOpponent: (id: string) => void; players?: WatchedPlayers | null; own?: boolean; rating?: GameRating | null; at?: string; labels: Record<string, string>; onPick?: (fp: string) => void; isAdmin: boolean }) {
   const [data, setData] = useState<LiveRecordingData>()
   const [i, setI] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [error, setError] = useState<string>()
+  const recognized = useLiveHands(game)
+  const [hand, setHand] = useState<{ n: number; click: number }>() // the hand of a mistake that was opened
 
   useEffect(() => {
     api
@@ -611,6 +675,18 @@ function Replay({ game, opponent, at, labels, onPick, isAdmin }: { game: string;
   const all = { ...data.labels, ...labels }
   void isAdmin
 
+  /** The first frame where the card lies on the table (a bid: the start of its hand). */
+  const openMistake = (m: RatedMistake) => {
+    const h = recognized.data?.hands.find((x) => x.number === m.hand)
+    if (!h) return
+    const start = Math.max(0, data.frames.findIndex((f) => f.t >= h.start))
+    const card = m.trick ? m.action.split(':')[1]?.split('+')[0] : undefined
+    const k = card ? data.frames.findIndex((f, n) => n >= start && f.snapshot.cards.some((c) => !c.back && !!c.fp && all[c.fp] === card && c.cls.includes('board_cards'))) : start
+    setPlaying(false)
+    setI(k >= 0 ? k : start)
+    setHand((x) => ({ n: m.hand, click: (x?.click ?? 0) + 1 }))
+  }
+
   return (
     <>
     <section className="panel live-game">
@@ -636,7 +712,13 @@ function Replay({ game, opponent, at, labels, onPick, isAdmin }: { game: string;
         {opponent && (
           <>
             {' '}
-            · соперник <b className="live-opponent">{opponent}</b>
+            · соперник <OpponentId id={opponent} p={profile} onOpen={onOpponent} />
+          </>
+        )}
+        {players && (
+          <>
+            {' '}
+            · <Players p={players} />
           </>
         )}{' '}
         · кадр {i + 1} / {data.frames.length} · {new Date(frame.t).toLocaleTimeString('ru-RU')}
@@ -645,8 +727,12 @@ function Replay({ game, opponent, at, labels, onPick, isAdmin }: { game: string;
       <ScoreTable frames={data.frames} />
     </section>
     <section className="panel live-recognized">
+      {own && <GameRatingPanel rating={rating} onOpen={openMistake} />}
       <HandsView
+        key={hand?.click ?? 0}
         game={game}
+        hands={recognized}
+        first={hand?.n}
         onJump={(t) => {
           const k = data.frames.findIndex((f) => f.t >= t)
           if (k >= 0) {
@@ -829,14 +915,15 @@ function useLiveHands(game: string | undefined, rev?: number) {
   return { data, error }
 }
 
-function HandsView({ game, onJump, rev, hands }: { game: string; onJump?: (t: string) => void; rev?: number; hands?: { data?: LiveHands; error?: string } }) {
+/** `first`: the number of the hand to open with. */
+function HandsView({ game, onJump, rev, hands, first }: { game: string; onJump?: (t: string) => void; rev?: number; first?: number; hands?: { data?: LiveHands; error?: string } }) {
   const own = useLiveHands(hands ? undefined : game, rev)
   const { data, error } = hands ?? own
   const [picked, setPicked] = useState<number>() // undefined: follow the newest hand
   const live = rev !== undefined
   if (error && !data) return <div className="form-error">{error}</div>
   if (!data) return <div className="muted small">Распознаю игру…</div>
-  const ix = picked ?? (live ? data.hands.length - 1 : 0)
+  const ix = picked ?? (live ? data.hands.length - 1 : Math.max(0, data.hands.findIndex((h) => h.number === first)))
   const who = (s: LiveSide | null) => (s == null ? '?' : data.guest ? (s === 'bottom' ? 'P1 (снизу)' : 'P2 (сверху)') : s === 'bottom' ? 'Вы' : 'Соперник')
   return (
     <div className="stack">

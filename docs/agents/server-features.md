@@ -218,7 +218,7 @@ second player sat down), type, time, target, players, score, conditions (`.toolt
 that are on. The page's filters hide games from its table, so they are missing here too (the tab says so). Sent to `POST /api/agent/hall`
 when it changed or every 4 s, nothing is queued. `HallBoard` (pure, `src/Belote.Live`, memory only, tested) keeps the latest table per
 agent and shows one to every signed-in person: a live one (≤ 12 s old) first, then the fullest. `GET /api/live/hall?since=rev` (asked
-every second; no `table` in the answer = unchanged, `{}` = none yet). Armenian words are translated in `HallTable.tsx` (`WORDS`),
+every second; no `table` in the answer = unchanged, `{}` = none yet). An opponent of the own games has its number of games, its level mark and its card (`docs/agents/rating.md`). Armenian words are translated in `HallTable.tsx` (`WORDS`),
 unknown ones are shown as they are. The tab has its own filters (type, state, stake, target, time, condition, player, «С кем я играл» = the
 opponents of the person's own recordings; client only, localStorage `belote.hall.filters`); only the rows scroll. The table is read only while the hall page with it is in the agent's Chrome.
 
@@ -231,8 +231,10 @@ opponent of every recording with that game ID. So opening «history» there comp
 Agent 0.6.7+ also sends stake («Դրույք»), win («Հաղթանակ», «-» = lost) and lucky spin («Հաջողակ պտույտ», `x4/7680` = the win multiplied); before the game the
 stake comes from the offer popup's line «Դրույք: 1000» (`OpponentTracker.StakeIn`) or the own row. The history's win decides who won on the dashboard; card
 «По ставкам» (`Dashboard.ByStake`) counts net = win − stake (the spin is saved, not shown: owner's wish).
-Card «Комбинации» (`Dashboard.Announced`, `LiveCombos`) counts what both sides announced in the bubbles, by opponent in its popup; on the 12 games of
-2026-12-22 it agreed with the known cards except runs of 5 said as «50» and fours (those games play without 100 and 4 cards) and small ones left unsaid.
+Card «Комбинации» (`Dashboard.Announced`, `LiveCombos`) counts the combinations of both sides that counted, by opponent in its popup; read from the bubbles, which on the 12 games of
+2026-12-22 agreed with the known cards except runs of 5 said as «50» and fours (those games play without 100 and 4 cards) and small ones left unsaid.
+Only the declarations of one side count in a hand, the higher ones: both had a tierce = 1:0, not 1:1 (`LiveResults.CountingSeat`, the same side the
+hand's score is counted with); a Belote always counts (the owner's wish, 2026-12-22; before, all announced ones were counted).
 
 **Opponent's ID of a recorded game (agent 0.6.5+).** The card table names nobody; the hall does. `HallReader` also sends the popups that
 name a player (`popups`: title, number of buttons, IDs, text; a popup closed before it was sent goes first; read twice a second).
@@ -244,6 +246,15 @@ or learned from the offers (owner of the waiting row the joined player is in; tw
 `data/live-opponents.json` (removed with the recording); `opponent` in `GET /api/live` and `/api/live/recordings`, shown in «Партии», the
 replay and on the air. Not for guests and history replays (`LiveStore.OwnGame`: a replay has `step-count`). The popup's markup was read from the
 hall's code (`GAME_OFFER`, a chunk loaded only when somebody joins), not seen on a live page yet (2026-12-22).
+
+**Players of a watched game (agent 0.6.9+).** A guest's card table says only P1 / P2; the row of the hall's table has both IDs. The page script
+(`HallReader.Script`) has a click listener that only looks: the «watch» button of a row with status 4 puts the row (players, score, stake) into
+`watched` for 30 s. `WatchTracker` (pure, `src/Belote.Live`, tested), one per person: the guest table that opens within 45 s of the press gets the
+IDs, if the row's score fits its first frame (scores only grow; it also tells who is below: Player 1 = P1 = below, else swapped).
+Incognito games have no IDs in the row: nothing is stored. `OpponentStore` keeps them apart from the opponents (`watched` in
+`data/live-opponents.json`), so the own statistics are untouched; `players {bottom, top, stake}` in `GET /api/live` and `/api/live/recordings`,
+shown in «Партии», the replay and on the air. The button and columns were read from the hall's code, not tried on a live page yet (2026-12-23).
+Games watched before have no IDs and cannot get them.
 
 **Live mirror (menu «Прямой эфир», agent 0.3.0+).** The agent (`LiveReader`, every 0.5 s while a Blot game frame is open) finds the
 games-provider targets in ITS Chrome (`/json`, one WebSocket per target, `CdpClient` = `Runtime.evaluate`, `Page.getFrameTree`, `Page.createIsolatedWorld`;
@@ -258,7 +269,7 @@ frame (`sg-game-hallv1-client…/game-hall/game/15`), same process, so it is rea
 nodes with rect and class), `sig` = hash with positions quantised to 8 px. A face-down card gets NO `fp` (the page may hide a real
 face behind the back; it is never reported). Unchanged snapshots are re-sent every 4 s as a heartbeat. The site answers with the
 `fp`s whose drawing it lacks; the agent then sends the card's `<svg>` once (`/api/agent/live/sprites`). Server (`LiveStore`):
-latest snapshot per user, every changed one appended to the RECORDING of its game, `data/live/<gameId>.jsonl` (one line `{t, user, snapshot}` per frame, at most 30 000; `nogame-<date>-<user>` when the frame has no game id; raw material for recognising moves). `GET /api/live/recordings` (own; admin: all) and `GET /api/live/recordings` gives `complete` and `hands` per game (`LiveGame.Complete`: first hand seen from its deal, the match started at 0 : 0 or it is a history replay, last hand not cut; the list shows «полная» and a filter «Все / Полные», kept in localStorage); `DELETE /api/live/recordings/{game}` (the ✕ in the «Партии» list: the file is moved to `data/live/discarded/`, the entry of that game in `data/live-issues.json` («Нераспознанное») goes with it; not for a game still on the air; own recordings, admin any), `GET /api/live/recordings/{game}` (`{labels, frames}`) feed the «Записи партий» block of the page (list + frame-by-frame player),
+latest snapshot per user, every changed one appended to the RECORDING of its game, `data/live/<gameId>.jsonl` (one line `{t, user, snapshot}` per frame, at most 30 000; `nogame-<date>-<user>` when the frame has no game id; raw material for recognising moves). `GET /api/live/recordings` (own; admin: all) and `GET /api/live/recordings` gives `complete` and `hands` per game (`LiveGame.Complete`: first hand seen from its deal, the match started at 0 : 0 or it is a history replay, last hand not cut; the list shows «полная») and `own` (played by the asking person: `LiveStore.OwnGame` on the first frame, not a watched table or a replay, the same games as the Totogaming dashboard); the list has the tabs «Мои» (always the one it opens with) / «Все»; `DELETE /api/live/recordings/{game}` (the ✕ in the «Партии» list: the file is moved to `data/live/discarded/`, the entry of that game in `data/live-issues.json` («Нераспознанное») goes with it; not for a game still on the air; own recordings, admin any), `GET /api/live/recordings/{game}` (`{labels, frames}`) feed the «Записи партий» block of the page (list + frame-by-frame player),
 drawings and names in `data/live-cards.json`. `GET /api/live` (own sessions; admin: all), `GET /api/live/{id}?since=rev`
 (polled every 0.6 s), `GET /api/live/sprite/{fp}`, `PUT /api/live/labels {fp, code}` (admin: names a fingerprint, e.g. `JC`,
 24 values in all, done once). The page draws the cards (as `<img>` of the sprite, isolated from the page's duplicate svg ids) and
