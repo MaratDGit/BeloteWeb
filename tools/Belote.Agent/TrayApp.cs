@@ -146,6 +146,8 @@ public sealed class TrayApp : ApplicationContext
             }
             catch { /* Chrome of the agent is not running */ }
 
+            if (chromeUp) await SplitMemory.WatchAsync();
+
             if (now == _site0) return;
             var before = _site0;
             _site0 = now;

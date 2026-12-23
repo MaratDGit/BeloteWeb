@@ -99,7 +99,7 @@ tests/
                                  search / play inference, match odds, whole bot matches
 tools/
   Belote.Arena/                  console: duplicate games between two bots (seats swapped per seed), stats, CSV
-  Belote.Agent/                  Windows tray agent (Chrome launcher, table reader + `LiveSender` queue kept in `PendingFile`, desktop bot window above Chrome, its `CardsWindow` / `HintWindow`, `SplitWindow` + `SplitControl` for the width of Chrome's split panes, self-update); the site hands it out, see docs/agents/server-features.md
+  Belote.Agent/                  Windows tray agent (Chrome launcher, table reader + `LiveSender` queue kept in `PendingFile`, desktop bot window above Chrome, its `CardsWindow` / `HintWindow`, `SplitWindow` + `SplitControl` + `SplitMemory` for the width of Chrome's split panes, self-update); the site hands it out, see docs/agents/server-features.md
   Belote.Rate/                   rates players by their decisions (`control`: bots of known strength; `games`: recorded games of the other site; `show`: one trick), see docs/agents/rating.md
   Belote.Learn/                  self-play data for a learned bidding evaluator (`gen`; run on GitHub: Actions → Bidding data)
 .github/workflows/arena.yml      the arena on GitHub's servers (manual run, resumable); input knockout=start: knockout of 100 candidates

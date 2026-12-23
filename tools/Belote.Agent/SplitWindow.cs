@@ -140,6 +140,7 @@ public sealed class SplitWindow : Form
                 _bar.Value = Math.Clamp((int)Math.Round(r.Left * 100), _bar.Minimum, _bar.Maximum);
                 _setting = false;
             }
+            if (change && ok) SplitMemory.Save(r.Left);
             // Chrome was in front for the change: back to this window, for the next press
             if (change) Activate();
         }

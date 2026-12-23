@@ -213,6 +213,8 @@ public static class ChromeLauncher
             var outcome = res is { } r && r.TryGetProperty("result", out var v) && v.TryGetProperty("value", out var s) ? s.ToString()
                 : res is { } rr && rr.TryGetProperty("exceptionDetails", out var x) ? "error: " + x.ToString()[..Math.Min(300, x.ToString().Length)] : "error";
             Log.Write($"chrome: split view {outcome}");
+            // a split made just now is half and half: the width the person chose last
+            if (outcome.StartsWith("opened") || outcome == "skipped: already split") await SplitMemory.RestoreAsync();
             return !outcome.StartsWith("error");
         }
         catch (Exception e)

@@ -41,6 +41,8 @@ public sealed class SplitControl
         if (Share(found) is not { } now) return new(State.NoSplit);
         var goal = target(now);
         var right = goal > now;
+        // Chrome in front: what the person types into gets the focus back afterwards
+        var typing = GetForegroundWindow() == found.Window ? Focused() : null;
         for (var i = 0; i < most && Math.Abs(goal - now) > 0.002; i++)
         {
             if (await PressAsync(found, right, now) is not { } next) break; // it goes no further
@@ -50,7 +52,16 @@ public sealed class SplitControl
             now = next;
             if (!near || goal > now != right) break;
         }
+        if (typing is not null && GetForegroundWindow() == found.Window)
+            try { typing.SetFocus(); }
+            catch (COMException) { /* it is gone */ }
         return new(State.Ok, Share(found) ?? now);
+    }
+
+    private IUIAutomationElement? Focused()
+    {
+        try { return _uia.GetFocusedElement(); }
+        catch (COMException) { return null; }
     }
 
     /// <summary>One arrow key; returns the new share, or null when the border did not move.</summary>
@@ -143,7 +154,9 @@ public sealed class SplitControl
         // the methods must stand in the interface's order; the unused ones are only places
         void CompareElements(); void CompareRuntimeIds(); void GetRootElement();
         IUIAutomationElement? ElementFromHandle(IntPtr hwnd);
-        void ElementFromPoint(); void GetFocusedElement(); void GetRootElementBuildCache(); void ElementFromHandleBuildCache();
+        void ElementFromPoint();
+        IUIAutomationElement? GetFocusedElement();
+        void GetRootElementBuildCache(); void ElementFromHandleBuildCache();
         void ElementFromPointBuildCache(); void GetFocusedElementBuildCache(); void CreateTreeWalker(); void ControlViewWalker();
         void ContentViewWalker(); void RawViewWalker(); void RawViewCondition(); void ControlViewCondition(); void ContentViewCondition();
         void CreateCacheRequest(); void CreateTrueCondition(); void CreateFalseCondition();
@@ -169,6 +182,7 @@ public sealed class SplitControl
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, uint msg, nint w, nint l);
