@@ -136,7 +136,7 @@
    `MatchOdds` outcome tables (`MatchOdds.ProfileOf`): all combinations; without 100 and fours; all combinations without
    "бой" (2026-12-20, GitHub run 50606557567, 12000 first hands, elder +0.89 units on average). Not done yet: "no
    combinations" (uses the default table).
-12. Exact weights (2026-12-23, both off until the arena shows a gain):
+12. Exact weights (2026-12-23, both off: arena, 8000 pairs in mode split, `allhands` +0.001 ± 0.025, `bidexact` +0.015 ± 0.017, see `tournament.md`, "Exact weights"):
    - `ExactBidReading` (`bidexact=1`): the opponent bid with 6 cards, an imagined hand has 9. The old reading multiplies the strength of all 9 by 6/9,
      which also cuts the offered card (known for certain) and is wrong when the opponent took it (then 8 cards are unknown). Now the likelihood is
      averaged over every choice of the first 6 (84, or 28 when it took the card), the offered card in full (`BidReader`: packed sums + lookup, no
@@ -148,6 +148,13 @@
      (+0.002 ± 0.013): **no gain from the exact average alone**, the soft sigmoids hide the difference. With `humanopp=1` against `human` bidding
      0.160 → **0.186** (+0.026 ± 0.023), clearly more than the soft model's 0.116. So the model of WHO bids matters more than the
      arithmetic; the candidate against people is `humanopp=1,bidexact=1`. `human` bids by the very rule that model knows, so this is the best case.
+   - **On real people** (2026-12-23, throwaway tool over the stored matches without hints, SQL Server): 1090 hands of people at the start of play, the same
+     measure over the possible hands. The `HumanBid` rule was fitted on 2026-12-17, so only the 694 hands since 2026-12-18 are a fair test:
+     soft model (default) 0.086, `thrinf=1` 0.086, `bidexact=1` 0.086, `humanopp=1` 0.096 (gain +0.010 ± 0.022), **`humanopp=1,bidexact=1` 0.130
+     (gain +0.045 ± 0.015)**; the log-loss of single cards and of trumps improves too (+0.034 ± 0.014, +0.023 ± 0.010). The two options only work together:
+     the sharp human threshold needs the exact 6-card average. Mostly the owner's hands (560, +0.052 ± 0.015; `HumanBid` agrees with 96% of 462 new round-1
+     bids); two other people (71 and 63 hands, agreement 82% and 67%): +0.009 ± 0.064 and +0.018 ± 0.060, no gain and no harm seen.
+     It measures the reading of the hand, not strength; against bots the pair is neutral (−0.006 ± 0.056).
    - Local arena (`play=60,bid=12`, split, ~120 deals only, no conclusion on strength): `bidexact` changed 2 deals (1.7%), `allhands` 15 (12%), +0.10 ± 0.24.
 Declares the most valuable non-overlapping set (`Bots.BestDeclareAction`); shows only when its combination can win;
 always announces Belote (mandatory by the rules since 2026-12-19). Concedes (`Bots.SafeConcedeAction`, expert and greedy) only when that changes no score: it took

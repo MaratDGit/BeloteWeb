@@ -36,13 +36,14 @@ was re-measured with this rounding (GitHub arena, 4000 hands, 2026-12-13).
    strength (only speed); what is left to the hindsight is hidden information. Not worth plugging into `Bid` for strength.
 
 (g) plan of 2026-12-23 (owner's list), in order:
-   1. exact reading of the bidding — written (`bidexact`, off), arena on GitHub pending; 2. all possible hands late in the hand — written (`allhands`, off),
-   arena pending; 3. a bot with human card-play mistakes, fitted to the site's stored games (`HumanBot` bids like people but plays like the expert, so the
+   1. exact reading of the bidding — done (`bidexact`, off: arena +0.015 ± 0.017); 2. all possible hands late in the hand — done (`allhands`, off:
+   arena +0.001 ± 0.025); 3. a bot with human card-play mistakes, fitted to the site's stored games (`HumanBot` bids like people but plays like the expert, so the
    arena does not show the strength against people); 4. endgame equilibrium search (CFR) for the last 3–4 tricks where neither side sees the other's
    cards (`InfoSetSearch` lets the opponent see mine); 5. `PlayInference` from the opponent's leads and the cards it wins with, not only discards.
-   Arena: mode `split` — done; a direct match of the site's "Версия 1" against K022 — to run; own `MatchOdds` table for "no combinations" — to measure.
+   Arena: mode `split` — done; the site's "Версия 1" against K022 — done, equal per hand (+0.020 ± 0.079), match mode not played; own `MatchOdds` table for "no combinations" — to measure.
    Hints: honest size of the difference and certainty, a plan for the hand, a trainer of the person's costliest mistakes — not started.
-   Runs to start (Actions → Arena, mode `split`; base `expert:play=400,bid=120`): `allhands=1`, `bidexact=1`, `humanopp=1,bidexact=1`, each against the base.
+   Results: `tournament.md`, "Exact weights". On the stored matches `humanopp=1,bidexact=1` reads people's
+   hands clearly better (`bot.md`, 12.); candidate for the site's bot version, strength against people not proven. Next: 3.
    "Версия 1" = `expert:play=1600,bid=800,margin=1.7,thrinf=1,tie=0.02,infer=1,voidctl=1,ntmargin=2,hide=0.3,strict=1,scaled=1,smartdecl=1,infoset=3,worlds=1500`.
 
 Settled (no longer open): Belote stays with its announcer, but a losing contractor's Belote goes to the opponent (owner, 2026-12-16; the old answer was "stays", flag `ContractorLosesBelote = false`); "бой" only in the second round;

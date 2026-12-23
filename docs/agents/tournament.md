@@ -215,3 +215,22 @@ Conclusion: K022 meets the AGENTS.md rule against the defaults (units interval +
 is small and match wins are not significant; against `human` it is about +0.1 units per hand better than the base bot's
 earlier +0.7–0.77 (round 1b / summary), within the noise of those runs. 100 random settings did not find a large jump: as
 in rounds 1–6, the next real gains must come from new methods. Adoption as the default: pending the owner's decision.
+
+## Exact weights and "Версия 1" against K022 (2026-12-23, mode split)
+
+[Run 51319782001](https://github.com/MaratDGit/BeloteWeb/actions/runs/51319782001), commit 94c3e53, first hands at 0:0, target 51, all combinations, "бой" on,
+seeds from 120000001, 8000 pairs each. Base = `expert:play=400,bid=120` (the defaults).
+
+| A | B | A − B units/hand (95%) | deals played differently |
+|---|---|---:|---:|
+| base + `allhands=1` | base | +0.001 ± 0.025 | 17.2% |
+| base + `bidexact=1` | base | +0.015 ± 0.017 (z 1.7) | 5.1% |
+| base + `humanopp=1,bidexact=1` | base | −0.006 ± 0.056 | 20.8% |
+| "Версия 1" of the site | K022 | +0.020 ± 0.079 (z 0.5) | 93.7% |
+
+- No option passes the acceptance rule: `allhands`, `bidexact`, `humanopp` stay off by default. The mode does its job: ± 0.02–0.06 instead of ± 0.15 at 4000 pairs before.
+- **"Версия 1" and K022 are equal per hand** (within about −0.06…+0.10), although "Версия 1" takes about 6 times longer per move (1.24 s against 0.21 s on one
+  thread of GitHub). Its bidding is more careful (47% : 53% of the contracts, made 77.2% : 75.8%), which gains nothing: deals that first differed in the bidding
+  (14%) +0.06 ± 0.46; same final contract (89%) +0.03 ± 0.06, so 4 times the samples show no gain in card play either.
+- Not covered: match wins and scores near the target (`scaled=1`, match awareness only matter there), and people as opponents.
+- "ms per decision" of progress files merged on another system is wrong (ticks of the machine that played: GitHub's are 100 times finer than Windows'); the run page is right.
